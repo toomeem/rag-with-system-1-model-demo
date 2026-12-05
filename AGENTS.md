@@ -1,0 +1,3 @@
+- Read through the design doc.
+- Read through the skills in the .agents folder.
+- Ask any clarifying questions before making changes.

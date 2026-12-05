@@ -1,0 +1,307 @@
+# S1 Models in RAG: GTA VI Demo Design
+
+A local Python project that measures what small, fast system 1 (S1) models add to a RAG pipeline, using a knowledge base about Grand Theft Auto VI. S1 is used in three places: repairing bad chunks during ingestion, filtering retrieved chunks, and routing each question to a cheap or an expensive generator. Each use has an on/off switch. The same questions run through every configuration, and the result is a report plus a live side-by-side demo for the team.
+
+> **The headline the demo is built to answer:** On questions about GTA VI that the models can't answer from memory, how much quality does the all-S1 pipeline keep or gain compared with a strong always-large pipeline, and how much cheaper is it per question? Also: can a cheap model with S1 helpers match the frontier model?
+
+---
+
+## Topic: Grand Theft Auto VI
+
+### Why it fits
+- Released worldwide on November 19, 2026, so post-launch details (missions, map locations, vehicles, weapons, activities, collectibles, mechanics) postdate every current model's training data. Retrieval is the only way to answer them.
+- Fan wikis and guide sites are messy HTML: infobox tables, heavy navigation, ad slots, spoiler boxes, long list pages. That gives chunk repair real problems to fix.
+- Lots of pages with similar names (Vice City appears in older games too), which gives the filter real distractors to drop.
+- A fun topic for a team demo, and easy for anyone to ask live questions about.
+
+### What the models may already know
+- Pre-release coverage is likely in training data: setting (Leonida, Vice City), the two protagonists, trailers, delays and platforms.
+- Rumors and 2022 leak coverage are also likely known and are often wrong. Questions should target confirmed post-launch facts.
+- Model knowledge cutoffs vary, so the contamination check below measures what each model knows rather than assuming.
+
+### Contamination check (study 0)
+- Run every reviewed question closed-book (no retrieval) through `gen_small` and `gen_large`, and judge the answers.
+- Questions either model answers correctly are marked `known_closed_book`. The headline uses only unknown questions; known ones are reported separately.
+- The closed-book accuracy becomes the opening slide: frontier models fail on these questions without RAG.
+- Watch for confident made-up answers in the closed-book runs. They make good demo moments.
+
+---
+
+## Pipeline
+
+S1 steps are marked with **[S1]**; each is behind a switch.
+
+**Ingestion (builds the single index)**
+
+```
+Snapshot (crawl once) → Extract → Chunk (heading-aware) → Heuristic QC
+  → Judge + repair [S1, switch: ingest_s1] → Enrich [S1, switch: ingest_s1] → Embed + index (OpenAI)
+```
+
+**Query (run once per question per arm)**
+
+```
+Route [S1, switch: routing] → Hybrid retrieve → Rerank (hosted API)
+  → Filter [S1, switch: filter] → Context build → Generate (small / large)
+```
+
+---
+
+## Experiments
+
+Each study changes one S1 step and holds the rest fixed. An "arm" is one pipeline configuration. There is one vector index. Ingestion S1 (repair + contextual headers) is a build-time setting: run the arms that need it off, rebuild with it on, then run the rest. Every result records which build it ran on.
+
+| Study | Arms | Held fixed | Shows |
+|---|---|---|---|
+| 0. Closed book | `gen_small` and `gen_large` with no retrieval | Question set | Which questions need RAG; sets `known_closed_book` |
+| 1. Filter | Rerank top 12 only vs rerank + S1 filter | Index without ingestion S1; always `gen_small` | Cleaner context (fewer older-game distractors), fewer generator tokens, and whether answers improve |
+| 2. Routing | Always small · always large · random (same share sent to large as S1) · S1 router · oracle | Index without ingestion S1; filter on | Whether S1 picks the right questions to escalate, rather than just saving money |
+| 3. Chunk repair | The same arm run on the index without ingestion S1, then on the rebuilt index with it | No filter; always `gen_small` | Whether S1-repaired and enriched chunks are found more often and give better answers |
+| 4. Headline | `baseline_large` (no S1 anywhere, always large) vs `small_s1` (all S1 helpers, always small) vs `all_s1` (S1 routing) | Questions not known closed-book | Quality kept and cost saved; whether a cheap model with S1 helpers matches the frontier model |
+
+### Metrics (per arm)
+
+| Metric | Definition |
+|---|---|
+| Answer accuracy | Judge scores correct = 1, partial = 0.5, incorrect = 0 |
+| Closed-book accuracy | Accuracy with no retrieval (study 0) |
+| Unanswerable handled | Share of unanswerable questions where the bot says the answer isn't covered |
+| Distractor rate | Share of context chunks from older-game pages |
+| Recall@12 | A source URL appears in the top 12 after rerank |
+| Context precision | Share of context chunks the judge marks relevant |
+| Generator tokens | Input tokens sent to the generator |
+| Cost / question | All API calls, S1 calls included |
+| Latency | p50 and p95, end to end |
+
+Every metric is reported overall and broken down by question category, since S1's effects concentrate in specific categories (tables, distractor traps, unanswerable).
+
+### Run rules
+- Every arm reads the same frozen snapshot and question set; the snapshot date appears in the report.
+- Temperature 0; model names and prompt versions recorded with every result.
+- 3 repeats per arm; report the mean with a 95% bootstrap confidence interval.
+- The judge comes from a different model family than the generators.
+- `gen_small` must be clearly a tier below `gen_large`; if the two score within a few points closed-book and with RAG, pick a weaker `gen_small`.
+- Cache S1, judge and ingestion LLM calls so re-running costs nothing. Embeddings are not cached: each index build and each run re-embeds.
+- Hand-check 30 judge verdicts against the snapshot pages.
+
+---
+
+## Corpus and questions
+
+### Corpus (300–1,500 pages, frozen snapshot)
+
+| Source | Role | Notes |
+|---|---|---|
+| GTA Wiki (Fandom), GTA VI pages | Primary | Infoboxes, stat tables, list pages, heavy site chrome |
+| Guide and news sites, GTA VI hubs | Primary | Walkthroughs and listicles; ad- and nav-heavy |
+| Rockstar official pages | Primary, optional | Include only if they render without JavaScript |
+| Older-game pages (Vice City 2002, GTA V) | Distractor, ~10–15% | Same place names and similar mechanics; tests the filter |
+
+- Exclude leak, rumor and beta pages so the knowledge base contains confirmed facts only.
+- Wikis change hourly after launch: crawl once, freeze it, and only write questions answerable from the snapshot.
+- Respect robots.txt and each site's terms; 1 request per second per host.
+- Store each page's source role so the report can measure distractor rate.
+
+### Question set (150 reviewed)
+
+| Category | Share | Tests |
+|---|---|---|
+| Simple lookup (a fact from one page) | 35% | Should route to small |
+| Multi-step / compare across pages | 25% | Should route to large |
+| Answer lives in a table or infobox | 15% | Chunking and repair |
+| Distractor trap (GTA VI vs an older game) | 10% | The filter |
+| Unanswerable from the snapshot | 15% | The "not covered" answer |
+
+`gen_large` drafts questions from whole pages (never from chunks, which would bias the chunk-repair study). You accept, edit or reject each one in `review`, label it easy or hard, and tag spoilers. Choose spoiler-free questions for the live demo, since teammates may still be playing.
+
+---
+
+## Components
+
+| Component | Spec |
+|---|---|
+| Stack | Python 3.11+, asyncio, LiteLLM, OpenAI SDK (embeddings), Pydantic, Qdrant (embedded), SQLite / SQLModel, httpx, trafilatura, typer, rich, pandas, Plotly, Jinja2 |
+| Embeddings | OpenAI `text-embedding-3-large` (3072 dimensions) for chunks and queries. Batched at ingestion; one call per query at run time. Vectors are stored only in Qdrant |
+| Vector index | One Qdrant collection (dense + sparse vectors), rebuilt from the snapshot whenever `ingest.s1` changes. The build records its `ingest_s1` value |
+| Extract + chunk | trafilatura → Markdown, keeping infoboxes as tables; split by h1–h3, then 350–500 tokens with ~50 overlap; store url#anchor, section_path, position, prev/next IDs, source role |
+| Heuristic QC | Flags: under 60 tokens, mid-sentence start or end, heading with no body, high link-text ratio, split table, spoiler or ad banner text, navbox lists, near-duplicate. Always on, whether or not ingestion S1 is |
+| S1 repair | Flagged chunks → `ChunkVerdict`. Merge and split happen in code; `clean` is accepted only if it keeps at least 85% of the original tokens and adds no new numbers or names; every action recorded in `chunk_lineage` |
+| S1 enrich | One-line contextual header per chunk naming the game and the page section (e.g. "GTA VI › Vehicles › Sports"), used for embedding and reranking |
+| Retrieve + rerank | Dense 40 (OpenAI query embedding) + sparse 40, merged with reciprocal rank fusion → hosted rerank → top 12 |
+| S1 filter | Parallel `RelevanceVerdict` per chunk; the prompt tells S1 the question is about GTA VI unless it says otherwise; keep at least 3; fewer than 2 relevant chunks means "not covered" |
+| S1 router | `RouteDecision` → simple or moderate goes to `gen_small`; complex goes to `gen_large` |
+| Generate | Numbered sources, [n] citations required, explicit "not covered" answer when the context lacks it |
+| Trace | Every step logs its inputs, outputs, model, tokens, cost and latency. Traces feed the report and the live demo |
+
+### Schemas
+
+```python
+class RouteDecision(BaseModel):
+    complexity: Literal["simple", "moderate", "complex"]
+    task_type: Literal["lookup", "compare", "multi_step", "table", "other"]
+    reason: str
+
+class ChunkVerdict(BaseModel):
+    action: Literal["ok", "merge_prev", "merge_next", "split", "clean", "drop"]
+    split_after_sentence: list[int] = []
+    reason: str
+
+class RelevanceVerdict(BaseModel):
+    relevant: bool
+    reason: str
+
+class Question(BaseModel):          # data/questions.jsonl
+    id: str
+    question: str
+    reference_answer: str
+    source_urls: list[str]
+    category: Literal["lookup", "multi_step", "table", "distractor_trap", "unanswerable"]
+    difficulty: Literal["easy", "hard"]
+    spoiler: bool
+    known_closed_book: bool = False  # set by the contamination check
+
+class JudgeVerdict(BaseModel):
+    score: Literal["correct", "partial", "incorrect"]
+    reason: str
+```
+
+---
+
+## Build order
+
+Query-time S1 comes first; questions, evals and ingestion S1 come later, each with a scope cap. Steps 3 and 4 each leave you with something presentable, so the work that comes later is the part you can cut.
+
+| Step | Scope | Done when |
+|---|---|---|
+| 1. Rough snapshot + index | Crawl the GTA VI wiki pages plus distractor pages (up to ~500 pages) and freeze them. trafilatura defaults, heading + token chunking, OpenAI embeddings. No heuristic QC, no tuning | An index that returns plausible chunks. The crawl is final; extraction and chunking can improve later |
+| 2. Query baseline | Hybrid retrieval, hosted rerank, context build, generate with citations, traces, `ask` CLI | Cited answers to ~10 hand-written questions |
+| 3. Query-time S1 | S1 filter, S1 router, random and oracle routing hooks, `compare` CLI (closed book, baseline, all S1) | Checkpoint: a working live demo |
+| 4. Questions + evals | Question drafting + review, contamination check, judge, metrics (overall + per category), runner; studies 0, 1, 2 and a first headline using query-time S1 only | Checkpoint: measured results for filter and routing. If `baseline_large` is above ~90% accuracy, add harder questions |
+| 5. Ingestion S1 | Add heuristic QC, rebuild with `ingest.s1` off and re-run the no-S1 arms. Add S1 repair and enrich, chunk lineage and `show-chunk`; rebuild with `ingest.s1` on; run study 3 and the headline's S1 arms | Chunk-repair results and final headline numbers |
+| 6. Report + rehearsal | report.html, spoiler-free showcase questions, run through the presentation flow | Rehearsed end to end |
+
+### Scope caps (to avoid open-ended tuning)
+- **Prompts:** one version per S1 task. Change a prompt only to fix an outright failure, not to squeeze out points.
+- **Questions:** draft ~250, stop at 150 accepted. Edit a draft only when its reference answer is wrong; otherwise accept or reject.
+- **Extraction:** trafilatura defaults; no per-site parsers.
+- **Heuristic QC:** the listed flags, one pass of threshold setting.
+- **Chunk repair:** one repair pass per chunk at most; if a verdict is unclear, keep the chunk as is.
+- **Report:** one template; no styling until rehearsal.
+
+---
+
+## Demo deliverables
+
+### report.html
+- Opening: closed-book accuracy of each model on GTA VI questions.
+- Headline: accuracy and cost per question for `baseline_large`, `small_s1` and `all_s1`.
+- Cost-vs-accuracy chart with one point per arm.
+- Accuracy by question category for each arm.
+- Table of all arms and metrics, with confidence intervals.
+- Example gallery: repaired infobox chunks, older-game distractors filtered out, routing decisions (wins and misses).
+
+### compare (live)
+- `s1rag compare "question"` shows three panels: closed book, baseline, all S1.
+- Shows the route chosen and why, chunks kept and dropped with reasons, the answers, cost and latency.
+- Runs on whichever index build is current; for the presentation, use the build with ingestion S1 on.
+- Pre-pick 3–4 spoiler-free questions known to show a clear difference; also allow live questions.
+
+### show-chunk
+- A wiki chunk before and after S1 repair, with S1's reason, read from `chunk_lineage`.
+- Shows which golden questions it now helps answer.
+
+### Presentation flow
+
+| Segment | Content |
+|---|---|
+| Hook | Ask a frontier model a GTA VI question with no retrieval: it fails or confidently makes something up. Then ask the all-S1 pipeline live with `compare` |
+| How it works | The pipeline diagram; the three S1 jobs in one sentence each |
+| Under the hood | `show-chunk` on a messy wiki infobox; the filter dropping a Vice City (2002) distractor |
+| Results | Headline numbers, the cost-vs-accuracy chart, the routing comparison against random routing |
+| Honest limits | Where S1 didn't help or made things worse, and what it adds in latency |
+| Live Q&A | Teammates ask their own GTA VI questions through `compare` |
+
+---
+
+## config.yaml
+
+```yaml
+models:
+  s1:        { provider: <provider>, model: <small-fast-model> }
+  gen_small: { provider: <provider>, model: <mid-model> }        # clearly a tier below gen_large
+  gen_large: { provider: <provider>, model: <frontier-model> }
+  judge:     { provider: <other-provider>, model: <frontier-model> }   # different family from the generators
+  defaults:  { temperature: 0, timeout_s: 30, max_retries: 2 }
+
+embedder: { provider: openai, model: text-embedding-3-large, batch_size: 256 }
+reranker: { provider: <cohere | jina | voyage>, model: <rerank-model>, keep: 12 }
+retrieval: { dense_k: 40, sparse_k: 40 }
+
+crawl:
+  snapshot_date: <YYYY-MM-DD>
+  sources:
+    - name: gta_wiki
+      seeds: [https://gta.fandom.com/wiki/Grand_Theft_Auto_VI]
+      include: ["GTA VI category pages and pages linked from them"]
+      role: primary
+    - name: guides
+      seeds: [<guide/news site GTA VI hubs>]
+      role: primary
+    - name: older_games                 # deliberate distractors
+      seeds: [https://gta.fandom.com/wiki/Grand_Theft_Auto:_Vice_City]
+      max_pages: 150
+      role: distractor
+  exclude_patterns: ["/leaks", "/rumors", "/beta", "?action=", "/Special:"]
+  rate_per_host_rps: 1
+
+ingest:
+  s1: false          # S1 repair + contextual headers; rebuild the index after changing
+
+arms:                # each arm declares the index build it needs; the runner refuses
+                     # to run an arm whose ingest_s1 doesn't match the current build
+  closed_book_small: { rag: false, routing: small }
+  closed_book_large: { rag: false, routing: large }
+  baseline_large:    { ingest_s1: false, filter: false, routing: large }
+  small_s1:          { ingest_s1: true,  filter: true,  routing: small }
+  all_s1:            { ingest_s1: true,  filter: true,  routing: s1 }
+  # ...the remaining arms are listed in experiments/arms.yaml
+
+runs: { repeats: 3, questions: data/questions.jsonl }
+```
+
+## Project layout
+
+```
+s1rag/
+  config.py               # pydantic-settings; config.yaml + env secrets
+  llm/
+    client.py             # LiteLLM wrapper: complete, complete_structured; retries; cost + latency
+    embed.py              # OpenAI embeddings: batched, retried, cost-tracked
+    cache.py              # SQLite cache of LLM calls by (model, prompt_version, input hash)
+  ingest/
+    snapshot.py           # crawl once -> data/snapshot/ (gzip HTML + manifest with source role)
+    extract.py  chunk.py  quality.py
+    repair.py  enrich.py  # S1 steps, run when ingest.s1 is on
+    index.py              # (re)builds the single Qdrant collection; records ingest_s1 on the build
+  pipeline/
+    retrieve.py  rerank.py  s1_filter.py  route.py  context.py  generate.py
+    run.py                # answer(question, arm) -> Answer + Trace
+  evals/
+    gen_questions.py      # draft questions from whole pages
+    review.py             # CLI: accept / edit / reject; tag spoilers
+    contamination.py      # closed-book check; sets known_closed_book
+    judge.py              # LLM judge against the reference answer
+    metrics.py            # overall + per-category metrics, bootstrap CIs
+  experiments/
+    arms.yaml  runner.py  oracle.py
+  report/
+    build.py              # results -> report.html (Jinja2 + Plotly)
+    templates/
+  demo/
+    compare.py            # side by side: closed book | baseline | all S1
+    show_chunk.py         # before/after for a repaired chunk
+  store/                  # SQLite (SQLModel) + Qdrant embedded
+  prompts/                # versioned prompt templates
+  cli.py                  # typer: snapshot, ingest, ask, compare, questions, review, contamination, run, report, show-chunk
+  data/                   # snapshot, questions.jsonl, results
+```
