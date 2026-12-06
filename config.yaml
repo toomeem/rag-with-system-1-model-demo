@@ -1,0 +1,39 @@
+models:
+  s1: { provider: <provider>, model: <small-fast-model> }
+  gen_small: { provider: <provider>, model: <mid-model> }
+  gen_large: { provider: <provider>, model: <frontier-model> }
+  judge: { provider: <other-provider>, model: <frontier-model> }
+  defaults: { temperature: 0, timeout_s: 30, max_retries: 2 }
+
+embedder: { provider: openai, model: text-embedding-3-large, batch_size: 256 }
+reranker: { provider: <cohere | jina | voyage>, model: <rerank-model>, keep: 12 }
+retrieval: { dense_k: 40, sparse_k: 40 }
+
+crawl:
+  snapshot_date: <YYYY-MM-DD>
+  sources:
+    - name: gta_wiki
+      seeds: [ https://gta.fandom.com/wiki/Grand_Theft_Auto_VI ]
+      include: [ "GTA VI category pages and pages linked from them" ]
+      role: primary
+    - name: guides
+      seeds: [ <guide/news site GTA VI hubs> ]
+      role: primary
+    - name: older_games
+      seeds: [ https://gta.fandom.com/wiki/Grand_Theft_Auto:_Vice_City ]
+      max_pages: 150
+      role: distractor
+  exclude_patterns: [ "/leaks", "/rumors", "/beta", "?action=", "/Special:" ]
+  rate_per_host_rps: 1
+
+ingest:
+  s1: false
+
+arms:
+  closed_book_small: { rag: false, routing: small }
+  closed_book_large: { rag: false, routing: large }
+  baseline_large: { ingest_s1: false, filter: false, routing: large }
+  small_s1: { ingest_s1: true, filter: true, routing: small }
+  all_s1: { ingest_s1: true, filter: true, routing: s1 }
+
+runs: { repeats: 3, questions: s1rag/data/questions.jsonl }

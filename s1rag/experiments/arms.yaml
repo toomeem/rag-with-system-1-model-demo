@@ -1,0 +1,17 @@
+# Extended arms (see config.yaml for headline arms).
+# Each arm must declare ingest_s1 matching the current index build when applicable.
+
+study_1_filter:
+  rerank_only: { ingest_s1: false, filter: false, routing: small }
+  rerank_s1_filter: { ingest_s1: false, filter: true, routing: small }
+
+study_2_routing:
+  always_small: { ingest_s1: false, filter: true, routing: small }
+  always_large: { ingest_s1: false, filter: true, routing: large }
+  random_routing: { ingest_s1: false, filter: true, routing: random }
+  s1_router: { ingest_s1: false, filter: true, routing: s1 }
+  oracle_routing: { ingest_s1: false, filter: true, routing: oracle }
+
+study_3_chunk_repair:
+  gen_small_no_ingest_s1: { ingest_s1: false, filter: false, routing: small }
+  gen_small_with_ingest_s1: { ingest_s1: true, filter: false, routing: small }

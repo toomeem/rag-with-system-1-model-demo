@@ -1,0 +1,11 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+.idea/
+s1rag/store/*
+!s1rag/store/.gitkeep
+s1rag/data/snapshot/**
+!s1rag/data/snapshot/.gitkeep
+s1rag/data/results/**
+!s1rag/data/results/.gitkeep
