@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import base64
+import hashlib
 import json
 import time
 import urllib.error
@@ -36,13 +36,8 @@ class FetchResult:
 
 
 def url_to_storage_key(url: str) -> str:
-    encoded = base64.urlsafe_b64encode(url.encode("utf-8")).decode("ascii")
-    return encoded.rstrip("=")
-
-
-def storage_key_to_url(key: str) -> str:
-    padding = "=" * (-len(key) % 4)
-    return base64.urlsafe_b64decode(key + padding).decode("utf-8")
+    """sha256 hex of the normalized URL; manifest maps keys back to URLs."""
+    return hashlib.sha256(url.encode("utf-8")).hexdigest()
 
 
 def html_path_for_url(url: str) -> Path:
@@ -128,7 +123,7 @@ def fetch_page_bytes(url: str, rate_state: RateLimitState) -> FetchResult:
                     final_url=page.geturl(),
                 )
         except urllib.error.HTTPError as exc:
-            if exc.code == 403:
+            if exc.code in (403, 404):
                 return FetchResult(FetchStatus.FORBIDDEN)
             if exc.code in cfg.RATE_LIMIT_HTTP_CODES and attempt < cfg.MAX_RATE_LIMIT_RETRIES:
                 exponential_backoff_sleep(rate_state, parse_retry_after(exc.headers))
@@ -177,14 +172,18 @@ def record_forbidden_url(url: str, forbidden: set[str]) -> None:
 
 
 def urls_with_saved_html() -> set[str]:
-    if not cfg.HTML_DIR.is_dir():
+    if not cfg.MANIFEST_PATH.is_file():
         return set()
     saved: set[str] = set()
-    for path in cfg.HTML_DIR.glob("*.html"):
-        try:
-            saved.add(normalize_url(storage_key_to_url(path.stem)))
-        except Exception:
-            continue
+    with cfg.MANIFEST_PATH.open(encoding="utf-8") as fh:
+        for line in fh:
+            line = line.strip()
+            if not line:
+                continue
+            row = json.loads(line)
+            final_url = normalize_url(row["final_url"])
+            if html_path_for_url(final_url).is_file():
+                saved.add(final_url)
     return saved
 
 
@@ -376,7 +375,9 @@ def crawl_and_save(base_url: str) -> CrawlStats:
 
             soup = BeautifulSoup(html_bytes, "html.parser")
             if is_not_found_page(soup):
+                record_forbidden_url(final_url, forbidden)
                 stats.not_found += 1
+                stats.skipped_forbidden += 1
                 seen.add(final_url)
                 pace_after_page(page_started_at)
                 maybe_persist_queue()

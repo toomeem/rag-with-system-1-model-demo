@@ -7,6 +7,7 @@ PACKAGE_ROOT = Path(__file__).resolve().parents[1]
 SNAPSHOT_DIR = PACKAGE_ROOT / "data" / "snapshot"
 HTML_DIR = SNAPSHOT_DIR / "html"
 MANIFEST_PATH = SNAPSHOT_DIR / "manifest.jsonl"
+# One URL per line; HTTP 403/404 and soft "not found" pages are appended and never re-fetched.
 FORBIDDEN_URLS_PATH = SNAPSHOT_DIR / "forbidden_urls.txt"
 CRAWL_QUEUE_STATE_PATH = SNAPSHOT_DIR / "crawl_queue.json"
 URL_CATALOG_PATH = PACKAGE_ROOT / "data" / "urls.json"
