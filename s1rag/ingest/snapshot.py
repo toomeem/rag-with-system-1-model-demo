@@ -62,14 +62,35 @@ def is_same_site(url: str, base_url: str) -> bool:
 
 
 def should_skip_link(url: str) -> bool:
-    parsed = urlparse(url)
+    normalized = normalize_url(url)
+    if any(normalized.startswith(prefix) for prefix in cfg.EXCLUDED_URL_PREFIXES):
+        return True
+    parsed = urlparse(normalized)
     path = parsed.path.lower()
     return (
             parsed.query != ""
             or path.endswith(cfg.SKIPPED_EXTENSIONS)
             or path.startswith(cfg.SKIPPED_PATH_PREFIXES)
-            or "pagenotfound" in url.lower()
+            or "pagenotfound" in normalized.lower()
     )
+
+
+def purge_excluded_urls(queue: deque[str], seen: set[str]) -> int:
+    """Drop excluded URLs from the queue and seen set; return count removed from queue."""
+    removed = 0
+    kept: deque[str] = deque()
+    for url in queue:
+        if should_skip_link(url):
+            removed += 1
+            seen.discard(normalize_url(url))
+            continue
+        kept.append(normalize_url(url))
+    queue.clear()
+    queue.extend(kept)
+
+    excluded_seen = {normalize_url(u) for u in seen if should_skip_link(u)}
+    seen -= excluded_seen
+    return removed
 
 
 @dataclass
@@ -296,6 +317,11 @@ def crawl_and_save(base_url: str) -> CrawlStats:
         seen = {base_url}
         print(f"Starting fresh crawl from {base_url}")
 
+    removed = purge_excluded_urls(queue, seen)
+    if removed:
+        print(f"Purged {removed} excluded URL(s) from queue on startup")
+        save_crawl_queue_state(base_url, queue, seen)
+
     if base_url not in seen and base_url not in forbidden:
         seen.add(base_url)
         if not html_path_for_url(base_url).is_file():
@@ -320,6 +346,11 @@ def crawl_and_save(base_url: str) -> CrawlStats:
 
             if url in forbidden:
                 stats.skipped_forbidden += 1
+                maybe_persist_queue()
+                continue
+
+            if should_skip_link(url):
+                seen.add(url)
                 maybe_persist_queue()
                 continue
 
@@ -399,7 +430,7 @@ def crawl_and_save(base_url: str) -> CrawlStats:
             saved_count += 1
             pages_this_run += 1
             seen.add(final_url)
-            print(f"[{saved_count}] {final_url} -> {path.name} ({len(html_bytes)} bytes)")
+            print(f"[{len(queue)}] {final_url} -> {path.name} ({len(html_bytes)} bytes)")
 
             for link in extract_links(soup, final_url, base_url):
                 if link not in seen and link not in forbidden:

@@ -58,3 +58,14 @@ SKIPPED_EXTENSIONS = (
     ".webm",
 )
 SKIPPED_PATH_PREFIXES = ("/login",)
+
+# Full normalized URLs starting with any of these are never fetched or enqueued.
+EXCLUDED_URL_PREFIXES = (
+    "https://gta.wiki/w/User_talk:",
+    "https://gta.wiki/w/User:",
+    "https://gta.wiki/w/Special:RecentChangesLinked?",
+    "https://gta.wiki/w/Special:WhatLinksHere/",
+    "https://gta.wiki/w/Template:",
+    "https://gta.wiki/w/Special:Contributions/",
+    "https://gta.wiki/w/Special:Log/",
+)
