@@ -1,0 +1,74 @@
+import unittest
+from unittest.mock import patch
+
+from s1rag.llm.client import Completion
+from s1rag.pipeline.generate import (
+    NOT_COVERED,
+    cited_sources,
+    read_answer,
+    request_generation,
+    says_not_covered,
+)
+from tests.support import reranked, settings_with_fake_keys
+
+
+class CitedSourcesTests(unittest.TestCase):
+    def test_lists_each_source_once_in_order_of_first_use(self) -> None:
+        self.assertEqual(cited_sources("Lucia [3] and Jason [1]. Both [3][2].", 4), (3, 1, 2))
+
+    def test_reads_grouped_citations(self) -> None:
+        self.assertEqual(cited_sources("They meet in Vice City [2, 4].", 4), (2, 4))
+
+    def test_number_without_a_source_is_not_a_citation(self) -> None:
+        self.assertEqual(cited_sources("Opened in 2026 [0][5][2026] per the wiki [2].", 4), (2,))
+
+    def test_uncited_reply_has_no_citations(self) -> None:
+        self.assertEqual(cited_sources("Lucia is a protagonist.", 4), ())
+
+
+class SaysNotCoveredTests(unittest.TestCase):
+    def test_exact_sentence(self) -> None:
+        self.assertTrue(says_not_covered(NOT_COVERED))
+
+    def test_missing_period_and_trailing_remark_still_count(self) -> None:
+        self.assertTrue(says_not_covered("not covered in the sources"))
+        self.assertTrue(says_not_covered(f"{NOT_COVERED} The sources describe another mission."))
+
+    def test_partial_answer_does_not_count(self) -> None:
+        self.assertFalse(says_not_covered("Lucia is a protagonist [1]. Her age is not covered in the sources."))
+
+
+class ReadAnswerTests(unittest.TestCase):
+    def test_keeps_sources_in_rank_order_with_their_citations(self) -> None:
+        sources = reranked("a", "b", "c")
+        answer = read_answer("From b [2].", sources)
+        self.assertEqual(answer.text, "From b [2].")
+        self.assertEqual(answer.citations, (2,))
+        self.assertFalse(answer.not_covered)
+        self.assertEqual(answer.sources, tuple(sources))
+
+    def test_not_covered_reply_cites_nothing(self) -> None:
+        answer = read_answer(NOT_COVERED, reranked("a"))
+        self.assertTrue(answer.not_covered)
+        self.assertEqual(answer.citations, ())
+
+
+class RequestGenerationTests(unittest.TestCase):
+    def test_prompt_carries_the_rules_sources_and_question(self) -> None:
+        settings = settings_with_fake_keys()
+        completion = Completion("Lucia [1].", "gpt-6.2-astra", 10, 5, 0.001, 0.5)
+        with patch("s1rag.pipeline.generate.complete", return_value=completion) as complete:
+            result = request_generation(settings, settings.models.gen_large, "Who is Lucia?", "[1] url\n{text}")
+        self.assertIs(result, completion)
+        called_settings, generator, messages = complete.call_args.args
+        self.assertIs(called_settings, settings)
+        self.assertEqual(generator, settings.models.gen_large)
+        system, user = messages
+        self.assertEqual(system["role"], "system")
+        self.assertIn(f"reply with exactly this sentence and nothing else: {NOT_COVERED}", system["content"])
+        self.assertIn("square brackets, like [2]", system["content"])
+        self.assertEqual(user, {"role": "user", "content": "Sources:\n\n[1] url\n{text}\n\nQuestion: Who is Lucia?"})
+
+
+if __name__ == "__main__":
+    unittest.main()

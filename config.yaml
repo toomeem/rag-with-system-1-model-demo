@@ -1,12 +1,12 @@
 models:
   s1: { provider: <provider>, model: <small-fast-model> }
-  gen_small: { provider: <provider>, model: <mid-model> }
-  gen_large: { provider: <provider>, model: <frontier-model> }
+  gen_small: { provider: openai, model: gpt-6.1-terra }
+  gen_large: { provider: openai, model: gpt-6.2-astra }
   judge: { provider: <other-provider>, model: <frontier-model> }
   defaults: { temperature: 0, timeout_s: 30, max_retries: 2 }
 
 embedder: { provider: openai, model: text-embedding-3-large, batch_size: 256 }
-reranker: { provider: <cohere | jina | voyage>, model: <rerank-model>, keep: 12 }
+reranker: { provider: openrouter, model: cohere/rerank-5-pro, keep: 12 }
 retrieval: { dense_k: 40, sparse_k: 40 }
 
 crawl:

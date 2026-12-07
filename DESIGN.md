@@ -241,7 +241,7 @@ models:
   defaults:  { temperature: 0, timeout_s: 30, max_retries: 2 }
 
 embedder: { provider: openai, model: text-embedding-3-large, batch_size: 256 }
-reranker: { provider: <cohere | jina | voyage>, model: <rerank-model>, keep: 12 }
+reranker: { provider: openrouter, model: <rerank-model>, keep: 12 }   # OpenRouter's rerank API
 retrieval: { dense_k: 40, sparse_k: 40 }
 
 crawl:
@@ -294,6 +294,7 @@ s1rag/
     index.py              # (re)builds the single Qdrant collection; records ingest_s1 on the build
   pipeline/
     retrieve.py  rerank.py  s1_filter.py  route.py  context.py  generate.py
+    trace.py              # one step's inputs, outputs, model, tokens, cost and latency
     run.py                # answer(question, arm) -> Answer + Trace
   evals/
     gen_questions.py      # draft questions from whole pages

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 from pydantic_settings import (
@@ -49,7 +50,8 @@ class EmbedderSettings(BaseModel):
 
 
 class RerankerSettings(BaseModel):
-    provider: str
+    # pipeline/rerank.py speaks OpenRouter's rerank API and no other.
+    provider: Literal["openrouter"]
     model: str
     keep: int
 
@@ -122,6 +124,7 @@ class Settings(BaseSettings):
     runs: RunsSettings
     store: StoreSettings = Field(default_factory=StoreSettings)
     openai_api_key: SecretStr | None = None
+    openrouter_api_key: SecretStr | None = None
 
     model_config = SettingsConfigDict(
         yaml_file=CONFIG_PATH,
@@ -148,6 +151,16 @@ class Settings(BaseSettings):
             YamlConfigSettingsSource(settings_cls),
             file_secret_settings,
         )
+
+    def api_key(self, provider: str) -> str:
+        """The secret for a provider named in config.yaml."""
+        keys = {"openai": self.openai_api_key, "openrouter": self.openrouter_api_key}
+        if provider not in keys:
+            raise RuntimeError(f"no API key setting for provider {provider}")
+        key = keys[provider]
+        if key is None:
+            raise RuntimeError(f"{provider.upper()}_API_KEY is not set")
+        return key.get_secret_value()
 
 
 def load_settings() -> Settings:

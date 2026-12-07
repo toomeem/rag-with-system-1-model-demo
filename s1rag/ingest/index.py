@@ -15,7 +15,7 @@ from s1rag.ingest.chunk import Chunk, chunk_markdown
 from s1rag.ingest.extract import extract_markdown
 from s1rag.ingest.qdrant_server import open_qdrant
 from s1rag.ingest.snapshot import iter_snapshot_pages, roles_by_url
-from s1rag.llm.embed import DENSE_DIMENSIONS, embed_texts, embedding_cost_usd
+from s1rag.llm.embed import DENSE_DIMENSIONS, embed_texts, embedding_cost_usd, open_embedding_client
 
 COLLECTION_NAME = "chunks"
 DENSE_VECTOR = "dense"
@@ -170,13 +170,6 @@ def rebuild_index() -> IndexBuild:
     )
 
 
-def _open_openai(settings: Settings) -> OpenAI:
-    if settings.openai_api_key is None:
-        raise RuntimeError("OPENAI_API_KEY is not set")
-    # Retries live in embed_texts. The SDK default timeout covers a 256-text batch.
-    return OpenAI(api_key=settings.openai_api_key.get_secret_value(), max_retries=0)
-
-
 def _open_collection(client: QdrantClient, ingest_s1: bool) -> set[str]:
     """Reuse an unfinished build so a stopped run does not re-embed stored chunks."""
     if _finished_build(client, ingest_s1):
@@ -233,7 +226,7 @@ def _write_pages(
     pending: list[Chunk] = []
     emitted: set[str] = set()
     batch_size = settings.embedder.batch_size
-    client = _open_openai(settings)
+    client = open_embedding_client(settings)
     total = len(pages)
     for number, (url, path) in enumerate(pages, start=1):
         _queue_page(qdrant, url, path, roles, pending, stats, stored, emitted)

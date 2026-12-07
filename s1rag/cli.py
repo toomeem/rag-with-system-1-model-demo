@@ -4,8 +4,15 @@ from __future__ import annotations
 
 import typer
 
+from s1rag.config import load_settings
 from s1rag.ingest.index import rebuild_index
 from s1rag.ingest.snapshot import run_snapshot
+from s1rag.pipeline.generate import Answer
+from s1rag.pipeline.run import answer, open_query_clients
+from s1rag.pipeline.trace import Trace, TraceStep
+
+# The query baseline: no S1 anywhere, always gen_large.
+ASK_ARM = "baseline_large"
 
 app = typer.Typer(help="S1-augmented RAG demo for GTA VI.")
 
@@ -31,6 +38,36 @@ def ingest() -> None:
         f"({build.skipped_pages} pages had no text). "
         f"Embeddings: {build.embedding_tokens} tokens, ${build.cost_usd:.4f}. "
         f"ingest_s1={build.ingest_s1}"
+    )
+
+
+@app.command("ask")
+def ask(
+    question: str,
+    show_trace: bool = typer.Option(False, "--trace", help="Print the full trace as JSON instead."),
+) -> None:
+    """Answer one question from the index with gen_large, citing numbered sources."""
+    settings = load_settings()
+    with open_query_clients(settings) as clients:
+        result, trace = answer(question, ASK_ARM, settings, clients)
+    typer.echo(trace.model_dump_json(indent=2) if show_trace else format_answer(result, trace))
+
+
+def format_answer(result: Answer, trace: Trace) -> str:
+    sources = [
+        f"{'*' if number in result.citations else ' '} {f'[{number}]':>4} {ranked.relevance:.2f}  {ranked.chunk.url}"
+        for number, ranked in enumerate(result.sources, start=1)
+    ]
+    total = f"Total ${trace.cost_usd:.4f} in {trace.latency_s:.1f}s. Index build ingest_s1={trace.ingest_s1}."
+    return "\n".join(
+        [result.text, "", "Sources (* cited):", *sources, "", *map(_format_step, trace.steps), total]
+    )
+
+
+def _format_step(step: TraceStep) -> str:
+    return (
+        f"{step.name:<9} {step.model or '-':<24} {step.input_tokens:>6} in {step.output_tokens:>5} out  "
+        f"${step.cost_usd:.4f}  {step.latency_s:.2f}s"
     )
 
 

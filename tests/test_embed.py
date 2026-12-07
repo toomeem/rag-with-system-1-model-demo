@@ -8,7 +8,6 @@ from s1rag.llm.embed import (
     _rate_limit_delay,
     embed_texts,
     embedding_cost_usd,
-    get_embedding,
 )
 
 
@@ -86,10 +85,6 @@ class EmbedTests(unittest.TestCase):
         self.assertEqual(vectors, [])
         self.assertEqual(usage.requests, 0)
         self.assertEqual(embeddings.calls, [])
-
-    def test_get_embedding_returns_one_vector(self) -> None:
-        vector = get_embedding(_Client(_Embeddings()), "hello")
-        self.assertEqual(len(vector), DENSE_DIMENSIONS)
 
     def test_wrong_dimensions_raise(self) -> None:
         client = _Client(_Embeddings(dimensions=3))

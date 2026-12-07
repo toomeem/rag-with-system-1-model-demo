@@ -1,1 +1,57 @@
 """Citation-required generation with explicit not-covered handling."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+from s1rag.config import ModelSpec, Settings
+from s1rag.llm.client import Completion, complete
+from s1rag.pipeline.rerank import RerankedChunk
+from s1rag.prompts import load_prompt
+
+PROMPT_VERSION = "generate_v1"
+NOT_COVERED = "Not covered in the sources."
+
+# [2], and [1, 4] for the generators that group their citations.
+_CITATION = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
+
+
+@dataclass(frozen=True)
+class Answer:
+    """The generator's reply. Citations are numbers into sources, counted from 1."""
+
+    text: str
+    not_covered: bool
+    citations: tuple[int, ...]
+    sources: tuple[RerankedChunk, ...]
+
+
+def request_generation(settings: Settings, generator: ModelSpec, question: str, context: str) -> Completion:
+    prompt = load_prompt(PROMPT_VERSION)
+    messages = prompt.messages(question=question, sources=context, not_covered=NOT_COVERED)
+    return complete(settings, generator, messages)
+
+
+def read_answer(text: str, sources: list[RerankedChunk]) -> Answer:
+    return Answer(
+        text=text,
+        not_covered=says_not_covered(text),
+        citations=cited_sources(text, len(sources)),
+        sources=tuple(sources),
+    )
+
+
+def says_not_covered(text: str) -> bool:
+    """True when the reply opens with the not-covered sentence, with or without its period."""
+    return text.strip().casefold().startswith(NOT_COVERED.rstrip(".").casefold())
+
+
+def cited_sources(text: str, source_count: int) -> tuple[int, ...]:
+    """Source numbers the reply cites, in order of first use.
+
+    A bracketed number with no matching source is not a citation. Wiki text
+    carries its own footnote markers, and a reply can quote them.
+    """
+    numbers = (int(number) for group in _CITATION.findall(text) for number in group.split(","))
+    return tuple(dict.fromkeys(number for number in numbers if 1 <= number <= source_count))

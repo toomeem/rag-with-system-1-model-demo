@@ -12,6 +12,8 @@ import openai
 if TYPE_CHECKING:
     from openai import OpenAI
 
+    from s1rag.config import Settings
+
 DEFAULT_EMBED_MODEL = "text-embedding-3-large"
 DENSE_DIMENSIONS = 3072
 # OpenAI list price for text-embedding-3-large, per million input tokens.
@@ -37,13 +39,9 @@ def embedding_cost_usd(tokens: int) -> float:
     return tokens * USD_PER_MILLION_TOKENS / 1_000_000
 
 
-def get_embedding(
-        client: OpenAI,
-        input_text: str,
-        model: str = DEFAULT_EMBED_MODEL,
-) -> list[float]:
-    vectors, _usage = embed_texts(client, [input_text], model=model, batch_size=1)
-    return vectors[0]
+def open_embedding_client(settings: Settings) -> OpenAI:
+    # Retries live in embed_texts. The SDK default timeout covers a 256-text batch.
+    return openai.OpenAI(api_key=settings.api_key("openai"), max_retries=0)
 
 
 def embed_texts(
