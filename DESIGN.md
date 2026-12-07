@@ -34,7 +34,7 @@ S1 steps are marked with **[S1]**; each is behind a switch.
 **Ingestion (builds the single index)**
 
 ```
-Snapshot (crawl once) → Extract → Chunk (heading-aware) → Heuristic QC
+Snapshot (crawl once) → Dedupe pages → Extract → Chunk (heading-aware) → Dedupe chunks → Heuristic QC
   → Judge + repair [S1, switch: ingest_s1] → Enrich [S1, switch: ingest_s1] → Embed + index (OpenAI)
 ```
 
@@ -88,7 +88,7 @@ Every metric is reported overall and broken down by question category, since S1'
 
 ## Corpus and questions
 
-### Corpus (36,070 unique pages, frozen snapshot)
+### Corpus (36,070 saved URLs, 32,487 pages, frozen snapshot)
 
 | Source    | Role                  | Notes                                                                                                                                   |
 |-----------|-----------------------|-----------------------------------------------------------------------------------------------------------------------------------------|
@@ -102,6 +102,9 @@ Every metric is reported overall and broken down by question category, since S1'
 - 0.2 seconds between requests per host.
 - The crawl of a source records that source's role on the pages it saves. A page with no role stays unassigned until
   that crawl writes it, so the report can measure distractor rate.
+- The wiki serves a redirect under the redirect's own URL, so 3,583 saved URLs are a second copy of another saved page.
+  The snapshot keeps them. The index build uses one URL per page: the one the page's `<link rel="canonical">` names
+  when that URL was saved, otherwise the first saved URL that names it. The page takes the role recorded for that URL.
 
 ### Question set (150 reviewed)
 
@@ -125,6 +128,7 @@ Every metric is reported overall and broken down by question category, since S1'
 | Embeddings | OpenAI `text-embedding-3-large` (3072 dimensions) for chunks and queries. Batched at ingestion; one call per query at run time. Vectors are stored only in Qdrant |
 | Vector index | One collection on a local Qdrant server (dense + sparse). Dense vectors, the sparse index, and the HNSW graph stay on disk. Rebuilt from the snapshot whenever `ingest.s1` changes. The build records its `ingest_s1` value |
 | Extract + chunk | trafilatura → Markdown, keeping infoboxes as tables; split by h1–h3, then 350–500 tokens with ~50 overlap; store url#anchor, section_path, position, prev/next IDs, source role |
+| Dedupe | In every index build, with no S1. One URL per page (see Corpus). Then one chunk per exact text: the first page in crawl order keeps it, later copies are not stored, and prev/next IDs skip them. This removes the repeated copies of navboxes and of headings with no body. One copy of each stays, and near-duplicates are left to heuristic QC |
 | Heuristic QC | Flags: under 60 tokens, mid-sentence start or end, heading with no body, high link-text ratio, split table, spoiler or ad banner text, navbox lists, near-duplicate. Always on, whether or not ingestion S1 is |
 | S1 repair | Flagged chunks → `ChunkVerdict`. Merge and split happen in code; `clean` is accepted only if it keeps at least 85% of the original tokens and adds no new numbers or names; every action recorded in `chunk_lineage` |
 | S1 enrich | One-line contextual header per chunk naming the game and the page section (e.g. "GTA VI › Vehicles › Sports"), used for embedding and reranking |
@@ -290,6 +294,7 @@ s1rag/
   ingest/
     snapshot.py           # crawl once -> data/snapshot/ (gzip HTML + manifest with source role)
     extract.py  chunk.py  quality.py
+    dedupe.py             # one URL per page; one chunk per exact text
     repair.py  enrich.py  # S1 steps, run when ingest.s1 is on
     index.py              # (re)builds the single Qdrant collection; records ingest_s1 on the build
   pipeline/

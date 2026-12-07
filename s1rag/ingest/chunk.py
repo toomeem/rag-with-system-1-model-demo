@@ -56,7 +56,7 @@ def chunk_markdown(markdown: str, page_url: str, source_role: str | None) -> lis
                     source_role=source_role,
                 )
             )
-    return _link_neighbors(drafts)
+    return link_neighbors(drafts)
 
 
 def _split_sections(markdown: str) -> list[_Section]:
@@ -176,7 +176,8 @@ def _chunk_id(page_url: str, position: int) -> str:
     return str(uuid.uuid5(uuid.NAMESPACE_URL, f"{page_url}\n{position}"))
 
 
-def _link_neighbors(chunks: list[Chunk]) -> list[Chunk]:
+def link_neighbors(chunks: list[Chunk]) -> list[Chunk]:
+    """Point prev_id and next_id at the chunks beside each one in this list."""
     linked: list[Chunk] = []
     for index, chunk in enumerate(chunks):
         previous = chunks[index - 1].id if index else None

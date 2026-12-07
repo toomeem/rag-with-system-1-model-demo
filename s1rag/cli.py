@@ -36,6 +36,7 @@ def ingest() -> None:
     typer.echo(
         f"Indexed {build.chunks} chunks from {build.pages} pages "
         f"({build.skipped_pages} pages had no text). "
+        f"Left out {build.alias_pages} second copies of a page and {build.repeated_chunks} repeated chunks. "
         f"Embeddings: {build.embedding_tokens} tokens, ${build.cost_usd:.4f}. "
         f"ingest_s1={build.ingest_s1}"
     )

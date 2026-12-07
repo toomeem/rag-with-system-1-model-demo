@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from openai import OpenAI
@@ -12,7 +12,8 @@ from qdrant_client import QdrantClient, models
 
 from s1rag.config import Settings, load_settings
 from s1rag.ingest.chunk import Chunk, chunk_markdown
-from s1rag.ingest.extract import extract_markdown
+from s1rag.ingest.dedupe import canonical_pages, first_copies, text_key
+from s1rag.ingest.extract import canonical_url, extract_markdown
 from s1rag.ingest.qdrant_server import open_qdrant
 from s1rag.ingest.snapshot import iter_snapshot_pages, roles_by_url
 from s1rag.llm.embed import DENSE_DIMENSIONS, embed_texts, embedding_cost_usd, open_embedding_client
@@ -29,7 +30,9 @@ _DELETE_BATCH = 256
 class IndexBuild:
     pages: int
     skipped_pages: int
+    alias_pages: int
     chunks: int
+    repeated_chunks: int
     embedding_tokens: int
     cost_usd: float
     ingest_s1: bool
@@ -40,8 +43,17 @@ class _Stats:
     pages: int = 0
     skipped_pages: int = 0
     skipped_existing: int = 0
+    repeated_chunks: int = 0
     chunks: int = 0
     tokens: int = 0
+
+
+@dataclass
+class _Emitted:
+    """What the walk has produced so far: point ids, and the texts behind them."""
+
+    ids: set[str] = field(default_factory=set)
+    texts: set[bytes] = field(default_factory=set)
 
 
 def sparse_term_vector(text: str) -> models.SparseVector:
@@ -147,9 +159,10 @@ def rebuild_index() -> IndexBuild:
     settings = load_settings()
     if settings.ingest.s1:
         raise RuntimeError("ingest.s1 is true; this build does not repair or enrich chunks")
-    pages = list(iter_snapshot_pages())
-    if not pages:
+    saved = list(iter_snapshot_pages())
+    if not saved:
         raise RuntimeError("snapshot has no pages to index")
+    pages = _read_canonical_pages(saved)
     roles = roles_by_url()
     qdrant = open_qdrant(settings)
     try:
@@ -163,11 +176,20 @@ def rebuild_index() -> IndexBuild:
     return IndexBuild(
         pages=stats.pages,
         skipped_pages=stats.skipped_pages,
+        alias_pages=len(saved) - len(pages),
         chunks=total_chunks,
+        repeated_chunks=stats.repeated_chunks,
         embedding_tokens=stats.tokens,
         cost_usd=embedding_cost_usd(stats.tokens),
         ingest_s1=settings.ingest.s1,
     )
+
+
+def _read_canonical_pages(saved: list[tuple[str, Path]]) -> list[tuple[str, Path]]:
+    """Leave out a saved URL when it is a second copy of another page. Crawl order is kept."""
+    canonical_of = {url: canonical_url(path.read_bytes(), url) for url, path in saved}
+    kept = canonical_pages(canonical_of)
+    return [(url, path) for url, path in saved if url in kept]
 
 
 def _open_collection(client: QdrantClient, ingest_s1: bool) -> set[str]:
@@ -224,7 +246,7 @@ def _write_pages(
 ) -> tuple[_Stats, set[str]]:
     stats = _Stats()
     pending: list[Chunk] = []
-    emitted: set[str] = set()
+    emitted = _Emitted()
     batch_size = settings.embedder.batch_size
     client = open_embedding_client(settings)
     total = len(pages)
@@ -238,7 +260,7 @@ def _write_pages(
                 flush=True,
             )
     _drain_batches(qdrant, client, settings, pending, stats, batch_size, flush=True)
-    return stats, emitted
+    return stats, emitted.ids
 
 
 def _queue_page(
@@ -249,15 +271,19 @@ def _queue_page(
     pending: list[Chunk],
     stats: _Stats,
     stored: set[str],
-    emitted: set[str],
+    emitted: _Emitted,
 ) -> None:
     markdown = extract_markdown(path.read_bytes(), url)
     if markdown is None or not markdown.strip():
         stats.skipped_pages += 1
         return
     stats.pages += 1
-    chunks = chunk_markdown(markdown, url, roles.get(url))
-    emitted.update(chunk.id for chunk in chunks)
+    page_chunks = chunk_markdown(markdown, url, roles.get(url))
+    # The first page to carry a text keeps it; a resumed build walks the same order.
+    chunks = first_copies(page_chunks, emitted.texts)
+    stats.repeated_chunks += len(page_chunks) - len(chunks)
+    emitted.ids.update(chunk.id for chunk in chunks)
+    emitted.texts.update(text_key(chunk.text) for chunk in chunks)
     fresh = _chunks_to_embed(qdrant, chunks, stored)
     stats.skipped_existing += len(chunks) - len(fresh)
     pending.extend(fresh)
