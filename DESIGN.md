@@ -77,7 +77,7 @@ Every metric is reported overall and broken down by question category, since S1'
 
 ### Run rules
 - Every arm reads the same frozen snapshot and question set; the snapshot date appears in the report.
-- Temperature 0; model names and prompt versions recorded with every result.
+- Temperature 0, except for a model whose `config.yaml` entry sets its own. OpenAI's reasoning generators accept only temperature 1, so both generators run at 1. Model names and prompt versions recorded with every result.
 - 3 repeats per arm; report the mean with a 95% bootstrap confidence interval.
 - The judge comes from a different model family than the generators.
 - `gen_small` must be clearly a tier below `gen_large`; if the two score within a few points closed-book and with RAG, pick a weaker `gen_small`.
@@ -238,7 +238,7 @@ models:
   gen_small: { provider: <provider>, model: <mid-model> }        # clearly a tier below gen_large
   gen_large: { provider: <provider>, model: <frontier-model> }
   judge:     { provider: <other-provider>, model: <frontier-model> }   # different family from the generators
-  defaults:  { temperature: 0, timeout_s: 30, max_retries: 2 }
+  defaults:  { temperature: 0, timeout_s: 30, max_retries: 2 }   # a model entry may set its own temperature
 
 embedder: { provider: openai, model: text-embedding-3-large, batch_size: 256 }
 reranker: { provider: openrouter, model: <rerank-model>, keep: 12 }   # OpenRouter's rerank API

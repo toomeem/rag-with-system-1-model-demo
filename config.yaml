@@ -1,7 +1,9 @@
 models:
   s1: { provider: <provider>, model: <small-fast-model> }
-  gen_small: { provider: openai, model: gpt-6.1-terra }
-  gen_large: { provider: openai, model: gpt-6.2-astra }
+  # OpenAI accepts temperature 0 only with reasoning off, which gpt-6.2-astra cannot do.
+  # Both generators run at 1 so they are sampled the same way.
+  gen_small: { provider: openai, model: gpt-6.1-terra, temperature: 1 }
+  gen_large: { provider: openai, model: gpt-6.2-astra, temperature: 1 }
   judge: { provider: <other-provider>, model: <frontier-model> }
   defaults: { temperature: 0, timeout_s: 30, max_retries: 2 }
 

@@ -3,6 +3,7 @@ from unittest.mock import patch
 
 import litellm
 
+from s1rag.config import ModelSpec
 from s1rag.llm.client import complete
 from tests.support import settings_with_fake_keys
 
@@ -20,8 +21,9 @@ def _response(content: str | None) -> litellm.ModelResponse:
 class CompleteTests(unittest.TestCase):
     def test_sends_the_configured_model_and_defaults(self) -> None:
         settings = settings_with_fake_keys()
+        spec = ModelSpec(provider="openai", model="gpt-6.2-astra")
         with patch("s1rag.llm.client.litellm.completion", return_value=_response("hi")) as completion:
-            complete(settings, settings.models.gen_large, _MESSAGES)
+            complete(settings, spec, _MESSAGES)
         completion.assert_called_once_with(
             model="openai/gpt-6.2-astra",
             messages=_MESSAGES,
@@ -30,6 +32,22 @@ class CompleteTests(unittest.TestCase):
             max_retries=2,
             api_key="openai-test-key",
         )
+
+    def test_a_model_with_its_own_temperature_overrides_the_default(self) -> None:
+        settings = settings_with_fake_keys()
+        spec = ModelSpec(provider="openai", model="gpt-6.2-astra", temperature=1)
+        with patch("s1rag.llm.client.litellm.completion", return_value=_response("hi")) as completion:
+            complete(settings, spec, _MESSAGES)
+        self.assertEqual(completion.call_args.kwargs["temperature"], 1)
+
+    def test_configured_generators_pass_the_provider_parameter_check(self) -> None:
+        settings = settings_with_fake_keys()
+        for spec in (settings.models.gen_small, settings.models.gen_large):
+            with self.subTest(model=spec.model):
+                params = litellm.get_optional_params(
+                    model=spec.model, custom_llm_provider=spec.provider, temperature=spec.temperature
+                )
+                self.assertEqual(params["temperature"], 1)
 
     def test_reports_text_tokens_and_list_price_cost(self) -> None:
         settings = settings_with_fake_keys()

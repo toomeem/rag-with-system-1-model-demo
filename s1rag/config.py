@@ -27,6 +27,8 @@ def _resolve_repo_path(path: Path) -> Path:
 class ModelSpec(BaseModel):
     provider: str
     model: str
+    # Set only for a model that rejects models.defaults.temperature.
+    temperature: float | None = None
 
 
 class ModelDefaults(BaseModel):

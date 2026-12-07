@@ -21,13 +21,13 @@ class Completion:
 
 
 def complete(settings: Settings, spec: ModelSpec, messages: list[dict[str, str]]) -> Completion:
-    """One chat call at the configured temperature. Latency includes any retries."""
+    """One chat call at the model's configured temperature. Latency includes any retries."""
     defaults = settings.models.defaults
     started = time.perf_counter()
     response = litellm.completion(
         model=f"{spec.provider}/{spec.model}",
         messages=messages,
-        temperature=defaults.temperature,
+        temperature=defaults.temperature if spec.temperature is None else spec.temperature,
         timeout=defaults.timeout_s,
         # max_retries goes to the provider SDK, which retries only transient failures.
         # num_retries would also retry a rejected request, and it needs tenacity.
