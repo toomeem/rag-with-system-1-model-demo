@@ -192,10 +192,11 @@ def record_forbidden_url(url: str, forbidden: set[str]) -> None:
         fh.write(url + "\n")
 
 
-def urls_with_saved_html() -> set[str]:
+def iter_snapshot_pages() -> Iterator[tuple[str, Path]]:
+    """Yield (final_url, html_path) for manifest rows whose HTML file exists."""
     if not cfg.MANIFEST_PATH.is_file():
-        return set()
-    saved: set[str] = set()
+        return
+    seen: set[str] = set()
     with cfg.MANIFEST_PATH.open(encoding="utf-8") as fh:
         for line in fh:
             line = line.strip()
@@ -203,9 +204,17 @@ def urls_with_saved_html() -> set[str]:
                 continue
             row = json.loads(line)
             final_url = normalize_url(row["final_url"])
-            if html_path_for_url(final_url).is_file():
-                saved.add(final_url)
-    return saved
+            if final_url in seen:
+                continue
+            seen.add(final_url)
+            html_path = html_path_for_url(final_url)
+            if not html_path.is_file():
+                continue
+            yield final_url, html_path
+
+
+def urls_with_saved_html() -> set[str]:
+    return {final_url for final_url, _html_path in iter_snapshot_pages()}
 
 
 def save_crawl_queue_state(base_url: str, queue: deque[str], seen: set[str]) -> None:
@@ -463,6 +472,8 @@ def write_url_catalog_from_manifest(base_url_key: str) -> Path:
                 continue
             row = json.loads(line)
             final = normalize_url(row["final_url"])
+            if should_skip_link(final):
+                continue
             if final not in seen:
                 seen.add(final)
                 urls.append(final)

@@ -29,6 +29,8 @@ crawl:
 ingest:
   s1: false
 
+store: { qdrant_path: s1rag/store/qdrant }
+
 arms:
   closed_book_small: { rag: false, routing: small }
   closed_book_large: { rag: false, routing: large }
