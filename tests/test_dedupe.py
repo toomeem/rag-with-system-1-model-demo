@@ -98,7 +98,7 @@ class BuildDedupeTests(unittest.TestCase):
         }
         stats, emitted, pending = index._Stats(), index._Emitted(), []
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(
-            index, "extract_markdown", lambda html, url: pages[url]
+                index, "extract_markdown", lambda html, url: pages[url]
         ):
             path = Path(folder) / "page.html"
             path.write_bytes(b"")
