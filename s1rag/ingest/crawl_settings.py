@@ -34,6 +34,7 @@ class CrawlSource:
     seeds: tuple[str, ...]
     role: str
     max_pages: int | None
+    url_contains: tuple[str, ...] = ()
 
 
 SOURCES = tuple(
@@ -42,6 +43,7 @@ SOURCES = tuple(
         tuple(source.seeds),
         source.role,
         source.max_pages,
+        tuple(source.url_contains),
     )
     for source in _CRAWL.sources
 )

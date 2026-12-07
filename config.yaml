@@ -20,6 +20,7 @@ crawl:
       seeds: [ "https://gta.wiki/w/Grand_Theft_Auto:_Vice_City" ]
       max_pages: 150
       role: distractor
+      url_contains: [ "Vice_City" ]
   exclude_patterns:
     - "/leaks"
     - "/rumors"

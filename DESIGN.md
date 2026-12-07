@@ -88,15 +88,16 @@ Every metric is reported overall and broken down by question category, since S1'
 
 ## Corpus and questions
 
-### Corpus (36,077 unique pages, frozen snapshot)
+### Corpus (36,070 unique pages, frozen snapshot)
 
-| Source    | Role                  | Notes                                                                                                               |
-|-----------|-----------------------|---------------------------------------------------------------------------------------------------------------------|
-| gta.wiki  | Primary               | Crawl from `https://gta.wiki/` with no page cap. Infoboxes, stat tables, list pages, heavy site chrome              |
-| Vice City | Distractor, 150 pages | Seed `https://gta.wiki/w/Grand_Theft_Auto:_Vice_City`. Older-game pages with the same place names; tests the filter |
+| Source    | Role                  | Notes                                                                                                                                   |
+|-----------|-----------------------|-----------------------------------------------------------------------------------------------------------------------------------------|
+| gta.wiki  | Primary               | Crawl from `https://gta.wiki/` with no page cap. Infoboxes, stat tables, list pages, heavy site chrome                                  |
+| Vice City | Distractor, 150 pages | Seed `https://gta.wiki/w/Grand_Theft_Auto:_Vice_City`. The cap counts pages whose URL contains `Vice_City`, not every link on that page |
 
-- Exclude leak, rumor and beta pages so the knowledge base contains confirmed facts only. Exclude patterns match
-  case-insensitively, including within the page path.
+- Exclude leak, rumor and beta pages so the knowledge base contains confirmed facts only. Patterns match a path token,
+  case-insensitively: `/beta` does not match Elizabeta, and `/leaks` also matches `leaked` but not a mission title that
+  only says Leak.
 - Wikis change hourly after launch: crawl once, freeze it, and only write questions answerable from the snapshot.
 - 0.2 seconds between requests per host.
 - The crawl of a source records that source's role on the pages it saves. A page with no role stays unassigned until
@@ -248,6 +249,7 @@ crawl:
       seeds: [https://gta.wiki/w/Grand_Theft_Auto:_Vice_City]
       max_pages: 150
       role: distractor
+      url_contains: ["Vice_City"]
   exclude_patterns: ["/leaks", "/rumors", "/beta", "?action=", "/Special:", "/User_talk:", "/User:", "/Template:"]
   rate_per_host_rps: 5          # 0.2 seconds between requests
 

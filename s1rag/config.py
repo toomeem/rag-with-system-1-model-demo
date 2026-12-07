@@ -65,6 +65,7 @@ class CrawlSourceSettings(BaseModel):
     role: str
     include: list[str] = Field(default_factory=list)
     max_pages: int | None = None
+    url_contains: list[str] = Field(default_factory=list)
 
 
 class CrawlSettings(BaseModel):

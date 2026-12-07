@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import time
 import urllib.error
 import urllib.request
@@ -61,19 +62,37 @@ def is_same_site(url: str, base_url: str) -> bool:
     ).netloc.lower()
 
 
+def _exclude_tokens(pattern: str) -> tuple[str, ...]:
+    token = pattern.casefold().removeprefix("/")
+    if token == "leaks":
+        return ("leaks", "leaked")
+    return (token,)
+
+
+def _token_in_path(path: str, token: str) -> bool:
+    """Match a path token. A colon marker may continue; a word may not."""
+    if token.endswith(":"):
+        pattern = rf"(?<![a-z0-9]){re.escape(token)}"
+    else:
+        pattern = rf"(?<![a-z0-9]){re.escape(token)}(?![a-z0-9])"
+    return re.search(pattern, path) is not None
+
+
 def url_is_excluded(url: str) -> bool:
     """True when an exclude pattern matches this URL, ignoring case.
 
-    Patterns that start with "/" also match that text in the path, so
-    "/beta" matches Category:Beta_content and "/rumors" matches Rumors_Surface.
+    A slash pattern matches a path token, so "/beta" does not match Elizabeta.
+    "/leaks" also matches the token leaked, not a mission title that only says Leak.
     """
     folded = url.casefold()
     path = urlparse(url).path.casefold()
     for pattern in cfg.EXCLUDE_PATTERNS:
         needle = pattern.casefold()
-        if needle in folded:
-            return True
-        if needle.startswith("/") and needle[1:] in path:
+        if needle.startswith("?"):
+            if needle in folded:
+                return True
+            continue
+        if any(_token_in_path(path, token) for token in _exclude_tokens(pattern)):
             return True
     return False
 
@@ -414,10 +433,27 @@ def rebuild_queue_from_saved_html(
             continue
         soup = BeautifulSoup(path.read_bytes(), "html.parser")
         for link in extract_links(soup, url, base_url):
-            if link not in seen:
+            if _keep_source_link(link, base_url, seen):
                 seen.add(link)
                 queue.append(link)
     return queue, seen
+
+
+def url_contains_for(base_url: str) -> tuple[str, ...]:
+    """URL text this seed counts toward its cap. Empty means every same-site page."""
+    normalized = normalize_url(base_url)
+    for source in cfg.SOURCES:
+        if any(normalize_url(seed) == normalized for seed in source.seeds):
+            return source.url_contains
+    return ()
+
+
+def url_in_source(url: str, parts: tuple[str, ...]) -> bool:
+    return not parts or any(part in url for part in parts)
+
+
+def _keep_source_link(link: str, base_url: str, seen: set[str]) -> bool:
+    return link not in seen and url_in_source(link, url_contains_for(base_url))
 
 
 def enqueue_links_from_disk(
@@ -431,7 +467,7 @@ def enqueue_links_from_disk(
         return
     soup = BeautifulSoup(path.read_bytes(), "html.parser")
     for link in extract_links(soup, url, base_url):
-        if link not in seen:
+        if _keep_source_link(link, base_url, seen):
             seen.add(link)
             queue.append(link)
 
@@ -524,9 +560,10 @@ def assign_reachable_roles(base_url: str, role: str, max_pages: int | None) -> i
     pending: dict[str, str] = {}
     queue: deque[str] = deque([normalize_url(base_url)])
     seen = {queue[0]}
+    parts = url_contains_for(base_url)
     while queue and _under_page_cap(max_pages, len(owned)):
         url = queue.popleft()
-        if should_skip_link(url) or not html_path_for_url(url).is_file():
+        if not url_in_source(url, parts) or should_skip_link(url) or not html_path_for_url(url).is_file():
             continue
         if not _note_saved_page(url, role, roles, pending, owned):
             continue
@@ -697,9 +734,12 @@ def _crawl_frontier(
         forbidden: set[str],
 ) -> None:
     loop_iterations = 0
+    parts = url_contains_for(base_url)
     while queue and _under_page_cap(max_pages, len(saved_urls)):
         loop_iterations += 1
         url = normalize_url(queue.popleft())
+        if not url_in_source(url, parts):
+            continue
         if url in forbidden:
             stats.skipped_forbidden += 1
             _persist_queue(base_url, queue, seen, loop_iterations)
@@ -787,10 +827,59 @@ def sources_in_crawl_order() -> list[cfg.CrawlSource]:
     return sorted(cfg.SOURCES, key=lambda source: source.max_pages is None)
 
 
+def _select_capped_pages(base_url: str, max_pages: int) -> list[str]:
+    """On-disk pages this seed counts, walking only links that belong to the source."""
+    chosen: list[str] = []
+    queue: deque[str] = deque([normalize_url(base_url)])
+    seen = {queue[0]}
+    parts = url_contains_for(base_url)
+    while queue and len(chosen) < max_pages:
+        url = queue.popleft()
+        if not url_in_source(url, parts) or should_skip_link(url):
+            continue
+        if not html_path_for_url(url).is_file():
+            continue
+        chosen.append(url)
+        enqueue_links_from_disk(url, base_url, queue, seen)
+    return chosen
+
+
+def correct_capped_roles() -> None:
+    """Give each capped source the pages it counts. Leave its other labels primary."""
+    chosen: dict[str, set[str]] = {}
+    for source in cfg.SOURCES:
+        if source.max_pages is None or not source.url_contains:
+            continue
+        pages: set[str] = set()
+        for seed in source.seeds:
+            for url in _select_capped_pages(normalize_url(seed), source.max_pages):
+                pages.add(url)
+                if len(pages) >= source.max_pages:
+                    break
+        chosen[source.role] = pages
+    if not chosen:
+        return
+    rows = list(iter_manifest_rows())
+    changed = False
+    for row in rows:
+        final_url = normalize_url(row["final_url"])
+        role = row.get("source_role")
+        for source_role, pages in chosen.items():
+            if final_url in pages and role != source_role:
+                row["source_role"] = source_role
+                changed = True
+            elif role == source_role and final_url not in pages:
+                row["source_role"] = cfg.PRIMARY_ROLE
+                changed = True
+    if changed:
+        write_manifest_rows(rows)
+
+
 def run_snapshot() -> Path:
     cfg.SNAPSHOT_DIR.mkdir(parents=True, exist_ok=True)
     record_snapshot()
     reconcile_manifest()
+    correct_capped_roles()
     for source in sources_in_crawl_order():
         for seed in source.seeds:
             crawl_and_save(seed, source_role=source.role, max_pages=source.max_pages)
