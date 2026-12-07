@@ -86,6 +86,8 @@ class StoreSettings(BaseModel):
         default=Path("s1rag/store/qdrant"),
         validate_default=True,
     )
+    # Embedded sqlite lives at qdrant_path. Ingest talks to the server so vectors stay on disk.
+    qdrant_url: str | None = None
 
     @field_validator("qdrant_path", mode="after")
     @classmethod

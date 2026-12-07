@@ -14,6 +14,7 @@ dependencies = [
     "qdrant-client",
     "sqlmodel",
     "httpx",
+    "tiktoken",
     "trafilatura",
     "typer",
     "rich",

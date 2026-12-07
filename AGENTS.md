@@ -4,9 +4,12 @@
   question does not.
 - If no mode is named and the request is not clearly action, design, or review, ask which mode before doing anything.
 - Ask clarifying questions before making changes when the instruction is ambiguous.
-- Do not commit, push, or open a pull request unless the message asks for that. "Merge this branch" means a local merge.
-  Do not push unless they also say push.
-- Do not commit secrets, credentials, or local IDE settings.
+- Do not commit, push, or open a pull request unless the message asks for that. - Do not commit secrets, credentials, or
+  local IDE settings.
+- Ask permission before running a command that is likely to take more than 5 minutes. If you are unsure, ask. If you are
+  told to run it, do so.
+- Ask permission before running a command that will cost money. If you are unsure, ask. If you are told to run it, do
+  so. Provide an estimate of the cost if you can.
 
 Modes. You are in one at a time. Follow that mode together with the other instructions.
 
