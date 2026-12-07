@@ -1,5 +1,5 @@
 - Read the design doc, if the project has one.
-- Read the skills in the `.agents` folder.
+- Read a skill when the mode or the request matches it. Review mode uses the review skill.
 - Act only when the message asks for the work. "Fix this", "get to work", and "merge this branch" count. A status
   question does not.
 - If no mode is named and the request is not clearly action, design, or review, ask which mode before doing anything.
@@ -38,3 +38,15 @@ Modes. You are in one at a time. Follow that mode together with the other instru
 - Prefer pure functions. A function with side effects should say so in its name.
 - Comments explain why, not what.
 - If a flagged behavior is intentional, draft a comment that says why. Do not add it unless asked.
+- Review the base branch compared with this branch, plus any uncommitted changes. If those disagree, say so and do not
+  approve. After they commit, review the new commit.
+- On a feature branch, the verdict is "ready to merge" or "not ready."
+- When they describe stored data or a run, check the data and simulate the function in memory. Do not run a job that
+  writes, deletes, fetches, or mutates stored state.
+- A matching count is not enough. Check that the items are the ones the requirement names.
+- Block on a behavior this change introduces, or on a claim this change fails. A pre-existing gap is a note.
+- If they change the spec to allow a behavior, re-read the rest of it for sentences that still describe the old
+  behavior.
+- State the broken behavior and the condition a fix has to meet. Do not write the patch.
+- Do not lead with a size limit while the behavior is wrong. Splitting only to satisfy that limit is not a fix.
+- "Leave it out" means revert this branch's addition. Do not delete a file the base branch already tracks.

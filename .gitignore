@@ -12,4 +12,4 @@ s1rag/data/snapshot/forbidden_urls.txt
 s1rag/data/snapshot/crawl_queue.json
 s1rag/data/snapshot/crawl_queue.tmp
 s1rag/data/snapshot/queues/
-s1rag/data/results/**
+s1rag/data/results/**!/HANDOFF.md
