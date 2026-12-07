@@ -88,19 +88,19 @@ Every metric is reported overall and broken down by question category, since S1'
 
 ## Corpus and questions
 
-### Corpus (300–1,500 pages, frozen snapshot)
+### Corpus (36,077 unique pages, frozen snapshot)
 
-| Source | Role | Notes |
-|---|---|---|
-| GTA Wiki (Fandom), GTA VI pages | Primary | Infoboxes, stat tables, list pages, heavy site chrome |
-| Guide and news sites, GTA VI hubs | Primary | Walkthroughs and listicles; ad- and nav-heavy |
-| Rockstar official pages | Primary, optional | Include only if they render without JavaScript |
-| Older-game pages (Vice City 2002, GTA V) | Distractor, ~10–15% | Same place names and similar mechanics; tests the filter |
+| Source    | Role                  | Notes                                                                                                               |
+|-----------|-----------------------|---------------------------------------------------------------------------------------------------------------------|
+| gta.wiki  | Primary               | Crawl from `https://gta.wiki/` with no page cap. Infoboxes, stat tables, list pages, heavy site chrome              |
+| Vice City | Distractor, 150 pages | Seed `https://gta.wiki/w/Grand_Theft_Auto:_Vice_City`. Older-game pages with the same place names; tests the filter |
 
-- Exclude leak, rumor and beta pages so the knowledge base contains confirmed facts only.
+- Exclude leak, rumor and beta pages so the knowledge base contains confirmed facts only. Exclude patterns match
+  case-insensitively, including within the page path.
 - Wikis change hourly after launch: crawl once, freeze it, and only write questions answerable from the snapshot.
-- Respect robots.txt and each site's terms; 0.2 seconds between requests per host.
-- Store each page's source role so the report can measure distractor rate.
+- 0.2 seconds between requests per host.
+- The crawl of a source records that source's role on the pages it saves. A page with no role stays unassigned until
+  that crawl writes it, so the report can measure distractor rate.
 
 ### Question set (150 reviewed)
 
@@ -171,14 +171,14 @@ class JudgeVerdict(BaseModel):
 
 Query-time S1 comes first; questions, evals and ingestion S1 come later, each with a scope cap. Steps 3 and 4 each leave you with something presentable, so the work that comes later is the part you can cut.
 
-| Step | Scope | Done when |
-|---|---|---|
-| 1. Rough snapshot + index | Crawl the GTA VI wiki pages plus distractor pages (up to ~500 pages) and freeze them. trafilatura defaults, heading + token chunking, OpenAI embeddings. No heuristic QC, no tuning | An index that returns plausible chunks. The crawl is final; extraction and chunking can improve later |
-| 2. Query baseline | Hybrid retrieval, hosted rerank, context build, generate with citations, traces, `ask` CLI | Cited answers to ~10 hand-written questions |
-| 3. Query-time S1 | S1 filter, S1 router, random and oracle routing hooks, `compare` CLI (closed book, baseline, all S1) | Checkpoint: a working live demo |
-| 4. Questions + evals | Question drafting + review, contamination check, judge, metrics (overall + per category), runner; studies 0, 1, 2 and a first headline using query-time S1 only | Checkpoint: measured results for filter and routing. If `baseline_large` is above ~90% accuracy, add harder questions |
-| 5. Ingestion S1 | Add heuristic QC, rebuild with `ingest.s1` off and re-run the no-S1 arms. Add S1 repair and enrich, chunk lineage and `show-chunk`; rebuild with `ingest.s1` on; run study 3 and the headline's S1 arms | Chunk-repair results and final headline numbers |
-| 6. Report + rehearsal | report.html, spoiler-free showcase questions, run through the presentation flow | Rehearsed end to end |
+| Step                      | Scope                                                                                                                                                                                                   | Done when                                                                                                             |
+|---------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------|
+| 1. Rough snapshot + index | Crawl gta.wiki with no page cap, plus up to 150 Vice City distractor pages, and freeze them. trafilatura defaults, heading + token chunking, OpenAI embeddings. No heuristic QC, no tuning              | An index that returns plausible chunks. The crawl is final; extraction and chunking can improve later                 |
+| 2. Query baseline         | Hybrid retrieval, hosted rerank, context build, generate with citations, traces, `ask` CLI                                                                                                              | Cited answers to ~10 hand-written questions                                                                           |
+| 3. Query-time S1          | S1 filter, S1 router, random and oracle routing hooks, `compare` CLI (closed book, baseline, all S1)                                                                                                    | Checkpoint: a working live demo                                                                                       |
+| 4. Questions + evals      | Question drafting + review, contamination check, judge, metrics (overall + per category), runner; studies 0, 1, 2 and a first headline using query-time S1 only                                         | Checkpoint: measured results for filter and routing. If `baseline_large` is above ~90% accuracy, add harder questions |
+| 5. Ingestion S1           | Add heuristic QC, rebuild with `ingest.s1` off and re-run the no-S1 arms. Add S1 repair and enrich, chunk lineage and `show-chunk`; rebuild with `ingest.s1` on; run study 3 and the headline's S1 arms | Chunk-repair results and final headline numbers                                                                       |
+| 6. Report + rehearsal     | report.html, spoiler-free showcase questions, run through the presentation flow                                                                                                                         | Rehearsed end to end                                                                                                  |
 
 ### Scope caps (to avoid open-ended tuning)
 - **Prompts:** one version per S1 task. Change a prompt only to fix an outright failure, not to squeeze out points.
@@ -241,17 +241,14 @@ crawl:
   snapshot_date: <YYYY-MM-DD>
   sources:
     - name: gta_wiki
-      seeds: [https://gta.fandom.com/wiki/Grand_Theft_Auto_VI]
-      include: ["GTA VI category pages and pages linked from them"]
+      seeds: [https://gta.wiki/]
+      include: ["Pages linked from the wiki seed"]
       role: primary
-    - name: guides
-      seeds: [<guide/news site GTA VI hubs>]
-      role: primary
-    - name: older_games                 # deliberate distractors
-      seeds: [https://gta.fandom.com/wiki/Grand_Theft_Auto:_Vice_City]
+    - name: older_games                 # deliberate distractors, capped
+      seeds: [https://gta.wiki/w/Grand_Theft_Auto:_Vice_City]
       max_pages: 150
       role: distractor
-  exclude_patterns: ["/leaks", "/rumors", "/beta", "?action=", "/Special:"]
+  exclude_patterns: ["/leaks", "/rumors", "/beta", "?action=", "/Special:", "/User_talk:", "/User:", "/Template:"]
   rate_per_host_rps: 5          # 0.2 seconds between requests
 
 ingest:
