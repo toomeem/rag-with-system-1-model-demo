@@ -99,7 +99,7 @@ Every metric is reported overall and broken down by question category, since S1'
 
 - Exclude leak, rumor and beta pages so the knowledge base contains confirmed facts only.
 - Wikis change hourly after launch: crawl once, freeze it, and only write questions answerable from the snapshot.
-- Respect robots.txt and each site's terms; 1 request per second per host.
+- Respect robots.txt and each site's terms; 0.2 seconds between requests per host.
 - Store each page's source role so the report can measure distractor rate.
 
 ### Question set (150 reviewed)
@@ -252,7 +252,7 @@ crawl:
       max_pages: 150
       role: distractor
   exclude_patterns: ["/leaks", "/rumors", "/beta", "?action=", "/Special:"]
-  rate_per_host_rps: 1
+  rate_per_host_rps: 5          # 0.2 seconds between requests
 
 ingest:
   s1: false          # S1 repair + contextual headers; rebuild the index after changing

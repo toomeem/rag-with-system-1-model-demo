@@ -10,21 +10,26 @@ reranker: { provider: <cohere | jina | voyage>, model: <rerank-model>, keep: 12 
 retrieval: { dense_k: 40, sparse_k: 40 }
 
 crawl:
-  snapshot_date: <YYYY-MM-DD>
+  snapshot_date: "2026-12-06"
   sources:
     - name: gta_wiki
-      seeds: [ https://gta.fandom.com/wiki/Grand_Theft_Auto_VI ]
-      include: [ "GTA VI category pages and pages linked from them" ]
-      role: primary
-    - name: guides
-      seeds: [ <guide/news site GTA VI hubs> ]
+      seeds: [ "https://gta.wiki/" ]
+      include: [ "Pages linked from the wiki seed" ]
       role: primary
     - name: older_games
-      seeds: [ https://gta.fandom.com/wiki/Grand_Theft_Auto:_Vice_City ]
+      seeds: [ "https://gta.wiki/w/Grand_Theft_Auto:_Vice_City" ]
       max_pages: 150
       role: distractor
-  exclude_patterns: [ "/leaks", "/rumors", "/beta", "?action=", "/Special:" ]
-  rate_per_host_rps: 1
+  exclude_patterns:
+    - "/leaks"
+    - "/rumors"
+    - "/beta"
+    - "?action="
+    - "/Special:"
+    - "/User_talk:"
+    - "/User:"
+    - "/Template:"
+  rate_per_host_rps: 5
 
 ingest:
   s1: false

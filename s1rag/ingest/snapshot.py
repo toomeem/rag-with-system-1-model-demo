@@ -61,9 +61,14 @@ def is_same_site(url: str, base_url: str) -> bool:
     ).netloc.lower()
 
 
+def url_is_excluded(url: str) -> bool:
+    """True when url contains an exclude pattern from config.yaml."""
+    return any(pattern in url for pattern in cfg.EXCLUDE_PATTERNS)
+
+
 def should_skip_link(url: str) -> bool:
     normalized = normalize_url(url)
-    if any(normalized.startswith(prefix) for prefix in cfg.EXCLUDED_URL_PREFIXES):
+    if url_is_excluded(normalized):
         return True
     parsed = urlparse(normalized)
     path = parsed.path.lower()
@@ -192,6 +197,80 @@ def record_forbidden_url(url: str, forbidden: set[str]) -> None:
         fh.write(url + "\n")
 
 
+def reconcile_manifest() -> None:
+    """Drop junk requests and excluded stored pages.
+
+    A missing source_role is filled with the primary role. An existing role,
+    including distractor, is left as stored. HTML is deleted only when final_url
+    is excluded and no kept row uses that file.
+    """
+    if not cfg.MANIFEST_PATH.is_file():
+        return
+    kept_lines: list[str] = []
+    kept_files: set[str] = set()
+    excluded_files: set[Path] = set()
+    changed = False
+    dropped = 0
+    for line in cfg.MANIFEST_PATH.open(encoding="utf-8"):
+        stripped = line.strip()
+        if not stripped:
+            continue
+        row = json.loads(stripped)
+        final_url = normalize_url(row["final_url"])
+        request_url = normalize_url(row.get("url") or final_url)
+        page_path = html_path_for_url(final_url)
+        if url_is_excluded(final_url):
+            excluded_files.add(page_path)
+            dropped += 1
+            changed = True
+            continue
+        if request_url != final_url and url_is_excluded(request_url):
+            dropped += 1
+            changed = True
+            continue
+        if not row.get("source_role"):
+            row["source_role"] = cfg.PRIMARY_ROLE
+            stripped = json.dumps(row, ensure_ascii=False)
+            changed = True
+        kept_lines.append(stripped + "\n")
+        kept_files.add(page_path.name)
+        recorded = row.get("file")
+        if isinstance(recorded, str):
+            kept_files.add(recorded)
+    deleted = 0
+    for path in excluded_files:
+        if path.name in kept_files or not path.is_file():
+            continue
+        path.unlink()
+        deleted += 1
+    if changed:
+        tmp_path = cfg.MANIFEST_PATH.with_name(cfg.MANIFEST_PATH.name + ".tmp")
+        tmp_path.write_text("".join(kept_lines), encoding="utf-8")
+        tmp_path.replace(cfg.MANIFEST_PATH)
+    if dropped or deleted:
+        print(f"Manifest reconcile: dropped {dropped} row(s), deleted {deleted} HTML file(s)")
+
+
+def record_snapshot() -> None:
+    """Write the snapshot date, sources, and index path next to the manifest."""
+    cfg.SNAPSHOT_DIR.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "snapshot_date": cfg.SNAPSHOT_DATE,
+        "qdrant_path": str(cfg.QDRANT_PATH),
+        "sources": [
+            {
+                "name": source.name,
+                "seeds": list(source.seeds),
+                "role": source.role,
+                "max_pages": source.max_pages,
+            }
+            for source in cfg.SOURCES
+        ],
+    }
+    path = cfg.SNAPSHOT_DIR / "snapshot.json"
+    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+
+
 def iter_snapshot_pages() -> Iterator[tuple[str, Path]]:
     """Yield (final_url, html_path) for manifest rows whose HTML file exists."""
     if not cfg.MANIFEST_PATH.is_file():
@@ -295,7 +374,11 @@ class CrawlStats:
     not_found: int = 0
 
 
-def crawl_and_save(base_url: str) -> CrawlStats:
+def crawl_and_save(
+        base_url: str,
+        source_role: str = cfg.PRIMARY_ROLE,
+        max_pages: int | None = None,
+) -> CrawlStats:
     """
     Breadth-first crawl with HTML on disk as the resume boundary.
 
@@ -339,7 +422,6 @@ def crawl_and_save(base_url: str) -> CrawlStats:
     saved_count = len(saved_urls)
     pages_this_run = 0
     loop_iterations = 0
-    max_pages = cfg.MAX_NEW_PAGES_PER_SEED
 
     def maybe_persist_queue() -> None:
         if cfg.CRAWL_STATE_SAVE_EVERY <= 0:
@@ -432,6 +514,7 @@ def crawl_and_save(base_url: str) -> CrawlStats:
                     "storage_key": url_to_storage_key(final_url),
                     "size_bytes": len(html_bytes),
                     "fetched_at": datetime.now(UTC).isoformat(),
+                    "source_role": source_role,
                 }
             )
             saved_urls.add(final_url)
@@ -477,7 +560,12 @@ def write_url_catalog_from_manifest(base_url_key: str) -> Path:
             if final not in seen:
                 seen.add(final)
                 urls.append(final)
-    catalog = {base_url_key: urls}
+    catalog: dict[str, list[str]] = {}
+    if cfg.URL_CATALOG_PATH.is_file():
+        loaded = json.loads(cfg.URL_CATALOG_PATH.read_text(encoding="utf-8"))
+        if isinstance(loaded, dict):
+            catalog = loaded
+    catalog[base_url_key] = urls
     cfg.URL_CATALOG_PATH.parent.mkdir(parents=True, exist_ok=True)
     cfg.URL_CATALOG_PATH.write_text(json.dumps(catalog, indent=2), encoding="utf-8")
     return cfg.URL_CATALOG_PATH
@@ -485,10 +573,13 @@ def write_url_catalog_from_manifest(base_url_key: str) -> Path:
 
 def run_snapshot() -> Path:
     cfg.SNAPSHOT_DIR.mkdir(parents=True, exist_ok=True)
-    for seed in cfg.SEEDS:
-        crawl_and_save(seed)
-        if cfg.WRITE_URL_CATALOG and cfg.MANIFEST_PATH.is_file():
-            write_url_catalog_from_manifest(normalize_url(seed))
+    record_snapshot()
+    reconcile_manifest()
+    for source in cfg.SOURCES:
+        for seed in source.seeds:
+            crawl_and_save(seed, source_role=source.role, max_pages=source.max_pages)
+            if cfg.WRITE_URL_CATALOG and cfg.MANIFEST_PATH.is_file():
+                write_url_catalog_from_manifest(normalize_url(seed))
     return cfg.MANIFEST_PATH
 
 

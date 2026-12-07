@@ -1,6 +1,12 @@
-"""Snapshot crawl configuration — edit here, not CLI flags."""
+"""Snapshot crawl configuration — edit config.yaml, not CLI flags."""
 
+from dataclasses import dataclass
 from pathlib import Path
+
+from s1rag.config import load_settings
+
+_SETTINGS = load_settings()
+_CRAWL = _SETTINGS.crawl
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[1]
 
@@ -15,16 +21,31 @@ URL_CATALOG_PATH = PACKAGE_ROOT / "data" / "urls.json"
 # Persist BFS queue + seen to disk every N loop iterations (and on exit).
 CRAWL_STATE_SAVE_EVERY = 25
 
-# Same-site BFS seeds (one crawl runs per seed, sequentially).
-SEEDS = [
-    "https://gta.wiki/",
-]
+SNAPSHOT_DATE = _CRAWL.snapshot_date
+EXCLUDE_PATTERNS = tuple(_CRAWL.exclude_patterns)
+# Seconds between requests: 1 / rate_per_host_rps (5 rps is a 0.2s wait).
+MIN_REQUEST_INTERVAL_S = 1 / _CRAWL.rate_per_host_rps
+QDRANT_PATH = _SETTINGS.store.qdrant_path
 
-# None = no limit (full crawl until the queue is empty).
-MAX_NEW_PAGES_PER_SEED: int | None = None
 
-# After fetch + local processing, ensure at least this many seconds per page.
-MIN_REQUEST_INTERVAL_S = 0.2
+@dataclass(frozen=True)
+class CrawlSource:
+    name: str
+    seeds: tuple[str, ...]
+    role: str
+    max_pages: int | None
+
+
+SOURCES = tuple(
+    CrawlSource(
+        source.name,
+        tuple(source.seeds),
+        source.role,
+        source.max_pages,
+    )
+    for source in _CRAWL.sources
+)
+PRIMARY_ROLE = next(source.role for source in SOURCES if source.role == "primary")
 
 # Written from the manifest when each seed finishes.
 WRITE_URL_CATALOG = True
@@ -58,14 +79,3 @@ SKIPPED_EXTENSIONS = (
     ".webm",
 )
 SKIPPED_PATH_PREFIXES = ("/login",)
-
-# Full normalized URLs starting with any of these are never fetched or enqueued.
-EXCLUDED_URL_PREFIXES = (
-    "https://gta.wiki/w/User_talk:",
-    "https://gta.wiki/w/User:",
-    "https://gta.wiki/w/Special:RecentChangesLinked?",
-    "https://gta.wiki/w/Special:WhatLinksHere/",
-    "https://gta.wiki/w/Template:",
-    "https://gta.wiki/w/Special:Contributions/",
-    "https://gta.wiki/w/Special:Log/",
-)

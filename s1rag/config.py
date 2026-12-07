@@ -68,7 +68,7 @@ class CrawlSourceSettings(BaseModel):
 
 
 class CrawlSettings(BaseModel):
-    """Crawl block from config.yaml. The snapshot crawler reads crawl_settings.py."""
+    """Crawl policy from config.yaml. The snapshot crawler reads these fields."""
 
     snapshot_date: str
     sources: list[CrawlSourceSettings]
