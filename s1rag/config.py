@@ -82,11 +82,11 @@ class IngestSettings(BaseModel):
 
 
 class StoreSettings(BaseModel):
+    # On-disk storage for the local Qdrant server. This is the index.
     qdrant_path: Path = Field(
-        default=Path("s1rag/store/qdrant"),
+        default=Path("s1rag/store/qdrant-server/storage"),
         validate_default=True,
     )
-    # Embedded sqlite lives at qdrant_path. Ingest talks to the server so vectors stay on disk.
     qdrant_url: str | None = None
 
     @field_validator("qdrant_path", mode="after")

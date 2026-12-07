@@ -121,9 +121,9 @@ Every metric is reported overall and broken down by question category, since S1'
 
 | Component | Spec |
 |---|---|
-| Stack | Python 3.11+, asyncio, LiteLLM, OpenAI SDK (embeddings), Pydantic, Qdrant (embedded), SQLite / SQLModel, httpx, trafilatura, typer, rich, pandas, Plotly, Jinja2 |
+| Stack | Python 3.11+, asyncio, LiteLLM, OpenAI SDK (embeddings), Pydantic, Qdrant server (on disk), SQLite / SQLModel, httpx, trafilatura, typer, rich, pandas, Plotly, Jinja2 |
 | Embeddings | OpenAI `text-embedding-3-large` (3072 dimensions) for chunks and queries. Batched at ingestion; one call per query at run time. Vectors are stored only in Qdrant |
-| Vector index | One Qdrant collection (dense + sparse vectors), rebuilt from the snapshot whenever `ingest.s1` changes. The build records its `ingest_s1` value |
+| Vector index | One collection on a local Qdrant server (dense + sparse). Dense vectors, the sparse index, and the HNSW graph stay on disk. Rebuilt from the snapshot whenever `ingest.s1` changes. The build records its `ingest_s1` value |
 | Extract + chunk | trafilatura → Markdown, keeping infoboxes as tables; split by h1–h3, then 350–500 tokens with ~50 overlap; store url#anchor, section_path, position, prev/next IDs, source role |
 | Heuristic QC | Flags: under 60 tokens, mid-sentence start or end, heading with no body, high link-text ratio, split table, spoiler or ad banner text, navbox lists, near-duplicate. Always on, whether or not ingestion S1 is |
 | S1 repair | Flagged chunks → `ChunkVerdict`. Merge and split happen in code; `clean` is accepted only if it keeps at least 85% of the original tokens and adds no new numbers or names; every action recorded in `chunk_lineage` |
@@ -224,6 +224,12 @@ Query-time S1 comes first; questions, evals and ingestion S1 come later, each wi
 
 ---
 
+## Local Qdrant server
+
+The index is one Qdrant server process. The Python embedded client is not used: it keeps every dense dimension as a Python float, and this corpus does not fit that way. `s1rag ingest` listens on `store.qdrant_url` and, if nothing is there, starts the server with storage at `store.qdrant_path`.
+
+A checkout does not include the binary. `s1rag/store/*` is gitignored. Download the Qdrant 1.20.x Linux build that matches the installed `qdrant-client` from [the Qdrant releases](https://github.com/qdrant/qdrant/releases) and place the `qdrant` executable at `s1rag/store/qdrant-bin/qdrant`.
+
 ## config.yaml
 
 ```yaml
@@ -255,6 +261,10 @@ crawl:
 
 ingest:
   s1: false          # S1 repair + contextual headers; rebuild the index after changing
+
+store:
+  qdrant_url: http://127.0.0.1:6333
+  qdrant_path: s1rag/store/qdrant-server/storage   # server storage, not an embedded client path
 
 arms:                # each arm declares the index build it needs; the runner refuses
                      # to run an arm whose ingest_s1 doesn't match the current build
@@ -299,7 +309,7 @@ s1rag/
   demo/
     compare.py            # side by side: closed book | baseline | all S1
     show_chunk.py         # before/after for a repaired chunk
-  store/                  # SQLite (SQLModel) + Qdrant embedded
+  store/                  # Qdrant server storage; the server binary is downloaded here and not committed
   prompts/                # versioned prompt templates
   cli.py                  # typer: snapshot, ingest, ask, compare, questions, review, contamination, run, report, show-chunk
   data/                   # snapshot, questions.jsonl, results

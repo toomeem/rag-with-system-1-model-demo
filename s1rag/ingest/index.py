@@ -12,7 +12,6 @@ from qdrant_client import QdrantClient, models
 
 from s1rag.config import Settings, load_settings
 from s1rag.ingest.chunk import Chunk, chunk_markdown
-from s1rag.ingest.embedded_copy import copy_embedded_points
 from s1rag.ingest.extract import extract_markdown
 from s1rag.ingest.qdrant_server import open_qdrant
 from s1rag.ingest.snapshot import iter_snapshot_pages, roles_by_url
@@ -23,6 +22,7 @@ DENSE_VECTOR = "dense"
 SPARSE_VECTOR = "sparse"
 
 _TERM = re.compile(r"\w+")
+_DELETE_BATCH = 256
 
 
 @dataclass(frozen=True)
@@ -153,9 +153,10 @@ def rebuild_index() -> IndexBuild:
     roles = roles_by_url()
     qdrant = open_qdrant(settings)
     try:
-        stored = _open_collection(qdrant, settings, settings.ingest.s1)
-        stats = _write_pages(qdrant, settings, pages, roles, stored)
-        total_chunks = stats.chunks + stats.skipped_existing
+        stored = _open_collection(qdrant, settings.ingest.s1)
+        stats, emitted = _write_pages(qdrant, settings, pages, roles, stored)
+        _delete_point_ids(qdrant, stored - emitted)
+        total_chunks = _collection_count(qdrant)
         record_index_counts(qdrant, ingest_s1=settings.ingest.s1, pages=stats.pages, chunks=total_chunks)
     finally:
         qdrant.close()
@@ -176,12 +177,11 @@ def _open_openai(settings: Settings) -> OpenAI:
     return OpenAI(api_key=settings.openai_api_key.get_secret_value(), max_retries=0)
 
 
-def _open_collection(client: QdrantClient, settings: Settings, ingest_s1: bool) -> set[str]:
+def _open_collection(client: QdrantClient, ingest_s1: bool) -> set[str]:
     """Reuse an unfinished build so a stopped run does not re-embed stored chunks."""
     if _finished_build(client, ingest_s1):
         recreate_chunks_collection(client, ingest_s1=ingest_s1)
         return set()
-    _load_embedded_store(client, settings, ingest_s1)
     if client.collection_exists(COLLECTION_NAME) and _incomplete_build(client, ingest_s1):
         return _resume_ids(client)
     recreate_chunks_collection(client, ingest_s1=ingest_s1)
@@ -196,35 +196,6 @@ def _resume_ids(client: QdrantClient) -> set[str]:
     stored = _stored_point_ids(client)
     print(f"resuming incomplete index; {len(stored)} chunks already stored", flush=True)
     return stored
-
-
-def _load_embedded_store(client: QdrantClient, settings: Settings, ingest_s1: bool) -> None:
-    if not settings.store.qdrant_url:
-        return
-    database = _embedded_sqlite(settings)
-    if not database.exists():
-        return
-    if not client.collection_exists(COLLECTION_NAME):
-        _create_chunks_collection(client, ingest_s1=ingest_s1)
-    if _collection_metadata(client).get("embedded_copied") is True:
-        return
-    copied = copy_embedded_points(client, database, COLLECTION_NAME)
-    client.update_collection(
-        collection_name=COLLECTION_NAME,
-        metadata={"ingest_s1": ingest_s1, "embedded_copied": True},
-    )
-    print(f"copied {copied} embedded chunks onto the local Qdrant server", flush=True)
-
-
-def _embedded_sqlite(settings: Settings) -> Path:
-    return settings.store.qdrant_path / "collection" / COLLECTION_NAME / "storage.sqlite"
-
-
-def _collection_metadata(client: QdrantClient) -> dict[str, object]:
-    metadata = client.get_collection(COLLECTION_NAME).config.metadata or {}
-    if not isinstance(metadata, dict):
-        return {}
-    return metadata
 
 
 def _incomplete_build(client: QdrantClient, ingest_s1: bool) -> bool:
@@ -252,19 +223,20 @@ def _stored_point_ids(client: QdrantClient) -> set[str]:
 
 
 def _write_pages(
-        qdrant: QdrantClient,
-        settings: Settings,
-        pages: list[tuple[str, Path]],
-        roles: dict[str, str | None],
-        stored: set[str],
-) -> _Stats:
+    qdrant: QdrantClient,
+    settings: Settings,
+    pages: list[tuple[str, Path]],
+    roles: dict[str, str | None],
+    stored: set[str],
+) -> tuple[_Stats, set[str]]:
     stats = _Stats()
     pending: list[Chunk] = []
+    emitted: set[str] = set()
     batch_size = settings.embedder.batch_size
     client = _open_openai(settings)
     total = len(pages)
     for number, (url, path) in enumerate(pages, start=1):
-        _queue_page(url, path, roles, pending, stats, stored)
+        _queue_page(qdrant, url, path, roles, pending, stats, stored, emitted)
         _drain_batches(qdrant, client, settings, pending, stats, batch_size)
         if number % 200 == 0:
             print(
@@ -273,16 +245,18 @@ def _write_pages(
                 flush=True,
             )
     _drain_batches(qdrant, client, settings, pending, stats, batch_size, flush=True)
-    return stats
+    return stats, emitted
 
 
 def _queue_page(
-        url: str,
-        path: Path,
-        roles: dict[str, str | None],
-        pending: list[Chunk],
-        stats: _Stats,
-        stored: set[str],
+    qdrant: QdrantClient,
+    url: str,
+    path: Path,
+    roles: dict[str, str | None],
+    pending: list[Chunk],
+    stats: _Stats,
+    stored: set[str],
+    emitted: set[str],
 ) -> None:
     markdown = extract_markdown(path.read_bytes(), url)
     if markdown is None or not markdown.strip():
@@ -290,9 +264,58 @@ def _queue_page(
         return
     stats.pages += 1
     chunks = chunk_markdown(markdown, url, roles.get(url))
-    fresh = [chunk for chunk in chunks if chunk.id not in stored]
+    emitted.update(chunk.id for chunk in chunks)
+    fresh = _chunks_to_embed(qdrant, chunks, stored)
     stats.skipped_existing += len(chunks) - len(fresh)
     pending.extend(fresh)
+
+
+def _chunks_to_embed(client: QdrantClient, chunks: list[Chunk], stored: set[str]) -> list[Chunk]:
+    """Skip a stored id only when its payload is the chunk this process would write."""
+    present = [chunk.id for chunk in chunks if chunk.id in stored]
+    payloads = _stored_payloads(client, present)
+    return [chunk for chunk in chunks if not _same_payload(chunk, payloads.get(chunk.id))]
+
+
+def _stored_payloads(client: QdrantClient, point_ids: list[str]) -> dict[str, dict]:
+    if not point_ids:
+        return {}
+    points = client.retrieve(
+        collection_name=COLLECTION_NAME,
+        ids=point_ids,
+        with_payload=True,
+        with_vectors=False,
+    )
+    return {str(point.id): dict(point.payload or {}) for point in points}
+
+
+def _same_payload(chunk: Chunk, payload: dict | None) -> bool:
+    # The id is only the page url and position, so a text change keeps the id.
+    if payload is None:
+        return False
+    actual = dict(payload)
+    section_path = actual.get("section_path")
+    if isinstance(section_path, tuple):
+        actual["section_path"] = list(section_path)
+    return all(actual.get(key) == value for key, value in _payload(chunk).items())
+
+
+def _delete_point_ids(client: QdrantClient, point_ids: set[str]) -> None:
+    """Remove points this chunker no longer emits before the build is marked complete."""
+    ids = list(point_ids)
+    if ids:
+        print(f"removing {len(ids)} chunks the chunker no longer emits", flush=True)
+    for start in range(0, len(ids), _DELETE_BATCH):
+        client.delete(
+            collection_name=COLLECTION_NAME,
+            points_selector=models.PointIdsList(points=ids[start : start + _DELETE_BATCH]),
+            wait=True,
+        )
+
+
+def _collection_count(client: QdrantClient) -> int:
+    counted = client.count(collection_name=COLLECTION_NAME, exact=True)
+    return int(counted.count)
 
 
 def _drain_batches(

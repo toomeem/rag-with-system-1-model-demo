@@ -36,8 +36,8 @@ ingest:
   s1: false
 
 store:
-  qdrant_path: s1rag/store/qdrant
   qdrant_url: http://127.0.0.1:6333
+  qdrant_path: s1rag/store/qdrant-server/storage
 
 arms:
   closed_book_small: { rag: false, routing: small }

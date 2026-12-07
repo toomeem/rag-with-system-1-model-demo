@@ -25,15 +25,15 @@ _READY_TIMEOUT_S = 30.0
 def open_qdrant(settings: Settings) -> QdrantClient:
     url = settings.store.qdrant_url
     if not url:
-        return QdrantClient(path=str(settings.store.qdrant_path))
-    ensure_qdrant_server(url)
+        raise RuntimeError("store.qdrant_url is not set")
+    ensure_qdrant_server(url, settings.store.qdrant_path)
     return QdrantClient(url=url, prefer_grpc=True, grpc_port=_http_port(url) + 1, timeout=120)
 
 
-def ensure_qdrant_server(url: str) -> None:
+def ensure_qdrant_server(url: str, storage: Path) -> None:
     if _healthy(url):
         return
-    _spawn_qdrant(_http_port(url))
+    _spawn_qdrant(_http_port(url), storage)
     _wait_until_ready(url)
 
 
@@ -54,11 +54,14 @@ def _http_port(url: str) -> int:
     return parsed.port
 
 
-def _spawn_qdrant(http_port: int) -> None:
+def _spawn_qdrant(http_port: int, storage: Path) -> None:
     binary = REPO_ROOT / "s1rag/store/qdrant-bin/qdrant"
     if not binary.is_file():
-        raise RuntimeError(f"Qdrant server binary is missing at {binary}")
-    storage = REPO_ROOT / "s1rag/store/qdrant-server/storage"
+        raise RuntimeError(
+            f"Qdrant server binary is missing at {binary}. "
+            "Download the Qdrant 1.20.x linux build from "
+            "https://github.com/qdrant/qdrant/releases and place the executable there."
+        )
     storage.mkdir(parents=True, exist_ok=True)
     log_path = _server_log()
     env = _server_env(http_port, storage)
