@@ -62,16 +62,24 @@ def open_query_clients(settings: Settings) -> Iterator[QueryClients]:
         qdrant.close()
 
 
-def answer(question: str, routed: RoutedArm, settings: Settings, clients: QueryClients) -> tuple[Answer, Trace]:
+def answer(
+        question: str,
+        routed: RoutedArm,
+        settings: Settings,
+        clients: QueryClients | None,
+) -> tuple[Answer, Trace]:
     """Run one question through the arm's pipeline, calling the paid APIs each time.
 
     Build routed with config_arm, or with assigned_arm for a random or oracle arm.
+    clients may be None only for a closed-book arm, which reads no index.
     """
     arm = routed.arm
     generator, route_steps = _route_step(question, settings, routed.routing)
     if arm.rag is False:
         result, generate_step = _closed_book_step(question, settings, generator)
         steps, ingest_s1 = [*route_steps, generate_step], None
+    elif clients is None:
+        raise ValueError(f"arm {arm.name} reads the index, so it needs query clients")
     else:
         result, rag_steps = _answer_from_index(question, arm, settings, clients, generator)
         steps, ingest_s1 = [*route_steps, *rag_steps], read_ingest_s1(clients.qdrant)

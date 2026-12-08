@@ -1,17 +1,22 @@
-# Extended arms (see config.yaml for headline arms).
-# Each arm must declare ingest_s1 matching the current index build when applicable.
-
-study_1_filter:
+# Arms beyond the headline ones in config.yaml. Each arm declares the index build it needs,
+# and the runner refuses to run an arm whose ingest_s1 does not match the current build.
+arms:
   rerank_only: { ingest_s1: false, filter: false, routing: small }
   rerank_s1_filter: { ingest_s1: false, filter: true, routing: small }
-
-study_2_routing:
   always_small: { ingest_s1: false, filter: true, routing: small }
   always_large: { ingest_s1: false, filter: true, routing: large }
   random_routing: { ingest_s1: false, filter: true, routing: random }
   s1_router: { ingest_s1: false, filter: true, routing: s1 }
   oracle_routing: { ingest_s1: false, filter: true, routing: oracle }
-
-study_3_chunk_repair:
   gen_small_no_ingest_s1: { ingest_s1: false, filter: false, routing: small }
   gen_small_with_ingest_s1: { ingest_s1: true, filter: false, routing: small }
+
+# The arms each study compares, by name, from here or from config.yaml.
+studies:
+  study_0_closed_book: [ closed_book_small, closed_book_large ]
+  study_1_filter: [ rerank_only, rerank_s1_filter ]
+  study_2_routing: [ always_small, always_large, random_routing, s1_router, oracle_routing ]
+  study_3_chunk_repair: [ gen_small_no_ingest_s1, gen_small_with_ingest_s1 ]
+  # Before ingestion S1 exists: query-time S1 only, on the build without it.
+  study_4_first_headline: [ baseline_large, always_small, s1_router ]
+  study_4_headline: [ baseline_large, small_s1, all_s1 ]

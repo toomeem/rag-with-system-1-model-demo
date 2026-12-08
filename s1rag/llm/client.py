@@ -36,9 +36,16 @@ def complete_structured(
     spec: ModelSpec,
     messages: list[dict[str, str]],
     schema: type[_Schema],
+        timeout_s: float | None = None,
 ) -> tuple[_Schema, Completion]:
-    """One chat call whose reply is JSON for the schema. A reply that does not fit raises."""
-    completion = _request_completion(settings, spec, messages, {"response_format": schema})
+    """One chat call whose reply is JSON for the schema. A reply that does not fit raises.
+
+    timeout_s replaces models.defaults.timeout_s for a batch job that sends far more than a query does.
+    """
+    extra: dict[str, Any] = {"response_format": schema}
+    if timeout_s is not None:
+        extra["timeout"] = timeout_s
+    completion = _request_completion(settings, spec, messages, extra)
     return schema.model_validate_json(completion.text), completion
 
 
@@ -64,12 +71,12 @@ def _request_completion(
     defaults = settings.models.defaults
     if spec.reasoning_effort is not None:
         extra = {**extra, "reasoning_effort": spec.reasoning_effort}
+    extra = {"timeout": defaults.timeout_s, **extra}
     started = time.perf_counter()
     response = litellm.completion(
         model=f"{spec.provider}/{spec.model}",
         messages=messages,
         temperature=temperature_for(settings, spec),
-        timeout=defaults.timeout_s,
         # max_retries goes to the provider SDK, which retries only transient failures.
         # num_retries would also retry a rejected request, and it needs tenacity.
         max_retries=defaults.max_retries,

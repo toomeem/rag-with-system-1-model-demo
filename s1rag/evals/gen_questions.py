@@ -52,6 +52,9 @@ _GTA_VI = re.compile(r"\bGTA VI\b")
 _UNCONFIRMED = re.compile(r"\b(speculation|leak\w*|beta|rumou?rs?)\b", re.IGNORECASE)
 _WIKI_LINK = re.compile(rb'href="(/w/[^"]+)"')
 _TABLE_ROW = re.compile(r"^\s*\|", re.MULTILINE)
+# gen_large reads up to two whole pages with reasoning on, which takes far longer than a query's
+# models.defaults.timeout_s allows. The live demo keeps the short default.
+DRAFT_TIMEOUT_S = 300
 # cl100k_base, as chunking counts tokens.
 _ENCODING_NAME = "cl100k_base"
 
@@ -240,7 +243,9 @@ def request_draft(
     """Ask gen_large for one question of the plan's category, from the plan's whole pages."""
     prompt = load_prompt(PROMPT_VERSION)
     messages = prompt.messages(category=plan.category, pages=pages_text([pages_by_url[url] for url in plan.urls]))
-    drafted, completion = complete_structured(settings, settings.models.gen_large, messages, DraftedQuestion)
+    drafted, completion = complete_structured(
+        settings, settings.models.gen_large, messages, DraftedQuestion, timeout_s=DRAFT_TIMEOUT_S
+    )
     draft = QuestionDraft(
         id=plan.id,
         category=plan.category,

@@ -123,6 +123,12 @@ def read_ingest_s1(client: QdrantClient) -> bool:
     return bool(metadata["ingest_s1"])
 
 
+def read_build_complete(client: QdrantClient) -> bool:
+    """False while a build is still writing, or after one stopped partway."""
+    metadata = client.get_collection(COLLECTION_NAME).config.metadata
+    return isinstance(metadata, dict) and metadata.get("complete") is True
+
+
 def record_index_counts(client: QdrantClient, *, ingest_s1: bool, pages: int, chunks: int) -> None:
     client.update_collection(
         collection_name=COLLECTION_NAME,

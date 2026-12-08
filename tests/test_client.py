@@ -35,6 +35,13 @@ class CompleteTests(unittest.TestCase):
             api_key="openai-test-key",
         )
 
+    def test_a_call_with_its_own_timeout_overrides_the_default(self) -> None:
+        settings = settings_with_fake_keys()
+        reply = _response('{"relevant": true, "reason": "On topic."}')
+        with patch("s1rag.llm.client.litellm.completion", return_value=reply) as completion:
+            complete_structured(settings, settings.models.s1, _MESSAGES, RelevanceVerdict, timeout_s=300)
+        self.assertEqual(completion.call_args.kwargs["timeout"], 300)
+
     def test_a_model_with_its_own_temperature_overrides_the_default(self) -> None:
         settings = settings_with_fake_keys()
         spec = ModelSpec(provider="openai", model="gpt-6.2-astra", temperature=1)

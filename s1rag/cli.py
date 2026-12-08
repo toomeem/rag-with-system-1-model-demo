@@ -9,6 +9,7 @@ from rich.console import Console
 
 from s1rag.config import Settings, load_settings
 from s1rag.demo.compare import comparison_table, request_comparison
+from s1rag.evals.contamination import CLOSED_BOOK_ARMS, known_closed_book_ids, mark_known_closed_book
 from s1rag.evals.gen_questions import (
     DRAFTS_PATH,
     DraftPlan,
@@ -19,7 +20,19 @@ from s1rag.evals.gen_questions import (
     plan_input_tokens,
     read_gta_vi_pages,
 )
+from s1rag.evals.metrics import arm_metrics
+from s1rag.evals.question_set import read_questions, write_questions
 from s1rag.evals.review import review_drafts_interactively
+from s1rag.experiments.runner import (
+    RESULTS_DIR,
+    read_records,
+    read_studies,
+    results_path,
+    run_and_save_arms,
+    selected_arms,
+    settings_with_arms,
+)
+from s1rag.experiments.summary import metrics_table
 from s1rag.ingest.index import rebuild_index
 from s1rag.ingest.snapshot import run_snapshot
 from s1rag.llm.client import input_cost_usd
@@ -27,7 +40,7 @@ from s1rag.pipeline.generate import Answer
 from s1rag.pipeline.route import config_arm
 from s1rag.pipeline.run import answer, open_query_clients
 from s1rag.pipeline.trace import Trace, TraceStep
-from s1rag.schemas import QuestionCategory
+from s1rag.schemas import Question, QuestionCategory
 
 # The query baseline: no S1 anywhere, always gen_large.
 ASK_ARM = "baseline_large"
@@ -109,6 +122,70 @@ def review() -> None:
     settings = load_settings()
     accepted = review_drafts_interactively(settings, Console())
     typer.echo(f"{accepted} questions accepted in {settings.runs.questions}.")
+
+
+@app.command("run")
+def run(
+        study: list[str] = typer.Option([], help="A study from experiments/arms.yaml. Repeatable."),
+        arm: list[str] = typer.Option([], help="An arm by name. Repeatable."),
+        workers: int = typer.Option(8, help="Questions in flight at once."),
+        unknown_only: bool = typer.Option(False, help="Summarize only questions not known closed book."),
+        yes: bool = typer.Option(False, "--yes", help="Run without asking to confirm."),
+) -> None:
+    """Run arms over the reviewed questions, judge each answer, and save results per arm."""
+    settings = load_settings()
+    studies = read_studies(settings)
+    settings = settings_with_arms(settings, studies.arms)
+    arm_names = selected_arms(studies, study, arm)
+    questions = _reviewed_questions(settings)
+    _confirm_run(settings, arm_names, questions, yes)
+    for arm_run in run_and_save_arms(settings, arm_names, questions, workers):
+        typer.echo(
+            f"{arm_run.arm}: ran {arm_run.ran}, {arm_run.already_run} already saved. "
+            f"Pipeline ${arm_run.pipeline_cost_usd:.2f}, judge ${arm_run.judge_cost_usd:.2f}."
+        )
+    summarized = [question for question in questions if not (unknown_only and question.known_closed_book)]
+    _print_metrics(f"{len(summarized)} questions", arm_names, summarized)
+
+
+@app.command("contamination")
+def contamination(
+        workers: int = typer.Option(8, help="Questions in flight at once."),
+        yes: bool = typer.Option(False, "--yes", help="Run without asking to confirm."),
+) -> None:
+    """Study 0: ask both generators closed book, judge them, and set known_closed_book on questions.jsonl."""
+    settings = load_settings()
+    questions = _reviewed_questions(settings)
+    arm_names = list(CLOSED_BOOK_ARMS)
+    _confirm_run(settings, arm_names, questions, yes)
+    run_and_save_arms(settings, arm_names, questions, workers)
+    records = [record for name in arm_names for record in read_records(results_path(RESULTS_DIR, name))]
+    known = known_closed_book_ids(records)
+    write_questions(mark_known_closed_book(questions, known), settings.runs.questions)
+    typer.echo(f"{len(known & {question.id for question in questions})} of {len(questions)} known closed book.")
+    _print_metrics("Closed book, all questions", arm_names, questions)
+
+
+def _reviewed_questions(settings: Settings) -> list[Question]:
+    questions = read_questions(settings.runs.questions)
+    if not questions:
+        raise typer.BadParameter(f"no reviewed questions in {settings.runs.questions}; run review first")
+    return questions
+
+
+def _confirm_run(settings: Settings, arm_names: list[str], questions: list[Question], yes: bool) -> None:
+    runs = len(arm_names) * len(questions) * settings.runs.repeats
+    typer.echo(
+        f"Arms: {', '.join(arm_names)}. Up to {runs} runs ({len(questions)} questions x "
+        f"{settings.runs.repeats} repeats per arm); saved runs are skipped. Each run calls paid APIs."
+    )
+    if not yes and not typer.confirm("Run?"):
+        raise typer.Abort()
+
+
+def _print_metrics(title: str, arm_names: list[str], questions: list[Question]) -> None:
+    rows = [arm_metrics(name, read_records(results_path(RESULTS_DIR, name)), questions) for name in arm_names]
+    Console().print(metrics_table(title, rows))
 
 
 def format_plan(

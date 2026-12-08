@@ -135,6 +135,7 @@ class RequestDraftTests(unittest.TestCase):
             draft, _completion_ = request_draft(settings, plan, pages)
         spec, messages = call.call_args.args[1], call.call_args.args[2]
         self.assertEqual(spec, settings.models.gen_large)
+        self.assertEqual(call.call_args.kwargs["timeout_s"], gen_questions.DRAFT_TIMEOUT_S)
         self.assertIn("Kind of question: multi_step", messages[1]["content"])
         self.assertIn("Page 1: https://gta.wiki/w/A\n\nAlpha text.", messages[1]["content"])
         self.assertIn("Page 2: https://gta.wiki/w/B\n\nBeta text.", messages[1]["content"])
