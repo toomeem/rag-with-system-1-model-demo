@@ -49,6 +49,8 @@ from s1rag.schemas import Question, QuestionCategory
 
 # The query baseline: no S1 anywhere, always gen_large.
 ASK_ARM = "baseline_large"
+# compare --answer-only runs just this arm, so the live demo pays for and waits on one pipeline, not three.
+ANSWER_ONLY_ARM = "all_s1"
 # Runs wait on the APIs, not on this machine. A rate-limited run fails after the SDK's retries; the others are saved,
 # and running the command again retries only the failed ones.
 RUN_WORKERS = 24
@@ -87,10 +89,17 @@ def ask(
 
 
 @app.command("compare")
-def compare(question: str) -> None:
+def compare(
+        question: str,
+        answer_only: bool = typer.Option(False, "--answer-only", help="Print only the all S1 answer, nothing else."),
+) -> None:
     """Answer one question three ways, side by side: closed book, baseline, all S1."""
     settings = load_settings()
     with open_query_clients(settings) as clients:
+        if answer_only:
+            result, _trace = answer(question, config_arm(settings, ANSWER_ONLY_ARM), settings, clients)
+            typer.echo(result.text)
+            return
         panels = request_comparison(question, settings, clients)
     Console().print(comparison_table(question, panels))
 
