@@ -124,7 +124,7 @@ def _hnsw_config() -> models.HnswConfigDiff:
 
 
 def read_ingest_s1(client: QdrantClient) -> bool:
-    metadata = client.get_collection(COLLECTION_NAME).config.metadata
+    metadata = _metadata(client)
     if not isinstance(metadata, dict) or not isinstance(metadata.get("ingest_s1"), bool):
         raise RuntimeError("index build is missing ingest_s1")
     return bool(metadata["ingest_s1"])
@@ -132,7 +132,7 @@ def read_ingest_s1(client: QdrantClient) -> bool:
 
 def read_build_complete(client: QdrantClient) -> bool:
     """False while a build is still writing, or after one stopped partway."""
-    metadata = client.get_collection(COLLECTION_NAME).config.metadata
+    metadata = _metadata(client)
     return isinstance(metadata, dict) and metadata.get("complete") is True
 
 
@@ -349,12 +349,14 @@ def _sort_stored_chunks(
     """The chunks to embed, and the stored chunks whose text is unchanged but whose other payload is not."""
     present = [chunk.id for chunk in chunks if chunk.id in stored]
     payloads = _stored_payloads(client, present)
-    fresh = [chunk for chunk in chunks if not _same_text(chunk, payloads.get(chunk.id))]
-    relinked = [
-        chunk
-        for chunk in chunks
-        if _same_text(chunk, payloads.get(chunk.id)) and not _same_payload(chunk, payloads[chunk.id])
-    ]
+    fresh: list[Chunk] = []
+    relinked: list[Chunk] = []
+    for chunk in chunks:
+        payload = payloads.get(chunk.id)
+        if not _same_text(chunk, payload):
+            fresh.append(chunk)
+        elif not _same_payload(chunk, payload):
+            relinked.append(chunk)
     return fresh, relinked
 
 

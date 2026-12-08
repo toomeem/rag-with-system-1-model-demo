@@ -46,6 +46,9 @@ from s1rag.schemas import Question, QuestionCategory
 
 # The query baseline: no S1 anywhere, always gen_large.
 ASK_ARM = "baseline_large"
+# Runs wait on the APIs, not on this machine. A rate-limited run fails after the SDK's retries; the others are saved,
+# and running the command again retries only the failed ones.
+RUN_WORKERS = 24
 
 app = typer.Typer(help="S1-augmented RAG demo for GTA VI.")
 
@@ -130,7 +133,7 @@ def review() -> None:
 def run(
         study: list[str] = typer.Option([], help="A study from experiments/arms.yaml. Repeatable."),
         arm: list[str] = typer.Option([], help="An arm by name. Repeatable."),
-        workers: int = typer.Option(8, help="Questions in flight at once."),
+        workers: int = typer.Option(RUN_WORKERS, help="Questions in flight at once."),
         unknown_only: bool = typer.Option(False, help="Summarize only questions not known closed book."),
         limit: int | None = typer.Option(
             None, min=1, help="Pilot: run only this many questions, the first by id. A later full run keeps them."
@@ -154,7 +157,7 @@ def run(
 
 @app.command("contamination")
 def contamination(
-        workers: int = typer.Option(8, help="Questions in flight at once."),
+        workers: int = typer.Option(RUN_WORKERS, help="Questions in flight at once."),
         yes: bool = typer.Option(False, "--yes", help="Run without asking to confirm."),
 ) -> None:
     """Study 0: ask both generators closed book, judge them, and set known_closed_book on questions.jsonl."""

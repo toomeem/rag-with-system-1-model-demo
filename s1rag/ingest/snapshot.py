@@ -367,10 +367,6 @@ def iter_snapshot_pages() -> Iterator[tuple[str, Path]]:
             yield final_url, html_path
 
 
-def urls_with_saved_html() -> set[str]:
-    return {final_url for final_url, _html_path in iter_snapshot_pages()}
-
-
 def crawl_queue_path(base_url: str) -> Path:
     """Queue file for one seed. Sources must not share a resume file."""
     digest = url_to_storage_key(normalize_url(base_url))
@@ -886,7 +882,3 @@ def run_snapshot() -> Path:
             if cfg.WRITE_URL_CATALOG and cfg.MANIFEST_PATH.is_file():
                 write_url_catalog_from_manifest(normalize_url(seed), source.role)
     return cfg.MANIFEST_PATH
-
-
-def load_url_catalog() -> dict[str, list[str]]:
-    return json.loads(cfg.URL_CATALOG_PATH.read_text(encoding="utf-8"))
