@@ -94,12 +94,12 @@
         }
 
         h3 {
-            font-size: 22px;
+            font-size: 24px;
             margin: 0 0 10px;
         }
 
         p, li {
-            font-size: 21px;
+            font-size: 25px;
             line-height: 1.45;
         }
 
@@ -113,7 +113,7 @@
         }
 
         .small {
-            font-size: 16px;
+            font-size: 19px;
             color: var(--text-2);
         }
 
@@ -148,7 +148,7 @@
 
         pre {
             font-family: var(--mono);
-            font-size: 15px;
+            font-size: 17px;
             line-height: 1.5;
             background: var(--bg);
             border: 1px solid var(--line);
@@ -234,11 +234,11 @@
         }
 
         .card p, .card li {
-            font-size: 18px;
+            font-size: 22px;
         }
 
         .card h3 {
-            font-size: 21px;
+            font-size: 24px;
         }
 
         .statement {
@@ -258,7 +258,7 @@
             padding: 14px 20px;
             border-left: 4px solid var(--s1);
             background: var(--surface-2);
-            font-size: 20px;
+            font-size: 23px;
             border-radius: 0 8px 8px 0;
         }
 
@@ -284,7 +284,7 @@
         table {
             border-collapse: collapse;
             width: 100%;
-            font-size: 17px;
+            font-size: 21px;
         }
 
         th, td {
@@ -298,7 +298,7 @@
         th {
             color: var(--text-2);
             font-weight: 600;
-            font-size: 14px;
+            font-size: 15px;
             text-transform: uppercase;
             letter-spacing: 1px;
         }
@@ -320,7 +320,7 @@
             border: 1px solid var(--line);
             border-radius: 8px;
             padding: 10px 14px;
-            font-size: 16px;
+            font-size: 19px;
             text-align: center;
         }
 
@@ -338,7 +338,7 @@
         .arrow {
             color: var(--text-2);
             padding: 0 8px;
-            font-size: 18px;
+            font-size: 22px;
         }
 
         .flow-label {
@@ -363,13 +363,13 @@
         }
 
         .tile .big {
-            font-size: 40px;
+            font-size: 48px;
             font-weight: 700;
             letter-spacing: -0.5px;
         }
 
         .tile .lbl {
-            font-size: 15px;
+            font-size: 19px;
             color: var(--text-2);
             margin-top: 4px;
             line-height: 1.35;
@@ -415,7 +415,7 @@
         /* Like .chunk, but ignores source line breaks, so a formatter rewrapping the HTML can't change how it looks. */
         .snippet {
             font-family: var(--mono);
-            font-size: 13.5px;
+            font-size: 16px;
             line-height: 1.45;
             color: #d6d9df;
             background: var(--bg);
@@ -615,7 +615,7 @@
                 <p>Update the index, not the model. A new document is searchable as soon as it is indexed.</p></div>
             <div class="card rag-edge"><h3>Checkable</h3>
                 <p>Every claim cites a passage that a person can open and read.</p></div>
-            <div class="card rag-edge"><h3>Smaller models can do it</h3>
+            <div class="card rag-edge"><h3>Cheap models can do it</h3>
                 <p>Given the right passage, even a cheap model can answer. The hard part is <b>finding</b> that passage.
                 </p></div>
         </div>
@@ -648,6 +648,28 @@
             <div class="card s1-edge"><h3>Easy to check</h3>
                 <p>Thousands of exact facts (prices, specs, who's who), each with a wiki page as the source.</p></div>
         </div>
+    </section>
+
+    <!-- ============ 4. Hook ============ -->
+    <section class="slide">
+        <h2>Ask a frontier model, with no retrieval <span class="tag-demo">DEMO</span></h2>
+        <div class="card" style="margin-bottom:22px">
+            <p style="margin:0;font-size:26px">“How many air ducts are on the Bravado Buffalo's front bumper in GTA
+                VI?”</p>
+        </div>
+        <div class="cols">
+            <div class="card">
+                <h3 class="badc">Frontier model (gpt-6.1-terra), closed book</h3>
+                <p>“Three.”</p>
+            </div>
+            <div class="card">
+                <h3 class="good">The wiki says</h3>
+                <p>“The front bumper also now only has <b>one air duct, instead of two</b>.”</p>
+                <p class="small">gta.wiki/w/Buffalo › Design › Grand Theft Auto VI</p>
+            </div>
+        </div>
+        <div class="callout">Closed-book accuracy on our question set: cheap model (gpt-6-luna) <b>23%</b> ·
+            frontier model (gpt-6.1-terra) <b>22%</b></div>
     </section>
 
     <!-- ============ 8. Chunking ============ -->
@@ -789,9 +811,6 @@ One. Earlier versions had two [1].</pre>
                 <ul>
                     <li><b>Citations</b> let a person check the answer.</li>
                     <li><b>“Not covered”</b> is better than an invented answer.</li>
-                    <li>The model that writes the answer can be a cheap one or a frontier one. Which to use is a
-                        cost-versus-quality choice we come back to.
-                    </li>
                 </ul>
             </div>
         </div>
@@ -805,28 +824,6 @@ One. Earlier versions had two [1].</pre>
         <div class="diagram-key">
             <span><span class="key-swatch" style="border-color:var(--rag)"></span>added since level 0</span>
         </div>
-    </section>
-
-    <!-- ============ 4. Hook ============ -->
-    <section class="slide">
-        <h2>Ask a frontier model, with no retrieval <span class="tag-demo">DEMO</span></h2>
-        <div class="card" style="margin-bottom:22px">
-            <p style="margin:0;font-size:26px">“How many air ducts are on the Bravado Buffalo's front bumper in GTA
-                VI?”</p>
-        </div>
-        <div class="cols">
-            <div class="card">
-                <h3 class="badc">gpt-6.1-terra, closed book</h3>
-                <p>“Three.”</p>
-            </div>
-            <div class="card">
-                <h3 class="good">The wiki says</h3>
-                <p>“The front bumper also now only has <b>one air duct, instead of two</b>.”</p>
-                <p class="small">gta.wiki/w/Buffalo › Design › Grand Theft Auto VI</p>
-            </div>
-        </div>
-        <div class="callout">Closed-book accuracy on our question set: gpt-6-luna <b>23%</b> ·
-            gpt-6.1-terra <b>22%</b></div>
     </section>
 
     <!-- ============ Weak spot 1: bad chunks ============ -->
@@ -849,7 +846,7 @@ One. Earlier versions had two [1].</pre>
         <h2>Weak spot: chunks that don't say what they're about</h2>
 
         <p class="statement">A chunk rarely names its game. Search finds the right words about the wrong thing,
-            and the writer mixes them into the answer.</p>
+            and the LLM mixes them into the answer.</p>
         <div class="card" style="max-width:760px">
             <div class="snippet">…The front bumper also now only has one air duct, instead of two…</div>
             <p class="small" style="margin:8px 0 0">Which game? The Buffalo page has a “Design” section for three
@@ -881,7 +878,7 @@ One. Earlier versions had two [1].</pre>
             <li>Does this chunk help answer the question?</li>
             <li>Is this question hard?</li>
         </ul>
-        <div class="callout"><b>The idea:</b> the expensive model only writes the answer. A fast, cheap
+        <div class="callout"><b>The idea:</b> the LLM only writes the answer. A fast, cheap
             <span class="s1">System 1</span> model makes these calls.
         </div>
     </section>
@@ -902,8 +899,8 @@ One. Earlier versions had two [1].</pre>
                 <h3 class="rag">System 2: slow</h3>
                 <ul>
                     <li>Deliberate, step by step, and effortful</li>
-                    <li><b>In ML:</b> a large generator or reasoning model that writes text, often thinks first, and is
-                        slow and expensive
+                    <li><b>In ML:</b> a frontier model that writes text, often thinks first, and is slow and
+                        expensive
                     </li>
                 </ul>
             </div>
@@ -915,7 +912,7 @@ One. Earlier versions had two [1].</pre>
         <h2>A decision model answers questions. It doesn't write.</h2>
         <ul>
             <li><b>Input:</b> some text, plus a list of questions about it</li>
-            <li><b>Yes/no</b> questions (“predicates”) and <b>multiple-choice</b> questions</li>
+            <li><b>Yes/no</b> and <b>multiple-choice</b> questions</li>
             <li><b>Output:</b> a <b>probability for every answer</b>, with no free text to parse</li>
             <li>Plain code turns the answers into actions, for example “keep the passage if yes is more likely
                 than no.”
@@ -925,7 +922,7 @@ One. Earlier versions had two [1].</pre>
 
     <!-- ============ 15. Why not just ask an LLM ============ -->
     <section class="slide">
-        <h2>Why not just ask the big LLM to judge?</h2>
+        <h2>Why not just ask the frontier model to judge?</h2>
         <table>
             <tr>
                 <th style="width:20%"></th>
@@ -960,7 +957,8 @@ One. Earlier versions had two [1].</pre>
     <!-- ============ 16. RAG level 2 ============ -->
     <section class="slide">
         <h2>Level 2: S1 makes the small judgment calls</h2>
-        <svg aria-label="Level 2 RAG adds S1 repair and S1 enrich at build time, and S1 route and S1 filter at question time, with a small or large LLM chosen per question." class="rag-diagram" data-rag-level="level2"
+        <svg aria-label="Level 2 RAG adds S1 repair and S1 enrich at build time, and S1 route and S1 filter at question time, with a cheap or frontier LLM chosen per question."
+             class="rag-diagram" data-rag-level="level2"
              role="img"></svg>
         <div class="diagram-key">
             <span><span class="key-swatch"
@@ -999,7 +997,7 @@ One. Earlier versions had two [1].</pre>
             </div>
             <div style="display:flex;flex-direction:column;gap:10px">
                 <div class="snippet">
-                    <div class="snippet-head">After: Another GTA game › Buffalo › … › The Ballad of Gay Tony</div>
+                    <div class="snippet-head">After: Buffalo › … › The Ballad of Gay Tony</div>
                     - The Buffalo is a prominent vehicle for most Mori Kibbutz missions. …<br>
                     - Evan Moss owns a blue Buffalo.<br>- Mori Kibbutz owns a red/pink Buffalo.<br>
                     - Dom Beasley owns an orange Buffalo… (GTA V)
@@ -1034,9 +1032,9 @@ One. Earlier versions had two [1].</pre>
 
     <!-- ============ 21. S1 filter ============ -->
     <section class="slide">
-        <h2>S1 filter: drop distractors before the generator sees them</h2>
+        <h2>S1 filter: drop distractors before the LLM sees them</h2>
         <p style="margin:-6px 0 14px">“How many air ducts are on the Bravado Buffalo's front bumper in GTA VI?”</p>
-        <table style="font-size:15px">
+        <table>
             <tr>
                 <th>Chunk</th>
                 <th>Says</th>
@@ -1076,7 +1074,7 @@ One. Earlier versions had two [1].</pre>
             <span class="arrow">or</span>
             <div class="step">complex → frontier model</div>
         </div>
-        <table style="font-size:16px">
+        <table>
             <tr>
                 <th style="width:56%">Question (from our set)</th>
                 <th>S1 says</th>
@@ -1108,24 +1106,27 @@ One. Earlier versions had two [1].</pre>
             <li>Questions a model already answers from memory are left out of the headline.</li>
             <li>An LLM judge from a different model family grades each answer against a reference.</li>
             <li>Each setup runs 3 times, with confidence intervals.</li>
+            <li><b>Models:</b> cheap gpt-6-luna, frontier gpt-6.1-terra, judge Claude Haiku 5.5.</li>
         </ul>
     </section>
 
     <!-- ============ 26. Headline ============ -->
     <section class="slide">
         <h2>Headline: quality kept, cost saved</h2>
-        <div style="display:flex;flex-direction:column;gap:14px;max-width:760px">
-                <div class="tile" style="border-left:4px solid var(--rag)">
-                    <div class="lbl"><b>Frontier model + RAG</b> · no S1</div>
-                    <div class="big">84% <span class="small">(95% CI 79–89)</span></div>
-                    <div class="lbl">$0.0027 per question · p50 4.0 s</div>
-                </div>
-                <div class="tile" style="border-left:4px solid var(--s1)">
-                    <div class="lbl"><b>Cheap model + RAG + S1</b> · every S1 helper</div>
-                    <div class="big">90% <span class="small">(95% CI 86–93)</span></div>
-                    <div class="lbl">$0.0019 per question · p50 2.6 s</div>
-                </div>
+        <div class="tiles" style="grid-template-columns:1fr 1fr;margin-top:10px">
+            <div class="tile" style="border-left:4px solid var(--rag)">
+                <div class="lbl"><b>Frontier model + RAG</b> · no S1</div>
+                <div class="big" style="font-size:72px">84%</div>
+                <div class="lbl">95% CI 79–89 · $0.0027 per question · p50 4.0 s</div>
+            </div>
+            <div class="tile" style="border-left:4px solid var(--s1)">
+                <div class="lbl"><b>Cheap model + RAG + S1</b> · every S1 helper</div>
+                <div class="big" style="font-size:72px">90%</div>
+                <div class="lbl">95% CI 86–93 · $0.0019 per question · p50 2.6 s</div>
+            </div>
         </div>
+        <p class="statement" style="margin-top:34px">The cheap model with S1 scored 6 points higher, for <b>30%
+            less</b> per question.</p>
     </section>
 
     <!-- ============ 27. Per-study ============ -->
@@ -1139,8 +1140,8 @@ One. Earlier versions had two [1].</pre>
             </div>
             <div class="tile" style="border-left:4px solid var(--s1)">
                 <h3>Routing</h3>
-                <div class="big" style="font-size:56px">−0.1 pts</div>
-                <div class="lbl">accuracy vs. sending the same share of questions to the frontier model at random</div>
+                <div class="big" style="font-size:56px">≈ random</div>
+                <div class="lbl">−0.1 pts vs. random routing · 22% cheaper than always using the frontier model</div>
             </div>
             <div class="tile" style="border-left:4px solid var(--s1)">
                 <h3>Repair + enrich</h3>
@@ -1161,7 +1162,7 @@ One. Earlier versions had two [1].</pre>
                     </li>
                     <li>Who manufactures the Rumpo van?</li>
                 </ul>
-        <p class="small">Closed book fails all four. S1 gets the same answer at 1.5–3.6× lower cost.</p>
+        <p class="small">Closed book fails all four. S1 gets the same answer as plain RAG, at 1.5–3.6× lower cost.</p>
         <p style="margin-top:22px"><b>Then it's your turn.</b> Ask your own GTA VI question, and
                     watch for spoilers.</p>
     </section>
@@ -1234,7 +1235,7 @@ One. Earlier versions had two [1].</pre>
                 step("S1 enrich|label what each|chunk is about", "s1"), step("Embed")],
             query: [step("Question"), step("S1 route|easy or hard?", "s1"), step("Embed"),
                 step("Hybrid search|dense +|keyword"), step("Rerank|keep the best"),
-                step("S1 filter|drop|distractors", "s1"), step("Small or large|LLM, cited|answer", "new")],
+                step("S1 filter|drop|distractors", "s1"), step("Cheap or|frontier LLM,|cited answer", "new")],
         },
     };
 
