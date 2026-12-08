@@ -1,0 +1,1572 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta content="width=device-width, initial-scale=1" name="viewport">
+    <title>System 1 models in RAG: a GTA VI demo</title>
+    <style>
+        :root {
+            --bg: #0d0f13;
+            --surface: #16191f;
+            --surface-2: #1e222a;
+            --line: #2c313b;
+            --text: #ececec;
+            --text-2: #a3a8b3;
+            --rag: #338ced;
+            --s1: #e76624;
+            --ok: #00a888;
+            --bad: #eb6263;
+            --tbd: #ff7ac6;
+            --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        html, body {
+            margin: 0;
+            height: 100%;
+            background: var(--bg);
+            color: var(--text);
+            overflow: hidden;
+            font-family: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
+        }
+
+        /* A fixed 1280x720 stage, scaled to the window, so layout is the same on any projector. */
+        #stage {
+            position: absolute;
+            left: 50%;
+            top: 50%;
+            width: 1280px;
+            height: 720px;
+            transform-origin: center center;
+            background: var(--surface);
+        }
+
+        .slide {
+            position: absolute;
+            inset: 0;
+            padding: 56px 72px 64px;
+            display: none;
+            flex-direction: column;
+        }
+
+        .slide.active {
+            display: flex;
+        }
+
+        .slide.center {
+            justify-content: center;
+        }
+
+        #footer {
+            position: absolute;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            height: 36px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 24px;
+            font-size: 13px;
+            color: var(--text-2);
+            border-top: 1px solid var(--line);
+        }
+
+        #progress {
+            position: absolute;
+            left: 0;
+            bottom: 0;
+            height: 3px;
+            background: var(--s1);
+            transition: width .2s;
+        }
+
+        .legend-tbd {
+            font-family: var(--mono);
+        }
+
+        h1 {
+            font-size: 54px;
+            line-height: 1.1;
+            margin: 0 0 18px;
+            letter-spacing: -0.5px;
+        }
+
+        h2 {
+            font-size: 38px;
+            margin: 0 0 22px;
+            letter-spacing: -0.3px;
+        }
+
+        h3 {
+            font-size: 22px;
+            margin: 0 0 10px;
+        }
+
+        p, li {
+            font-size: 21px;
+            line-height: 1.45;
+        }
+
+        ul {
+            margin: 0;
+            padding-left: 26px;
+        }
+
+        li {
+            margin: 0 0 8px;
+        }
+
+        .kicker {
+            font-size: 14px;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+            color: var(--s1);
+            margin-bottom: 10px;
+            font-weight: 600;
+        }
+
+        .kicker.rag {
+            color: var(--rag);
+        }
+
+        .sub {
+            font-size: 24px;
+            color: var(--text-2);
+            line-height: 1.4;
+        }
+
+        .small {
+            font-size: 16px;
+            color: var(--text-2);
+        }
+
+        .muted {
+            color: var(--text-2);
+        }
+
+        .s1 {
+            color: var(--s1);
+            font-weight: 600;
+        }
+
+        .rag {
+            color: var(--rag);
+            font-weight: 600;
+        }
+
+        .good {
+            color: var(--ok);
+            font-weight: 600;
+        }
+
+        .badc {
+            color: var(--bad);
+            font-weight: 600;
+        }
+
+        code, .mono {
+            font-family: var(--mono);
+            font-size: .88em;
+        }
+
+        pre {
+            font-family: var(--mono);
+            font-size: 15px;
+            line-height: 1.5;
+            background: var(--bg);
+            border: 1px solid var(--line);
+            border-radius: 8px;
+            padding: 14px 18px;
+            margin: 0;
+            white-space: pre-wrap;
+            color: #d6d9df;
+        }
+
+        pre .hl {
+            color: var(--ok);
+        }
+
+        pre .dim {
+            color: #6c7280;
+        }
+
+        pre .s1 {
+            color: var(--s1);
+            font-weight: normal;
+        }
+
+        /* Placeholder: anything still waiting on a run or on data that wasn't available when the draft was written. */
+        .tbd {
+            color: var(--tbd);
+            border: 1px dashed var(--tbd);
+            border-radius: 4px;
+            padding: 0 6px;
+            font-family: var(--mono);
+            font-size: .82em;
+            white-space: nowrap;
+        }
+
+        .tbd-block {
+            border: 2px dashed var(--tbd);
+            border-radius: 10px;
+            color: var(--tbd);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            font-family: var(--mono);
+            font-size: 15px;
+            padding: 12px;
+        }
+
+        .cols {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 36px;
+            flex: 1;
+            min-height: 0;
+            align-items: start;
+        }
+
+        .cols.c3 {
+            grid-template-columns: 1fr 1fr 1fr;
+            gap: 22px;
+        }
+
+        .cols.wide-left {
+            grid-template-columns: 1.35fr 1fr;
+        }
+
+        .cols.wide-right {
+            grid-template-columns: 1fr 1.35fr;
+        }
+
+        .card {
+            background: var(--surface-2);
+            border: 1px solid var(--line);
+            border-radius: 12px;
+            padding: 20px 22px;
+        }
+
+        .card.s1-edge {
+            border-top: 4px solid var(--s1);
+        }
+
+        .card.rag-edge {
+            border-top: 4px solid var(--rag);
+        }
+
+        .card p, .card li {
+            font-size: 18px;
+        }
+
+        .card h3 {
+            font-size: 21px;
+        }
+
+        .callout {
+            margin-top: auto;
+            padding: 14px 20px;
+            border-left: 4px solid var(--s1);
+            background: var(--surface-2);
+            font-size: 20px;
+            border-radius: 0 8px 8px 0;
+        }
+
+        .callout.rag {
+            border-left-color: var(--rag);
+            font-weight: normal;
+            color: var(--text);
+        }
+
+        .tag-demo {
+            display: inline-block;
+            background: var(--s1);
+            color: #111;
+            font-weight: 700;
+            font-size: 13px;
+            letter-spacing: 1px;
+            padding: 3px 10px;
+            border-radius: 4px;
+            margin-left: 12px;
+            vertical-align: middle;
+        }
+
+        table {
+            border-collapse: collapse;
+            width: 100%;
+            font-size: 17px;
+        }
+
+        th, td {
+            text-align: left;
+            padding: 9px 12px;
+            border-bottom: 1px solid var(--line);
+            vertical-align: top;
+            line-height: 1.35;
+        }
+
+        th {
+            color: var(--text-2);
+            font-weight: 600;
+            font-size: 14px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        td.num, th.num {
+            text-align: right;
+        }
+
+        /* Pipeline diagrams */
+        .flow {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 8px 0;
+        }
+
+        .step {
+            background: var(--surface-2);
+            border: 1px solid var(--line);
+            border-radius: 8px;
+            padding: 10px 14px;
+            font-size: 16px;
+            text-align: center;
+        }
+
+        .step.s1 {
+            border: 2px solid var(--s1);
+            color: var(--text);
+            font-weight: 600;
+        }
+
+        .step.rag {
+            border: 2px solid var(--rag);
+            font-weight: normal;
+        }
+
+        .arrow {
+            color: var(--text-2);
+            padding: 0 8px;
+            font-size: 18px;
+        }
+
+        .flow-label {
+            font-size: 13px;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+            color: var(--text-2);
+            margin: 0 0 8px;
+        }
+
+        .tiles {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 18px;
+        }
+
+        .tile {
+            background: var(--surface-2);
+            border: 1px solid var(--line);
+            border-radius: 12px;
+            padding: 18px 20px;
+        }
+
+        .tile .big {
+            font-size: 40px;
+            font-weight: 700;
+            letter-spacing: -0.5px;
+        }
+
+        .tile .lbl {
+            font-size: 15px;
+            color: var(--text-2);
+            margin-top: 4px;
+            line-height: 1.35;
+        }
+
+        .chunk {
+            font-family: var(--mono);
+            font-size: 13.5px;
+            background: var(--bg);
+            border: 1px solid var(--line);
+            border-radius: 8px;
+            padding: 10px 14px;
+            white-space: pre-wrap;
+            line-height: 1.45;
+            color: #d6d9df;
+        }
+
+        .chunk .path {
+            color: var(--text-2);
+            display: block;
+            margin-bottom: 4px;
+        }
+
+        .flags {
+            margin-top: 6px;
+        }
+
+        .flag {
+            display: inline-block;
+            font-family: var(--mono);
+            font-size: 12px;
+            padding: 1px 7px;
+            border-radius: 4px;
+            border: 1px solid var(--bad);
+            color: var(--bad);
+            margin-right: 6px;
+        }
+
+        .quote {
+            font-size: 30px;
+            line-height: 1.4;
+            border-left: 5px solid var(--s1);
+            padding-left: 26px;
+            margin: 10px 0 30px;
+        }
+
+        .agenda {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 6px 40px;
+        }
+
+        .agenda div {
+            font-size: 21px;
+            padding: 8px 0;
+            border-bottom: 1px solid var(--line);
+        }
+
+        .agenda b {
+            color: var(--s1);
+            margin-right: 10px;
+        }
+
+        svg text {
+            font-family: system-ui, sans-serif;
+        }
+    </style>
+</head>
+<body>
+<div id="stage">
+
+    <!-- ============ 1. Title ============ -->
+    <section class="slide center">
+        <div class="kicker">Team demo</div>
+        <h1>Small, fast models that make RAG<br>better and cheaper</h1>
+        <p class="sub">Retrieval-augmented generation with <span class="s1">System 1</span> decision models,<br>
+            tested on a knowledge base about <b>Grand Theft Auto VI</b></p>
+        <p class="small" style="margin-top:40px">Presenter <span class="tbd">name</span> · <span class="tbd">date</span>
+        </p>
+    </section>
+
+    <!-- ============ 2. The question ============ -->
+    <section class="slide">
+        <div class="kicker">The question this talk answers</div>
+        <div class="quote">On GTA VI questions that models can't answer from memory, how much quality does a pipeline
+            with
+            small <span class="s1">S1</span> helpers keep, and how much cheaper is it, than always using the frontier
+            model?
+        </div>
+        <div class="agenda">
+            <div><b>1</b>Why models need retrieval</div>
+            <div><b>4</b>Where S1 fits in our pipeline</div>
+            <div><b>2</b>How RAG works, step by step</div>
+            <div><b>5</b>Results and honest limits</div>
+            <div><b>3</b>System 1 decision models</div>
+            <div><b>6</b>Live demo and questions</div>
+        </div>
+    </section>
+
+    <!-- ============ 3. Models only know training data ============ -->
+    <section class="slide">
+        <div class="kicker rag">Part 1 · The problem</div>
+        <h2>LLMs only know what they were trained on</h2>
+        <div class="cols">
+            <div>
+                <ul>
+                    <li>Training data stops at a <b>cutoff date</b>. Anything newer is unknown.</li>
+                    <li>Your <b>private documents</b> were never in it.</li>
+                    <li>Asked anyway, a model often <b>guesses with confidence</b>. That is a hallucination.</li>
+                    <li>Retraining to add facts is slow, costly, and out of date by the next edit.</li>
+                </ul>
+            </div>
+            <div class="card s1-edge">
+                <h3>Why GTA VI makes a good test</h3>
+                <ul>
+                    <li>Released <b>Nov 19, 2026</b>, after every current model's training data</li>
+                    <li>Pre-release trailers and 2022 leaks <i>are</i> in training data, and often wrong</li>
+                    <li>A messy fan wiki: infoboxes, nav menus, ads, spoiler banners</li>
+                    <li>The same names in several games (Vice City is in the 2002 game too), so retrieval pulls in <b>distractors</b>
+                    </li>
+                </ul>
+            </div>
+        </div>
+    </section>
+
+    <!-- ============ 4. Hook ============ -->
+    <section class="slide">
+        <div class="kicker rag">Part 1 · The problem</div>
+        <h2>Ask a frontier model, with no retrieval <span class="tag-demo">DEMO</span></h2>
+        <div class="card" style="margin-bottom:22px">
+            <p style="margin:0;font-size:26px">“How many air ducts are on the Bravado Buffalo's front bumper in GTA
+                VI?”</p>
+        </div>
+        <div class="cols">
+            <div class="card">
+                <h3 class="badc">gpt-6.1-terra, closed book</h3>
+                <p><span class="tbd">paste the closed-book answer from compare</span></p>
+                <p class="small">Look for a confident wrong answer, such as “two”, which is the older design.</p>
+            </div>
+            <div class="card">
+                <h3 class="good">The wiki says</h3>
+                <p>“The front bumper also now only has <b>one air duct, instead of two</b>.”</p>
+                <p class="small">gta.wiki/w/Buffalo › Design › Grand Theft Auto VI</p>
+            </div>
+        </div>
+        <div class="callout">Closed-book accuracy on our question set: gpt-6-luna <span class="tbd">__%</span> ·
+            gpt-6.1-terra <span class="tbd">__%</span></div>
+    </section>
+
+    <!-- ============ 5. Three ways ============ -->
+    <section class="slide">
+        <div class="kicker rag">Part 1 · The problem</div>
+        <h2>Three ways to give a model new facts</h2>
+        <table>
+            <tr>
+                <th style="width:22%">Approach</th>
+                <th style="width:30%">How</th>
+                <th>Catch</th>
+            </tr>
+            <tr>
+                <td><b>Fine-tune</b></td>
+                <td>Train the weights on the new documents</td>
+                <td>Slow and costly. Facts blur together. It can't cite a source, and it goes stale after the next wiki
+                    edit.
+                </td>
+            </tr>
+            <tr>
+                <td><b>Long context</b></td>
+                <td>Paste all the documents into the prompt</td>
+                <td>Our wiki is <b>29 million tokens</b>, far bigger than any context window. You pay for every token on
+                    every question.
+                </td>
+            </tr>
+            <tr>
+                <td class="rag">Retrieval (RAG)</td>
+                <td>Search, then paste in only the relevant passages</td>
+                <td>Only as good as what the search finds. <b>That is what this talk is about.</b></td>
+            </tr>
+        </table>
+    </section>
+
+    <!-- ============ 6. RAG in one picture ============ -->
+    <section class="slide">
+        <div class="kicker rag">Part 2 · How RAG works</div>
+        <h2>RAG is an open-book exam</h2>
+        <div class="flow" style="margin:10px 0 34px">
+            <div class="step" style="font-size:20px">Question</div>
+            <span class="arrow">→</span>
+            <div class="step rag" style="font-size:20px"><b>R</b>etrieve<br><span class="small">search the knowledge base</span>
+            </div>
+            <span class="arrow">→</span>
+            <div class="step rag" style="font-size:20px"><b>A</b>ugment<br><span class="small">put the best passages in the prompt</span>
+            </div>
+            <span class="arrow">→</span>
+            <div class="step rag" style="font-size:20px"><b>G</b>enerate<br><span class="small">answer, citing the passages</span>
+            </div>
+        </div>
+        <div class="cols c3">
+            <div class="card rag-edge"><h3>Fresh</h3>
+                <p>Update the index, not the model. A new wiki page is searchable as soon as it is indexed.</p></div>
+            <div class="card rag-edge"><h3>Checkable</h3>
+                <p>Every claim cites a passage that a person can open and read.</p></div>
+            <div class="card rag-edge"><h3>Smaller models can do it</h3>
+                <p>Given the right passage, even a cheap model can answer. The hard part is <b>finding</b> that passage.
+                </p></div>
+        </div>
+    </section>
+
+    <!-- ============ 7. Two phases ============ -->
+    <section class="slide">
+        <div class="kicker rag">Part 2 · How RAG works</div>
+        <h2>Two phases: build an index once, then answer many times</h2>
+        <div class="flow-label">Offline: build the index (once)</div>
+        <div class="flow" style="margin-bottom:30px">
+            <div class="step">Crawl pages</div>
+            <span class="arrow">→</span>
+            <div class="step">Extract text</div>
+            <span class="arrow">→</span>
+            <div class="step">Chunk</div>
+            <span class="arrow">→</span>
+            <div class="step">Embed</div>
+            <span class="arrow">→</span>
+            <div class="step rag">Vector + keyword index</div>
+        </div>
+        <div class="flow-label">Online: answer a question (every time)</div>
+        <div class="flow" style="margin-bottom:30px">
+            <div class="step">Question</div>
+            <span class="arrow">→</span>
+            <div class="step">Embed</div>
+            <span class="arrow">→</span>
+            <div class="step rag">Search</div>
+            <span class="arrow">→</span>
+            <div class="step">Rerank</div>
+            <span class="arrow">→</span>
+            <div class="step">Build prompt</div>
+            <span class="arrow">→</span>
+            <div class="step">LLM answers</div>
+        </div>
+        <div class="tiles">
+            <div class="tile">
+                <div class="big">32,487</div>
+                <div class="lbl">wiki pages in our frozen snapshot (Dec 6, 2026)</div>
+            </div>
+            <div class="tile">
+                <div class="big">161,556</div>
+                <div class="lbl">chunks in the index after dedupe</div>
+            </div>
+            <div class="tile">
+                <div class="big">$3.78</div>
+                <div class="lbl">to embed all 29.1M tokens, one time</div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ============ 8. Chunking ============ -->
+    <section class="slide">
+        <div class="kicker rag">Part 2 · Step 1</div>
+        <h2>Chunking: cut pages into passages</h2>
+        <div class="cols wide-right">
+            <div>
+                <ul>
+                    <li>A page covers many topics. Retrieve only the <b>part</b> that answers the question.</li>
+                    <li>Split at headings, then into windows of <b>350–500 tokens</b> with about 50 tokens of overlap.
+                    </li>
+                    <li>Keep the section path and links to the chunks before and after.</li>
+                    <li>Too small loses context. Too big dilutes the match and costs tokens.</li>
+                </ul>
+                <p class="small" style="margin-top:20px">The <b>Buffalo</b> page becomes <b>51 chunks</b>. It covers
+                    four games.</p>
+            </div>
+            <div>
+                <div class="chunk"><span class="path">Buffalo › Design › Grand Theft Auto VI</span>### *Grand Theft Auto
+                    VI*
+
+                    While still similar to its prior iterations, the Buffalo's appearance has had minor changes made to
+                    its design. These include new dual-headlight and taillight clusters, as well as the omission of the
+                    body kit and ground effects similar to the FIB version of the Buffalo in *GTA IV*. The front bumper
+                    also now only has one air duct, instead of two. The typeface of the 'BUFFALO' badge has been altered
+                    slightly…
+                </div>
+                <p class="small">A real chunk from the snapshot</p>
+            </div>
+        </div>
+    </section>
+
+    <!-- ============ 9. Embeddings ============ -->
+    <section class="slide">
+        <div class="kicker rag">Part 2 · Step 2</div>
+        <h2>Embeddings: meaning as coordinates</h2>
+        <div class="cols">
+            <div>
+                <ul>
+                    <li>An embedding model turns text into a list of numbers. Ours, <code>text-embedding-3-large</code>,
+                        gives <b>3,072</b>.
+                    </li>
+                    <li>Texts with <b>similar meaning</b> land close together, even when they use different words.</li>
+                    <li>Embed the question the same way. Its nearest chunks are the candidates.</li>
+                    <li class="muted">Weak spot: exact names and numbers (“W-14”, “Rumpo”) can come out fuzzy. That is
+                        why we also search by keyword.
+                    </li>
+                </ul>
+            </div>
+            <div>
+                <svg aria-label="Illustration: chunks about vehicles cluster together, chunks about weapons cluster elsewhere, and the question lands near the vehicle chunks" role="img" viewBox="0 0 520 400"
+                     width="100%">
+                    <rect fill="#0d0f13" height="400" rx="10" stroke="#2c313b" width="520" x="0" y="0"/>
+                    <ellipse cx="170" cy="150" fill="none" opacity=".6" rx="140" ry="95" stroke="#338ced"
+                             stroke-dasharray="4 4"/>
+                    <text fill="#338ced" font-size="13" x="60" y="70">vehicles</text>
+                    <ellipse cx="390" cy="300" fill="none" opacity=".6" rx="105" ry="70" stroke="#00a888"
+                             stroke-dasharray="4 4"/>
+                    <text fill="#00a888" font-size="13" x="420" y="225">weapons</text>
+                    <circle cx="140" cy="135" fill="#338ced" r="7"/>
+                    <text fill="#ececec" font-size="13" x="152" y="131">Buffalo design (GTA VI)</text>
+                    <circle cx="105" cy="185" fill="#338ced" r="7"/>
+                    <text fill="#ececec" font-size="13" x="117" y="200">Buffalo design (GTA V)</text>
+                    <circle cx="230" cy="215" fill="#338ced" r="7"/>
+                    <text fill="#ececec" font-size="13" x="242" y="220">Rumpo van</text>
+                    <circle cx="370" cy="285" fill="#00a888" r="7"/>
+                    <text fill="#ececec" font-size="13" x="330" y="320">W-14 rifle price</text>
+                    <circle cx="430" cy="270" fill="#00a888" r="7"/>
+                    <text fill="#ececec" font-size="13" x="400" y="258">BuckMe store</text>
+                    <path d="M 165 105 l 8 -8 l 8 8 l -8 8 z" fill="#e76624"/>
+                    <text fill="#e76624" font-size="13" font-weight="600" x="190" y="100">Q: air ducts on the Buffalo's
+                        bumper?
+                    </text>
+                    <text fill="#a3a8b3" font-size="12" x="16" y="388">Illustration: 3,072 dimensions drawn in 2</text>
+                </svg>
+            </div>
+        </div>
+    </section>
+
+    <!-- ============ 10. Hybrid search + rerank ============ -->
+    <section class="slide">
+        <div class="kicker rag">Part 2 · Steps 3 and 4</div>
+        <h2>Find candidates fast, then rank them carefully</h2>
+        <div class="flow" style="margin-bottom:26px">
+            <div class="step rag">Dense search<br><span class="small">top 40 by meaning</span></div>
+            <span class="arrow">+</span>
+            <div class="step rag">Keyword search<br><span class="small">top 40 by exact words</span></div>
+            <span class="arrow">→</span>
+            <div class="step">Rank fusion<br><span class="small">merge the two lists</span></div>
+            <span class="arrow">→</span>
+            <div class="step">Reranker<br><span class="small">reads the question with each chunk</span></div>
+            <span class="arrow">→</span>
+            <div class="step rag">Top 12</div>
+        </div>
+        <div class="cols">
+            <div class="card rag-edge">
+                <h3>Hybrid search</h3>
+                <p>Dense search catches paraphrases. Keyword search catches exact names like “Buffalo” or “W-14”.</p>
+                <p>Reciprocal rank fusion: each chunk scores <code>Σ 1 / (k + rank)</code> over both lists, so a chunk
+                    near the top of either list does well.</p>
+            </div>
+            <div class="card rag-edge">
+                <h3>Reranking</h3>
+                <p>Embeddings compare vectors computed in advance. That is fast but rough.</p>
+                <p>A <b>reranker</b> (<code>cohere/rerank-5-pro</code>) reads the question and the chunk together. It is
+                    slower and more accurate, so it only sees the ~80 candidates.</p>
+            </div>
+        </div>
+    </section>
+
+    <!-- ============ 11. Generation ============ -->
+    <section class="slide">
+        <div class="kicker rag">Part 2 · Step 5</div>
+        <h2>Generate: answer only from the sources</h2>
+        <div class="cols wide-left">
+    <pre><span class="dim"># prompt (simplified)</span>
+Answer using only the numbered sources.
+Cite each claim like [1].
+If the sources don't contain the answer,
+say it isn't covered.
+
+<span class="hl">[1] Buffalo › Design › Grand Theft Auto VI</span>
+    …The front bumper also now only has
+    one air duct, instead of two…
+<span class="hl">[2] Buffalo › Variants</span>
+    …
+
+Question: How many air ducts are on the
+Bravado Buffalo's front bumper in GTA VI?
+
+<span class="dim"># answer</span>
+One. It has a single air duct, down from two [1].</pre>
+            <div>
+                <ul>
+                    <li><b>Citations</b> let a person check the answer.</li>
+                    <li><b>“Not covered”</b> is better than an invented answer. 15% of our questions are deliberately
+                        unanswerable.
+                    </li>
+                    <li>Two generators:<br>
+                        <span class="rag">small</span> <code>gpt-6-luna</code>, cheap<br>
+                        <span class="rag">large</span> <code>gpt-6.1-terra</code>, frontier
+                    </li>
+                </ul>
+            </div>
+        </div>
+    </section>
+
+    <!-- ============ 12. Where RAG goes wrong ============ -->
+    <section class="slide">
+        <div class="kicker rag">Part 2 · The catch</div>
+        <h2>Where plain RAG goes wrong</h2>
+        <div class="cols c3">
+            <div class="card">
+                <h3 class="badc">1. Bad chunks</h3>
+                <p>Site chrome, tables cut in half, headings with nothing under them. A bad chunk in means a bad answer
+                    out.</p>
+                <p class="small">Our checks flagged <b>50%</b> of chunks in a 3,000-page sample.</p>
+            </div>
+            <div class="card">
+                <h3 class="badc">2. Distractors</h3>
+                <p>The right words about the wrong game. The Buffalo page has a “Design” section for <b>three</b> games,
+                    and all of them mention the front bumper.</p>
+                <p class="small">A reranker scores the topic. It does not check which game a chunk is about.</p>
+            </div>
+            <div class="card">
+                <h3 class="badc">3. One size fits all</h3>
+                <p>Every question goes to the same model. The frontier model is wasted on “Who makes the Rumpo?”, and
+                    the cheap model fails on multi-hop questions.</p>
+            </div>
+        </div>
+        <div class="callout">Each of these is a <b>quick judgment call</b>, the kind of job a <span
+                class="s1">System 1</span> model is built for.
+        </div>
+    </section>
+
+    <!-- ============ 13. System 1 vs 2 ============ -->
+    <section class="slide">
+        <div class="kicker">Part 3 · System 1 models</div>
+        <h2>System 1 and System 2</h2>
+        <p class="muted" style="margin-top:-8px">From Daniel Kahneman, <i>Thinking, Fast and Slow</i></p>
+        <div class="cols">
+            <div class="card s1-edge">
+                <h3 class="s1">System 1: fast</h3>
+                <ul>
+                    <li>Automatic and intuitive, with no visible effort</li>
+                    <li>“Is that face angry?” “Is this passage about GTA VI?”</li>
+                    <li><b>In ML:</b> a small model that makes one judgment in one quick pass, and is cheap to run</li>
+                </ul>
+            </div>
+            <div class="card rag-edge">
+                <h3 class="rag">System 2: slow</h3>
+                <ul>
+                    <li>Deliberate, step by step, and effortful</li>
+                    <li>“What is 17 × 24?” “Write an answer from these five sources.”</li>
+                    <li><b>In ML:</b> a large generator or reasoning model that writes text, often thinks first, and is
+                        slow and expensive
+                    </li>
+                </ul>
+            </div>
+        </div>
+        <div class="callout">Idea: let the expensive model do only the System 2 work. Hand the many small judgments
+            around it to a System 1 model.
+        </div>
+    </section>
+
+    <!-- ============ 14. Decision model ============ -->
+    <section class="slide">
+        <div class="kicker">Part 3 · System 1 models</div>
+        <h2>A decision model answers questions. It doesn't write.</h2>
+        <div class="cols">
+            <div>
+                <ul>
+                    <li><b>Input:</b> some text, plus a list of questions about it</li>
+                    <li><b>Yes/no</b> questions (“predicates”) and <b>multiple-choice</b> questions</li>
+                    <li><b>Output:</b> a <b>probability for every answer</b>, with no free text to parse</li>
+                    <li>Plain code turns the answers into actions. In our pipeline, <b>yes means p ≥ 0.5</b> for every
+                        task, and the threshold is not tuned.
+                    </li>
+                </ul>
+            </div>
+            <div>
+      <pre><span class="dim"># in</span>
+input: Question: How many air ducts are on
+  the Buffalo's front bumper in GTA VI?
+  Passages: [1] … [2] … [3] …
+questions:
+  <span class="s1">passage_1</span>  yes/no  Should passage [1]
+             be given to the writer?
+  <span class="s1">passage_2</span>  yes/no  …
+  <span class="s1">passage_3</span>  yes/no  …
+
+<span class="dim"># out (illustrative numbers)</span>
+passage_1  yes <span class="hl">0.96</span>   no 0.04
+passage_2  yes 0.07   no <span class="hl">0.93</span>
+passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
+            </div>
+        </div>
+    </section>
+
+    <!-- ============ 15. Why not just ask an LLM ============ -->
+    <section class="slide">
+        <div class="kicker">Part 3 · System 1 models</div>
+        <h2>Why not just ask the big LLM to judge?</h2>
+        <table>
+            <tr>
+                <th style="width:20%"></th>
+                <th style="width:38%">LLM as judge</th>
+                <th class="s1">Decision model (S1)</th>
+            </tr>
+            <tr>
+                <td>Output</td>
+                <td>Free text or JSON to parse, which can ramble or break</td>
+                <td>A fixed set of answers, each with a probability</td>
+            </tr>
+            <tr>
+                <td>Confidence</td>
+                <td>None, or a number the model makes up</td>
+                <td>A real probability, which we use for thresholds, top-ups, and traces</td>
+            </tr>
+            <tr>
+                <td>Per call</td>
+                <td>One prompt, one answer</td>
+                <td>Up to <b>16 questions</b> about one input</td>
+            </tr>
+            <tr>
+                <td>Cost</td>
+                <td><span class="tbd">$ per 1,000 calls</span></td>
+                <td><b>≈ $0.12 per 1,000 calls</b> <span
+                        class="small">(6,419 calls cost $0.75 in the build running now)</span></td>
+            </tr>
+            <tr>
+                <td>Latency</td>
+                <td><span class="tbd">p50 ms</span></td>
+                <td><span class="tbd">p50 ms</span></td>
+            </tr>
+        </table>
+        <p class="small" style="margin-top:18px">Our S1 model: <code>nace-ai/drex-max</code>, called through
+            OpenRouter's decisions API. It accepts about 22 calls a second.</p>
+    </section>
+
+    <!-- ============ 16. Three jobs ============ -->
+    <section class="slide">
+        <div class="kicker">Part 4 · Our pipeline</div>
+        <h2>Three jobs for S1, each with an on/off switch</h2>
+        <div class="flow-label">Ingestion (builds the index)</div>
+        <div class="flow" style="margin-bottom:22px">
+            <div class="step">Snapshot</div>
+            <span class="arrow">→</span>
+            <div class="step">Dedupe</div>
+            <span class="arrow">→</span>
+            <div class="step">Extract</div>
+            <span class="arrow">→</span>
+            <div class="step">Chunk</div>
+            <span class="arrow">→</span>
+            <div class="step">Heuristic QC</div>
+            <span class="arrow">→</span>
+            <div class="step s1">S1 repair</div>
+            <span class="arrow">→</span>
+            <div class="step s1">S1 enrich</div>
+            <span class="arrow">→</span>
+            <div class="step">Embed + index</div>
+        </div>
+        <div class="flow-label">Query (every question)</div>
+        <div class="flow" style="margin-bottom:28px">
+            <div class="step s1">S1 route</div>
+            <span class="arrow">→</span>
+            <div class="step">Hybrid retrieve</div>
+            <span class="arrow">→</span>
+            <div class="step">Rerank</div>
+            <span class="arrow">→</span>
+            <div class="step s1">S1 filter</div>
+            <span class="arrow">→</span>
+            <div class="step">Build context</div>
+            <span class="arrow">→</span>
+            <div class="step">Generate (small or large)</div>
+        </div>
+        <div class="cols c3">
+            <div class="card s1-edge"><h3>Repair + enrich</h3>
+                <p>Fix or drop broken chunks before they are indexed, and label each chunk with its game.</p></div>
+            <div class="card s1-edge"><h3>Filter</h3>
+                <p>Drop retrieved chunks that won't help, especially the ones about another game.</p></div>
+            <div class="card s1-edge"><h3>Route</h3>
+                <p>Send easy questions to the cheap model and hard ones to the frontier model.</p></div>
+        </div>
+    </section>
+
+    <!-- ============ 17. Messy corpus ============ -->
+    <section class="slide">
+        <div class="kicker">Part 4 · Under the hood</div>
+        <h2>The knowledge base is a real, messy wiki</h2>
+        <div class="tiles" style="margin-bottom:18px">
+            <div class="tile">
+                <div class="big">36,070</div>
+                <div class="lbl">URLs saved from gta.wiki, frozen on Dec 6, 2026</div>
+            </div>
+            <div class="tile">
+                <div class="big">3,583</div>
+                <div class="lbl">were redirects, a second copy of another page</div>
+            </div>
+            <div class="tile">
+                <div class="big">42,338</div>
+                <div class="lbl">repeated chunks removed (navboxes, empty headings)</div>
+            </div>
+        </div>
+        <div class="tiles">
+            <div class="tile">
+                <div class="big">150</div>
+                <div class="lbl">GTA: Vice City (2002) pages, kept on purpose as distractors</div>
+            </div>
+            <div class="tile">
+                <div class="big">76%</div>
+                <div class="lbl">of chunk texts changed once code removed site chrome (edit links, footer, ads)</div>
+            </div>
+            <div class="tile">
+                <div class="big">50%</div>
+                <div class="lbl">of chunks still raise a quality flag after that</div>
+            </div>
+        </div>
+        <p class="small" style="margin-top:16px">Leak, rumor, and beta pages are excluded so that the knowledge base
+            holds confirmed facts only. The percentages come from a 3,000-page sample.</p>
+    </section>
+
+    <!-- ============ 18. Heuristic QC ============ -->
+    <section class="slide">
+        <div class="kicker">Part 4 · Under the hood</div>
+        <h2>Cheap code checks flag suspect chunks first</h2>
+        <div class="cols wide-right">
+            <div>
+                <p>Flags don't change anything on their own. They decide <b>which chunks S1 looks at</b>.</p>
+                <table style="font-size:15px">
+                    <tr>
+                        <td><code>short</code></td>
+                        <td>under 60 tokens</td>
+                    </tr>
+                    <tr>
+                        <td><code>heading_only</code></td>
+                        <td>a heading with no body</td>
+                    </tr>
+                    <tr>
+                        <td><code>mid_sentence</code></td>
+                        <td>starts or ends partway through a sentence</td>
+                    </tr>
+                    <tr>
+                        <td><code>link_heavy</code></td>
+                        <td>half or more is bare links</td>
+                    </tr>
+                    <tr>
+                        <td><code>split_table</code></td>
+                        <td>a table runs across chunks</td>
+                    </tr>
+                    <tr>
+                        <td><code>navbox</code></td>
+                        <td>a navigation box</td>
+                    </tr>
+                    <tr>
+                        <td><code>near_duplicate</code></td>
+                        <td>almost the same as an earlier chunk</td>
+                    </tr>
+                </table>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:12px">
+                <div class="chunk"><span class="path">Buffalo › Description</span>## Description
+                    <div class="flags"><span class="flag">short</span><span class="flag">heading_only</span></div>
+                </div>
+                <div class="chunk"><span class="path">Buffalo › Gallery › Images</span>### Images
+
+                    *Grand Theft Auto IV*
+                    *Grand Theft Auto V*and
+                    *Online*
+                    *Grand Theft Auto VI*
+                    <div class="flags"><span class="flag">short</span><span class="flag">link_heavy</span></div>
+                </div>
+                <div class="chunk"><span class="path">Buffalo › Modifications › GTA V and Online</span>6,700 | |
+                    | Exhausts | | Stock Exhaust | $130 | $260 | |
+                    | Explosives | | Ignition Bomb | N/A | $5,000 | | …
+                    <div class="flags"><span class="flag">split_table</span></div>
+                </div>
+                <p class="small" style="margin:0">Real chunks from the Buffalo page</p>
+            </div>
+        </div>
+    </section>
+
+    <!-- ============ 19. S1 repair ============ -->
+    <section class="slide">
+        <div class="kicker">Part 4 · S1 job 1</div>
+        <h2>S1 repair: one judgment per flagged chunk</h2>
+        <div class="cols">
+            <div>
+                <p style="margin-top:0">S1 sees the chunk with numbered lines, its flags, and the edges of the chunks
+                    around it. It is asked:</p>
+                <ul>
+                    <li><b>Action</b>, a single choice: <code>ok</code> · <code>merge_prev</code> ·
+                        <code>merge_next</code> · <code>split</code> · <code>clean</code> · <code>drop</code></li>
+                    <li>For each line: “Is this site chrome?”</li>
+                    <li>For each possible cut: “Does a new subject start here?”</li>
+                </ul>
+                <h3 style="margin-top:18px">Code keeps it safe</h3>
+                <ul class="small" style="font-size:17px">
+                    <li>A merge must stay under 750 tokens, and split pieces need at least 60.</li>
+                    <li><code>clean</code> must keep at least 85% of the text.</li>
+                    <li>S1 can only remove, join, or cut text, so it can never add a number or a name.</li>
+                </ul>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:14px">
+                <div class="card">
+                    <div class="chunk"><span class="path">Buffalo › Description</span>## Description</div>
+                    <p class="small" style="margin:8px 0 0">S1 action: <span class="tbd">action</span> p=<span
+                            class="tbd">0.__</span></p>
+                </div>
+                <div class="card">
+                    <div class="chunk"><span class="path">Buffalo › Gallery › Images</span>### Images
+                        *Grand Theft Auto IV* *Grand Theft Auto V*and …
+                    </div>
+                    <p class="small" style="margin:8px 0 0">S1 action: <span class="tbd">action</span> p=<span
+                            class="tbd">0.__</span></p>
+                </div>
+                <div class="tbd-block" style="flex:1">Before/after screenshot from<br>s1rag show-chunk &lt;id&gt;<br>(after
+                    the ingest.s1 build finishes)
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ============ 20. S1 enrich ============ -->
+    <section class="slide">
+        <div class="kicker">Part 4 · S1 job 1, continued</div>
+        <h2>S1 enrich: tell the search which game a chunk is about</h2>
+        <div class="cols wide-left">
+            <div>
+                <ul>
+                    <li>A wiki page often names its game only once, in a title or a heading. Most chunks don't mention
+                        it at all.
+                    </li>
+                    <li>S1 reads up to 16 chunks of a page at a time and labels each one: <b>GTA VI</b> · <b>GTA: Vice
+                        City</b> · <b>another GTA game</b> · <b>none</b>.
+                    </li>
+                    <li>Code builds a <b>one-line header</b> from that label and the section path.</li>
+                    <li>The header is embedded and reranked with the chunk. The generator and filter read the chunk
+                        without it.
+                    </li>
+                </ul>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:12px">
+                <div class="chunk"><span class="s1">GTA VI › Buffalo › Design › Grand Theft Auto VI</span>
+                    …The front bumper also now only has one air duct, instead of two…
+                </div>
+                <div class="chunk"><span class="s1">Another GTA game › Buffalo › Design › The Ballad of Gay Tony</span>
+                    …It features a custom body kit that includes larger exhaust tips and ground effects…
+                </div>
+                <div class="chunk"><span
+                        class="s1">Another GTA game › Buffalo › Design › Grand Theft Auto V and Online</span>
+                    …having the same design as the TBoGT model…
+                </div>
+                <p class="small" style="margin:0">Headers follow the format the code builds. Labels shown are the
+                    expected ones: <span class="tbd">confirm from index</span></p>
+            </div>
+        </div>
+    </section>
+
+    <!-- ============ 21. S1 filter ============ -->
+    <section class="slide">
+        <div class="kicker">Part 4 · S1 job 2</div>
+        <h2>S1 filter: drop distractors before the generator sees them</h2>
+        <p style="margin:-6px 0 14px">“How many air ducts are on the Bravado Buffalo's front bumper in GTA VI?”</p>
+        <table style="font-size:15px">
+            <tr>
+                <th>Chunk</th>
+                <th>Says</th>
+                <th class="num">S1 p(give)</th>
+                <th>Kept</th>
+            </tr>
+            <tr>
+                <td>Buffalo › Design › <b>Grand Theft Auto VI</b></td>
+                <td>“…now only has one air duct, instead of two”</td>
+                <td class="num"><span class="tbd">0.__</span></td>
+                <td><span class="tbd">?</span></td>
+            </tr>
+            <tr>
+                <td>Buffalo › Design › <b>GTA V and Online</b></td>
+                <td>“…the same design as the <i>TBoGT</i> model”</td>
+                <td class="num"><span class="tbd">0.__</span></td>
+                <td><span class="tbd">?</span></td>
+            </tr>
+            <tr>
+                <td>Buffalo › Design › <b>The Ballad of Gay Tony</b></td>
+                <td>“…custom body kit… larger exhaust tips”</td>
+                <td class="num"><span class="tbd">0.__</span></td>
+                <td><span class="tbd">?</span></td>
+            </tr>
+            <tr>
+                <td>Buffalo › Modifications › <b>GTA V and Online</b></td>
+                <td>“Bumpers | Stock Front Bumper | $250”</td>
+                <td class="num"><span class="tbd">0.__</span></td>
+                <td><span class="tbd">?</span></td>
+            </tr>
+            <tr>
+                <td>Buffalo (infobox)</td>
+                <td>“Appears in | TBoGT; GTA V; GTA Online; GTA VI”</td>
+                <td class="num"><span class="tbd">0.__</span></td>
+                <td><span class="tbd">?</span></td>
+            </tr>
+        </table>
+        <div class="cols" style="margin-top:18px;flex:0">
+            <p class="small" style="margin:0">One S1 call per question asks 12 yes/no questions, one for each reranked
+                chunk. Real chunks are shown. Which ones reach the top 12 and their probabilities: <span class="tbd">from compare</span>
+            </p>
+            <p class="small" style="margin:0">Keep the “yes” chunks, topped up to 3 by probability. With <b>fewer than
+                2</b> relevant chunks, answer “not covered” without calling the generator.</p>
+        </div>
+    </section>
+
+    <!-- ============ 22. S1 router ============ -->
+    <section class="slide">
+        <div class="kicker">Part 4 · S1 job 3</div>
+        <h2>S1 router: cheap model or frontier model?</h2>
+        <div class="flow" style="margin-bottom:20px">
+            <div class="step s1">S1: how hard is it?<br><span class="small">simple · moderate · complex</span></div>
+            <span class="arrow">→</span>
+            <div class="step">simple / moderate → <code>gpt-6-luna</code></div>
+            <span class="arrow">or</span>
+            <div class="step">complex → <code>gpt-6.1-terra</code></div>
+        </div>
+        <table style="font-size:16px">
+            <tr>
+                <th style="width:56%">Question (from our set)</th>
+                <th>Reviewer label</th>
+                <th>S1 says</th>
+                <th>Sent to</th>
+            </tr>
+            <tr>
+                <td>Who manufactures the Rumpo van in GTA VI?</td>
+                <td>lookup · easy</td>
+                <td><span class="tbd">simple 0.__</span></td>
+                <td><span class="tbd">?</span></td>
+            </tr>
+            <tr>
+                <td>What is the full name of the actor who voices Kirk in GTA VI?</td>
+                <td>table · easy</td>
+                <td><span class="tbd">moderate 0.__</span></td>
+                <td><span class="tbd">?</span></td>
+            </tr>
+            <tr>
+                <td>Which law enforcement agency enforces the law in the county where the Watson Bay Volunteer Fire
+                    Rescue Station is located?
+                </td>
+                <td>multi-step · hard</td>
+                <td><span class="tbd">complex 0.__</span></td>
+                <td><span class="tbd">?</span></td>
+            </tr>
+        </table>
+        <div class="callout">The fair test is not “does it save money?” but “does it beat <b>random</b> routing that
+            sends the same share to the large model?” We also compare with an <b>oracle</b> that uses the reviewer's
+            easy/hard label.
+        </div>
+    </section>
+
+    <!-- ============ 23. How we measure ============ -->
+    <section class="slide">
+        <div class="kicker">Part 5 · Results</div>
+        <h2>How we measure</h2>
+        <div class="cols">
+            <div>
+                <h3>Questions</h3>
+                <ul style="font-size:18px">
+                    <li>The frontier model drafted 250 questions from whole wiki pages, for $0.74. A person reviews each
+                        one: accept, edit, or reject.
+                    </li>
+                    <li>Target 150 reviewed. So far: <span class="tbd">46 → 150</span></li>
+                    <li>35% lookup · 25% multi-step · 15% table or infobox · 10% distractor trap · 15% unanswerable</li>
+                    <li>Questions either model answers <b>closed book</b> are left out of the headline.</li>
+                </ul>
+            </div>
+            <div>
+                <h3>Scoring</h3>
+                <ul style="font-size:18px">
+                    <li>Judge: <b>Claude Haiku 5.5</b>, from a different model family than the generators. It scores
+                        correct = 1, partial = 0.5, incorrect = 0.
+                    </li>
+                    <li>30 verdicts hand-checked: <span class="tbd">__ / 30 agree</span></li>
+                    <li>3 repeats per configuration, mean with a 95% bootstrap CI.</li>
+                    <li>Also measured: distractor rate, recall@12, context precision, generator tokens, cost per
+                        question, and p50/p95 latency.
+                    </li>
+                </ul>
+            </div>
+        </div>
+    </section>
+
+    <!-- ============ 24. Studies ============ -->
+    <section class="slide">
+        <div class="kicker">Part 5 · Results</div>
+        <h2>Experiments change one thing at a time</h2>
+        <table style="font-size:16px">
+            <tr>
+                <th style="width:18%">Study</th>
+                <th style="width:44%">Compares</th>
+                <th>Shows</th>
+            </tr>
+            <tr>
+                <td><b>0 · Closed book</b></td>
+                <td>Both generators with no retrieval</td>
+                <td>Which questions need RAG at all</td>
+            </tr>
+            <tr>
+                <td><b>1 · Filter</b></td>
+                <td>Rerank top 12 alone vs. rerank + S1 filter</td>
+                <td>Cleaner context, fewer tokens, and whether answers improve</td>
+            </tr>
+            <tr>
+                <td><b>2 · Routing</b></td>
+                <td>Always small · always large · random · S1 router · oracle</td>
+                <td>Whether S1 picks the right questions to escalate</td>
+            </tr>
+            <tr>
+                <td><b>3 · Repair</b></td>
+                <td>Same configuration on an index built without, then with, S1 repair + enrich</td>
+                <td>Whether repaired chunks are found more often and give better answers</td>
+            </tr>
+            <tr>
+                <td><b>4 · Headline</b></td>
+                <td><code>baseline_large</code> (no S1, always large) vs. <code>small_s1</code> (all S1 helpers, always
+                    small) vs. <code>all_s1</code> (S1 routes)
+                </td>
+                <td>Quality kept and cost saved</td>
+            </tr>
+        </table>
+    </section>
+
+    <!-- ============ 25. Closed book vs RAG ============ -->
+    <section class="slide">
+        <div class="kicker">Part 5 · Results</div>
+        <h2>Without retrieval, the models fail</h2>
+        <svg aria-label="Accuracy by configuration. Values pending." role="img" viewBox="0 0 1136 400" width="100%">
+            <text fill="#a3a8b3" font-size="15" x="0" y="20">Answer accuracy on questions not known closed book
+                (placeholder: bars are empty until the runs finish)
+            </text>
+            <g fill="#ececec" font-size="17">
+                <text x="0" y="82">gpt-6-luna, closed book</text>
+                <text x="0" y="152">gpt-6.1-terra, closed book</text>
+                <text x="0" y="222">baseline_large (RAG, no S1)</text>
+                <text x="0" y="292">all_s1 (RAG + S1)</text>
+            </g>
+            <g fill="none" stroke="#ff7ac6" stroke-dasharray="6 5" stroke-width="1.5">
+                <rect height="32" rx="4" width="720" x="290" y="60"/>
+                <rect height="32" rx="4" width="720" x="290" y="130"/>
+                <rect height="32" rx="4" width="720" x="290" y="200"/>
+                <rect height="32" rx="4" width="720" x="290" y="270"/>
+            </g>
+            <g fill="#ff7ac6" font-family="ui-monospace, monospace" font-size="16">
+                <text x="1022" y="82">__%</text>
+                <text x="1022" y="152">__%</text>
+                <text x="1022" y="222">__%</text>
+                <text x="1022" y="292">__%</text>
+            </g>
+            <line stroke="#2c313b" x1="290" x2="1010" y1="320" y2="320"/>
+            <g fill="#a3a8b3" font-size="13">
+                <text x="284" y="340">0%</text>
+                <text x="640" y="340">50%</text>
+                <text x="990" y="340">100%</text>
+            </g>
+        </svg>
+        <div class="callout">Show a confident wrong answer from the closed-book run here: <span
+                class="tbd">example</span></div>
+    </section>
+
+    <!-- ============ 26. Headline ============ -->
+    <section class="slide">
+        <div class="kicker">Part 5 · Results</div>
+        <h2>Headline: quality kept, cost saved</h2>
+        <div class="cols wide-right">
+            <div style="display:flex;flex-direction:column;gap:14px">
+                <div class="tile" style="border-left:4px solid var(--rag)">
+                    <div class="lbl"><b>baseline_large</b> · no S1, always frontier</div>
+                    <div class="big"><span class="tbd">__% ± __</span></div>
+                    <div class="lbl"><span class="tbd">$__</span> per question · p50 <span class="tbd">__ s</span></div>
+                </div>
+                <div class="tile" style="border-left:4px solid var(--s1)">
+                    <div class="lbl"><b>small_s1</b> · all S1 helpers, always cheap</div>
+                    <div class="big"><span class="tbd">__% ± __</span></div>
+                    <div class="lbl"><span class="tbd">$__</span> per question · p50 <span class="tbd">__ s</span></div>
+                </div>
+                <div class="tile" style="border-left:4px solid var(--ok)">
+                    <div class="lbl"><b>all_s1</b> · all S1 helpers, S1 routes</div>
+                    <div class="big"><span class="tbd">__% ± __</span></div>
+                    <div class="lbl"><span class="tbd">$__</span> per question · p50 <span class="tbd">__ s</span></div>
+                </div>
+            </div>
+            <svg aria-label="Cost versus accuracy, one point per configuration. Values pending." role="img" viewBox="0 0 600 440"
+                 width="100%">
+                <line stroke="#a3a8b3" x1="70" x2="580" y1="380" y2="380"/>
+                <line stroke="#a3a8b3" x1="70" x2="70" y1="20" y2="380"/>
+                <text fill="#a3a8b3" font-size="14" text-anchor="middle" x="325" y="420">Cost per question →</text>
+                <text fill="#a3a8b3" font-size="14" text-anchor="middle" transform="rotate(-90 22 200)" x="22" y="200">
+                    Accuracy →
+                </text>
+                <rect fill="#00a888" height="110" opacity=".08" rx="8" width="210" x="80" y="28"/>
+                <text fill="#00a888" font-size="14" x="92" y="52">Better and cheaper</text>
+                <text fill="#00a888" font-size="14" x="92" y="72">(top left)</text>
+                <rect fill="none" height="150" rx="10" stroke="#ff7ac6" stroke-dasharray="6 5" width="370" x="150"
+                      y="160"/>
+                <text fill="#ff7ac6" font-family="ui-monospace, monospace" font-size="15" text-anchor="middle" x="335"
+                      y="230">one point per configuration
+                </text>
+                <text fill="#ff7ac6" font-family="ui-monospace, monospace" font-size="15" text-anchor="middle" x="335"
+                      y="254">from report.html
+                </text>
+            </svg>
+        </div>
+    </section>
+
+    <!-- ============ 27. Per-study ============ -->
+    <section class="slide">
+        <div class="kicker">Part 5 · Results</div>
+        <h2>What each S1 job did on its own</h2>
+        <div class="cols c3">
+            <div class="card s1-edge">
+                <h3>Filter (study 1)</h3>
+                <ul style="font-size:17px">
+                    <li>Distractor rate <span class="tbd">__%</span> → <span class="tbd">__%</span></li>
+                    <li>Generator tokens <span class="tbd">−__%</span></li>
+                    <li>Accuracy <span class="tbd">± __ pts</span></li>
+                    <li>Answered “not covered” without the generator <span class="tbd">__%</span></li>
+                </ul>
+            </div>
+            <div class="card s1-edge">
+                <h3>Routing (study 2)</h3>
+                <ul style="font-size:17px">
+                    <li>Sent to large <span class="tbd">__%</span></li>
+                    <li>S1 vs. random at the same share <span class="tbd">± __ pts</span></li>
+                    <li>S1 vs. oracle <span class="tbd">± __ pts</span></li>
+                    <li>Cost vs. always large <span class="tbd">−__%</span></li>
+                </ul>
+            </div>
+            <div class="card s1-edge">
+                <h3>Repair + enrich (study 3)</h3>
+                <ul style="font-size:17px">
+                    <li>Recall@12 <span class="tbd">__%</span> → <span class="tbd">__%</span></li>
+                    <li>Table questions <span class="tbd">± __ pts</span></li>
+                    <li>Actions: ok · merge · split · clean · drop <span class="tbd">counts</span></li>
+                    <li>Build cost: <b>~$24</b> of S1, projected from the first 1,000 pages ($0.75)</li>
+                </ul>
+            </div>
+        </div>
+    </section>
+
+    <!-- ============ 28. Limits ============ -->
+    <section class="slide">
+        <div class="kicker">Part 5 · Results</div>
+        <h2>Honest limits</h2>
+        <div class="cols">
+            <ul>
+                <li><b>Latency:</b> S1 adds two calls to every question (route and filter), <span
+                        class="tbd">+__ ms</span> at p50
+                </li>
+                <li><b>Where S1 hurt:</b> <span class="tbd">example: filter dropped a needed chunk</span> · <span
+                        class="tbd">example: router sent a hard question to small</span></li>
+                <li><b>Untuned on purpose:</b> a 0.5 threshold everywhere and one prompt version per task</li>
+            </ul>
+            <ul>
+                <li><b>LLM in the loop:</b> an LLM drafted the questions and an LLM judges the answers. People reviewed
+                    the questions and spot-checked the judge.
+                </li>
+                <li><b>One domain:</b> one wiki and one frozen snapshot. Other corpora may behave differently.</li>
+                <li><b>Small sample:</b> 150 questions, so check the confidence intervals before trusting a small gap.
+                </li>
+            </ul>
+        </div>
+    </section>
+
+    <!-- ============ 29. Live demo ============ -->
+    <section class="slide">
+        <div class="kicker">Part 6</div>
+        <h2>Live demo <span class="tag-demo">DEMO</span></h2>
+        <div class="cols wide-left">
+            <div>
+      <pre>$ s1rag compare "How many air ducts are on the
+    Bravado Buffalo's front bumper in GTA VI?"</pre>
+                <p class="small">Three panels: <b>closed book</b> | <b>baseline</b> | <b>all S1</b>. Each shows the
+                    route and S1's confidence, the chunks kept and dropped with their probabilities, the answers, the
+                    cost, and the latency.</p>
+                <pre>$ s1rag show-chunk &lt;chunk id&gt;</pre>
+                <p class="small">A wiki chunk before and after S1 repair.</p>
+            </div>
+            <div class="card">
+                <h3>Spoiler-free questions to try</h3>
+                <ul style="font-size:17px">
+                    <li>How much does the W-14 rifle cost at BuckMe?</li>
+                    <li>Which radio station plays Asake's “Joha”?</li>
+                    <li>Which agency enforces the law in the county with the Watson Bay Volunteer Fire Rescue Station?
+                    </li>
+                    <li>Who manufactures the Rumpo van?</li>
+                </ul>
+                <p class="small"><span class="tbd">confirm each one shows a clear difference</span></p>
+                <p style="font-size:19px;margin-bottom:0"><b>Then it's your turn.</b> Ask your own GTA VI question, and
+                    watch for spoilers.</p>
+            </div>
+        </div>
+    </section>
+
+    <!-- ============ 30. Takeaways ============ -->
+    <section class="slide">
+        <div class="kicker">Wrap-up</div>
+        <h2>Takeaways</h2>
+        <ul style="max-width:1040px">
+            <li><span class="rag">RAG</span> means search first, then answer from what you found. The answers are fresh
+                and cited, and it works on facts the model has never seen.
+            </li>
+            <li>Most RAG failures are <b>small judgment calls</b>: is this chunk junk, is it about the right game, is
+                this question hard?
+            </li>
+            <li>A <span class="s1">System 1 decision model</span> answers those calls in one cheap call, with
+                probabilities, and plain code acts on the answers.
+            </li>
+            <li>On our GTA VI set, <span class="tbd">one-sentence headline result</span>.</li>
+        </ul>
+        <h1 style="margin-top:auto;color:var(--s1)">Questions?</h1>
+    </section>
+
+    <div id="progress"></div>
+    <div id="footer">
+        <span>S1 × RAG · GTA VI demo</span>
+        <span class="legend-tbd"><span class="tbd">dashed pink</span> = placeholder</span>
+        <span id="counter"></span>
+    </div>
+</div>
+
+<script>
+    const STAGE_W = 1280;
+    const STAGE_H = 720;
+    const stage = document.getElementById("stage");
+    const slides = Array.from(document.querySelectorAll(".slide"));
+    let current = 0;
+
+    function clampIndex(index) {
+        return Math.max(0, Math.min(slides.length - 1, index));
+    }
+
+    function indexFromHash() {
+        const number = parseInt(location.hash.slice(1), 10);
+        return Number.isInteger(number) ? clampIndex(number - 1) : 0;
+    }
+
+    function renderSlide(index) {
+        current = clampIndex(index);
+        slides.forEach((slide, i) => slide.classList.toggle("active", i === current));
+        document.getElementById("counter").textContent = `${current + 1} / ${slides.length}`;
+        document.getElementById("progress").style.width = `${((current + 1) / slides.length) * 100}%`;
+        history.replaceState(null, "", `#${current + 1}`);
+    }
+
+    function fitStageToWindow() {
+        const scale = Math.min(window.innerWidth / STAGE_W, window.innerHeight / STAGE_H);
+        stage.style.transform = `translate(-50%, -50%) scale(${scale})`;
+    }
+
+    function toggleFullscreen() {
+        if (document.fullscreenElement) document.exitFullscreen();
+        else document.documentElement.requestFullscreen();
+    }
+
+    const KEY_ACTIONS = {
+        ArrowRight: () => renderSlide(current + 1),
+        ArrowDown: () => renderSlide(current + 1),
+        PageDown: () => renderSlide(current + 1),
+        " ": () => renderSlide(current + 1),
+        ArrowLeft: () => renderSlide(current - 1),
+        ArrowUp: () => renderSlide(current - 1),
+        PageUp: () => renderSlide(current - 1),
+        Home: () => renderSlide(0),
+        End: () => renderSlide(slides.length - 1),
+        f: toggleFullscreen,
+    };
+
+    document.addEventListener("keydown", (event) => {
+        const action = KEY_ACTIONS[event.key];
+        if (!action) return;
+        event.preventDefault();
+        action();
+    });
+
+    // Clicking the left third goes back, which matches how presenters reach for a slide they just skipped.
+    document.addEventListener("click", (event) => {
+        renderSlide(event.clientX < window.innerWidth / 3 ? current - 1 : current + 1);
+    });
+
+    window.addEventListener("resize", fitStageToWindow);
+    window.addEventListener("hashchange", () => renderSlide(indexFromHash()));
+    fitStageToWindow();
+    renderSlide(indexFromHash());
+</script>
+</body>
+</html>
