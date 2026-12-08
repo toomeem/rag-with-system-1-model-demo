@@ -38,6 +38,7 @@ crawl:
 ingest:
   s1: false
   s1_in_flight: 32
+  s1_read_ahead: 1024
 
 store:
   qdrant_url: http://127.0.0.1:6333

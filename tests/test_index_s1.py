@@ -65,6 +65,24 @@ class RepairedPagesTests(unittest.TestCase):
         stored = read_page_repairs(self.settings.store.lineage_path, URL)
         self.assertEqual(sorted(row.chunk.id for row in stored), [f"c{number}" for number in range(7)])
 
+    def test_the_build_reads_s1_read_ahead_pages_before_waiting_on_the_oldest(self) -> None:
+        self.settings.ingest.s1_read_ahead = 5
+        pulled = []
+
+        def pages():
+            for number in range(9):
+                pulled.append(number)
+                yield [_chunk(f"text {number}", f"c{number}")]
+
+        def s1_page(settings, chunks):
+            return index._S1Page(chunks, [], calls=0, cost_usd=0)
+
+        with patch.object(index, "request_s1_page", side_effect=s1_page):
+            out = index._request_repaired_pages(pages(), self.settings, index._Stats())
+            next(out)
+            self.assertEqual(len(pulled), 5)
+            self.assertEqual(len(list(out)), 8)
+
     def test_a_failed_page_stops_the_build_and_keeps_the_lineage_of_the_build_before(self) -> None:
         with patch.object(index, "request_s1_page", return_value=index._S1Page([], [_repair(_chunk("t", "old"))], 0, 0)):
             list(index._request_repaired_pages(iter([[_chunk("t", "old")]]), self.settings, index._Stats()))

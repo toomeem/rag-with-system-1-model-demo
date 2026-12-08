@@ -109,7 +109,9 @@ Every metric is reported overall and broken down by question category, since S1'
   batches in flight while one thread dedupes and writes to Qdrant. Run serially, it waited on the network for most
   of an hour.
 - With `ingest.s1` on, `ingest.s1_in_flight` pages are with S1 at once, each page's calls one after another, and pages
-  leave S1 in crawl order. A build that fails keeps the cached S1 answers and the `chunk_lineage` of the build before.
+  leave S1 in crawl order. The build reads `ingest.s1_read_ahead` pages ahead of the oldest page still with S1, so a
+  page with many calls does not leave the other workers idle. OpenRouter caps S1 at about 22 calls a second; more
+  calls in flight only get rate-limited. A build that fails keeps the cached S1 answers and the `chunk_lineage` of the build before.
 - Cache rerank calls the same way, keyed by model, keep count, question and candidate texts, so every arm and repeat on
   one index build pays for a question's rerank once.
 - Arms that run the same pipeline share answers. A pipeline is the build's `ingest_s1`, the filter setting and the
@@ -321,6 +323,7 @@ crawl:
 ingest:
   s1: false          # S1 repair + contextual headers; rebuild the index after changing
   s1_in_flight: 32   # pages with S1 at once during a build
+  s1_read_ahead: 1024  # pages read ahead of the oldest page still with S1
 
 store:
   qdrant_url: http://127.0.0.1:6333

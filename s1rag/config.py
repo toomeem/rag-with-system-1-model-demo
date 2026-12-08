@@ -89,6 +89,10 @@ class IngestSettings(BaseModel):
     s1: bool
     # Pages whose S1 calls a build has in flight at once. A page's calls go out one after another.
     s1_in_flight: int = Field(ge=1)
+    # Pages a build reads ahead of the oldest page still with S1. Pages leave S1 in order, so a page with many calls
+    # stalls the workers once they run out of pages behind it; at 2 x s1_in_flight a build reached about 15 calls
+    # a second against OpenRouter's limit of about 22.
+    s1_read_ahead: int = Field(ge=1)
 
 
 class StoreSettings(BaseModel):

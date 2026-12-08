@@ -385,17 +385,17 @@ def request_s1_page(settings: Settings, chunks: list[Chunk]) -> _S1Page:
 def _request_repaired_pages(pages: Iterator[list[Chunk]], settings: Settings, stats: _Stats) -> Iterator[list[Chunk]]:
     """Each page's chunks after S1 repair and enrich, in the order given. Writes chunk_lineage as pages finish.
 
-    ingest.s1_in_flight pages are with S1 at once, and twice that many are read ahead, so a page with many
+    ingest.s1_in_flight pages are with S1 at once, and ingest.s1_read_ahead pages are read ahead, so a page with many
     flagged chunks does not hold up the pages behind it.
     """
-    in_flight = settings.ingest.s1_in_flight
+    read_ahead = settings.ingest.s1_read_ahead
     running: deque[Future[_S1Page]] = deque()
-    pool = ThreadPoolExecutor(max_workers=in_flight)
+    pool = ThreadPoolExecutor(max_workers=settings.ingest.s1_in_flight)
     try:
         with open_new_lineage(settings.store.lineage_path) as lineage:
             for chunks in pages:
                 running.append(pool.submit(request_s1_page, settings, chunks))
-                if len(running) >= 2 * in_flight:
+                if len(running) >= read_ahead:
                     yield _record_s1_page(running.popleft().result(), stats, lineage)
             while running:
                 yield _record_s1_page(running.popleft().result(), stats, lineage)
