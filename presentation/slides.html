@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta content="width=device-width, initial-scale=1" name="viewport">
-    <title>Better, cheaper RAG: a GTA VI demo</title>
+    <title>Better, cheaper RAG</title>
     <style>
         :root {
             --bg: #0d0f13;
@@ -64,7 +64,7 @@
             height: 36px;
             display: flex;
             align-items: center;
-            justify-content: space-between;
+            justify-content: flex-end;
             padding: 0 24px;
             font-size: 13px;
             color: var(--text-2);
@@ -78,10 +78,6 @@
             height: 3px;
             background: var(--s1);
             transition: width .2s;
-        }
-
-        .legend-tbd {
-            font-family: var(--mono);
         }
 
         h1 {
@@ -114,19 +110,6 @@
 
         li {
             margin: 0 0 8px;
-        }
-
-        .kicker {
-            font-size: 14px;
-            letter-spacing: 2px;
-            text-transform: uppercase;
-            color: var(--s1);
-            margin-bottom: 10px;
-            font-weight: 600;
-        }
-
-        .kicker.rag {
-            color: var(--rag);
         }
 
         .small {
@@ -256,6 +239,18 @@
 
         .card h3 {
             font-size: 21px;
+        }
+
+        .statement {
+            font-size: 28px;
+            line-height: 1.4;
+            max-width: 1060px;
+            margin: 6px 0 28px;
+        }
+
+        /* li has its own size in the base rule, so a list used as a statement must set it again. */
+        .statement li {
+            font-size: inherit;
         }
 
         .callout {
@@ -494,6 +489,23 @@
             stroke-width: 1.8;
         }
 
+        .initial {
+            color: var(--rag);
+        }
+
+        .rag-diagram .group rect {
+            fill: none;
+            stroke: var(--rag);
+            stroke-width: 2;
+        }
+
+        .rag-diagram .group text {
+            fill: var(--rag);
+            font-size: 16px;
+            font-weight: 600;
+            text-anchor: middle;
+        }
+
         .rag-diagram .lane {
             fill: var(--text-2);
             font-size: 12.5px;
@@ -522,58 +534,59 @@
 <body>
 <div id="stage">
 
-    <!-- ============ 3. Models only know training data ============ -->
-    <section class="slide">
-        <div class="kicker rag">Part 1 · The problem</div>
-        <h2>LLMs only know what they were trained on</h2>
-        <div class="cols">
-            <div>
-                <ul>
-                    <li>Training data stops at a <b>cutoff date</b>. Anything newer is unknown.</li>
-                    <li>Your <b>private documents</b> were never in it.</li>
-                    <li>Asked anyway, a model often <b>guesses with confidence</b>. That is a hallucination.</li>
-                    <li>Retraining to add facts is slow, costly, and out of date by the next edit.</li>
-                </ul>
-            </div>
-            <div class="card s1-edge">
-                <h3>Why GTA VI makes a good test</h3>
-                <ul>
-                    <li>Released <b>Nov 19, 2026</b>, after every current model's training data</li>
-                    <li>Pre-release trailers and 2022 leaks <i>are</i> in training data, and often wrong</li>
-                    <li>Thousands of exact facts (prices, specs, who's who) that are easy to check</li>
-                </ul>
-            </div>
-        </div>
+    <!-- ============ I love LLMs ============ -->
+    <section class="slide" style="justify-content:center;align-items:center">
+        <h1 style="font-size:160px">I <span style="color:var(--bad)">&#10084;</span> LLMs</h1>
     </section>
 
-    <!-- ============ 4. Hook ============ -->
+    <!-- ============ The retrieval problem ============ -->
     <section class="slide">
-        <div class="kicker rag">Part 1 · The problem</div>
-        <h2>Ask a frontier model, with no retrieval <span class="tag-demo">DEMO</span></h2>
-        <div class="card" style="margin-bottom:22px">
-            <p style="margin:0;font-size:26px">“How many air ducts are on the Bravado Buffalo's front bumper in GTA
-                VI?”</p>
-        </div>
+        <h2>But they have a retrieval problem</h2>
+        <p class="statement">A model can only use what is in its weights or in its prompt.</p>
+        <p class="statement">For most real questions, the hard part is getting the <b>right facts</b> in front of
+            it.</p>
+    </section>
+
+    <!-- ============ 3. Models only know training data ============ -->
+    <section class="slide">
+        <h2>Even the smartest model doesn't know what it wasn't trained on</h2>
+        <ul>
+            <li>Training data stops at a <b>cutoff date</b>. Anything newer is unknown.</li>
+            <li>Your <b>private documents</b> were never in it.</li>
+            <li>Asked anyway, a model often <b>guesses with confidence</b>. That is a hallucination.</li>
+            <li>Retraining to add facts is slow, costly, and out of date by the next edit.</li>
+        </ul>
+    </section>
+
+    <!-- ============ Web search ============ -->
+    <section class="slide">
+        <h2>It can search the web. That helps, sometimes.</h2>
         <div class="cols">
-            <div class="card">
-                <h3 class="badc">gpt-6.1-terra, closed book</h3>
-                <p><span class="tbd">paste the closed-book answer from compare</span></p>
-                <p class="small">Look for a confident wrong answer, such as “two”, which is the older design.</p>
+            <div class="card" style="border-top:3px solid var(--ok)">
+                <h3 class="good">Great for</h3>
+                <ul>
+                    <li>Recent public news and events</li>
+                    <li>Popular, well-documented topics</li>
+                    <li>Public docs for open-source tools</li>
+                    <li>Questions where any reputable page will do</li>
+                </ul>
             </div>
-            <div class="card">
-                <h3 class="good">The wiki says</h3>
-                <p>“The front bumper also now only has <b>one air duct, instead of two</b>.”</p>
-                <p class="small">gta.wiki/w/Buffalo › Design › Grand Theft Auto VI</p>
+            <div class="card" style="border-top:3px solid var(--bad)">
+                <h3 class="badc">Falls short when</h3>
+                <ul>
+                    <li>The facts are <b>private</b>: your docs, tickets, and intranet aren't on the web</li>
+                    <li>The topic is niche or new, and poorly indexed</li>
+                    <li>Results are ranked for clicks, not for your question</li>
+                    <li>Every search adds latency and tokens, and sends your query to a third party</li>
+                </ul>
             </div>
         </div>
-        <div class="callout">Closed-book accuracy on our question set: gpt-6-luna <span class="tbd">__%</span> ·
-            gpt-6.1-terra <span class="tbd">__%</span></div>
     </section>
 
     <!-- ============ 6. RAG in one picture ============ -->
     <section class="slide">
-        <div class="kicker rag">Part 2 · How RAG works</div>
-        <h2>RAG is an open-book exam</h2>
+        <h2><span class="initial">R</span>etrieval-<span class="initial">A</span>ugmented <span class="initial">G</span>eneration
+        </h2>
         <div class="flow" style="margin:10px 0 34px">
             <div class="step" style="font-size:20px">Question</div>
             <span class="arrow">→</span>
@@ -586,9 +599,16 @@
             <div class="step rag" style="font-size:20px"><b>G</b>enerate<br><span class="small">answer, citing the passages</span>
             </div>
         </div>
+        <p class="statement">Instead of answering from memory, the model looks things up first, then answers from what
+            it found.</p>
+    </section>
+
+    <!-- ============ RAG benefits ============ -->
+    <section class="slide">
+        <h2>What RAG gives you</h2>
         <div class="cols c3">
             <div class="card rag-edge"><h3>Fresh</h3>
-                <p>Update the index, not the model. A new wiki page is searchable as soon as it is indexed.</p></div>
+                <p>Update the index, not the model. A new document is searchable as soon as it is indexed.</p></div>
             <div class="card rag-edge"><h3>Checkable</h3>
                 <p>Every claim cites a passage that a person can open and read.</p></div>
             <div class="card rag-edge"><h3>Smaller models can do it</h3>
@@ -599,7 +619,6 @@
 
     <!-- ============ 5. Three ways ============ -->
     <section class="slide">
-        <div class="kicker rag">Part 2 · How RAG works · Why retrieval</div>
         <h2>Why retrieval, and not the alternatives?</h2>
         <table>
             <tr>
@@ -610,14 +629,15 @@
             <tr>
                 <td><b>Fine-tune</b></td>
                 <td>Train the weights on the new documents</td>
-                <td>Slow and costly. Facts blur together. It can't cite a source, and it goes stale after the next wiki
+                <td>Slow and costly. Facts blur together. It can't cite a source, and it goes stale after the next
                     edit.
                 </td>
             </tr>
             <tr>
                 <td><b>Long context</b></td>
                 <td>Paste all the documents into the prompt</td>
-                <td>Our wiki is <b>29 million tokens</b>, far bigger than any context window. You pay for every token on
+                <td>A company's documents easily run to <b>tens of millions of tokens</b>, far bigger than any context
+                    window. You pay for every token on
                     every question.
                 </td>
             </tr>
@@ -632,7 +652,6 @@
 
     <!-- ============ 7. RAG level 0 ============ -->
     <section class="slide">
-        <div class="kicker rag">Part 2 · How RAG works · Level 0</div>
         <h2>Level 0: the simplest RAG that works</h2>
         <svg aria-label="Level 0 RAG: documents are split into chunks, embedded, and stored in a vector database. A question is embedded, the nearest chunks are found and pasted into the prompt, and the LLM answers." class="rag-diagram" data-rag-level="level0"
              role="img"></svg>
@@ -646,7 +665,6 @@
 
     <!-- ============ 8. Chunking ============ -->
     <section class="slide">
-        <div class="kicker rag">Part 2 · Step 1</div>
         <h2>Chunking: cut pages into passages</h2>
         <div class="cols wide-right">
             <div>
@@ -655,27 +673,23 @@
                     <li>Split at natural boundaries like headings, with a little overlap so no fact is cut in half.</li>
                     <li>Too small loses context. Too big dilutes the match and costs tokens.</li>
                 </ul>
-                <p class="small" style="margin-top:20px">One wiki page often covers several games, so its chunks
-                    can look alike while being about different things.</p>
+                <p class="small" style="margin-top:20px">One page often covers several product versions, so its
+                    chunks can look alike while being about different things.</p>
             </div>
             <div>
-                <div class="chunk"><span class="path">Buffalo › Design › Grand Theft Auto VI</span>### *Grand Theft Auto
-                    VI*
-
-                    While still similar to its prior iterations, the Buffalo's appearance has had minor changes made to
-                    its design. These include new dual-headlight and taillight clusters, as well as the omission of the
-                    body kit and ground effects similar to the FIB version of the Buffalo in *GTA IV*. The front bumper
-                    also now only has one air duct, instead of two. The typeface of the 'BUFFALO' badge has been altered
-                    slightly…
+                <div class="snippet">
+                    <div class="snippet-path">API docs › Authentication › Rotating keys (v3)</div>
+                    ## Rotating keys<br><br>
+                    To rotate a key, open Settings › API keys and choose Rotate. The old key keeps working for 24
+                    hours, so deployed services have time to switch to the new one…
                 </div>
-                <p class="small">A real chunk from the snapshot</p>
+                <p class="small">An example chunk from a docs site (illustrative)</p>
             </div>
         </div>
     </section>
 
     <!-- ============ 9. Embeddings ============ -->
     <section class="slide">
-        <div class="kicker rag">Part 2 · Step 2</div>
         <h2>Embeddings: meaning as coordinates</h2>
         <div class="cols">
             <div>
@@ -683,34 +697,36 @@
                     <li>An embedding model turns text into a long list of numbers: a point in space.</li>
                     <li>Texts with <b>similar meaning</b> land close together, even when they use different words.</li>
                     <li>Embed the question the same way. Its nearest chunks are the candidates.</li>
-                    <li class="muted">Weak spot: exact names and numbers (“W-14”, “Rumpo”) can come out fuzzy. That is
+                    <li class="muted">Weak spot: exact names and numbers (“ERR_4012”, “v3.2.1”) can come out fuzzy. That
+                        is
                         why we also search by keyword.
                     </li>
                 </ul>
             </div>
             <div>
-                <svg aria-label="Illustration: chunks about vehicles cluster together, chunks about weapons cluster elsewhere, and the question lands near the vehicle chunks" role="img" viewBox="0 0 520 400"
+                <svg aria-label="Illustration: docs chunks about account security cluster together, chunks about billing cluster elsewhere, and the question lands near the key-rotation chunks"
+                     role="img" viewBox="0 0 520 400"
                      width="100%">
                     <rect fill="#0d0f13" height="400" rx="10" stroke="#2c313b" width="520" x="0" y="0"/>
                     <ellipse cx="170" cy="150" fill="none" opacity=".6" rx="140" ry="95" stroke="#338ced"
                              stroke-dasharray="4 4"/>
-                    <text fill="#338ced" font-size="13" x="60" y="70">vehicles</text>
+                    <text fill="#338ced" font-size="13" x="60" y="70">account security</text>
                     <ellipse cx="390" cy="300" fill="none" opacity=".6" rx="105" ry="70" stroke="#00a888"
                              stroke-dasharray="4 4"/>
-                    <text fill="#00a888" font-size="13" x="420" y="225">weapons</text>
+                    <text fill="#00a888" font-size="13" x="420" y="225">billing</text>
                     <circle cx="140" cy="135" fill="#338ced" r="7"/>
-                    <text fill="#ececec" font-size="13" x="152" y="131">Buffalo design (GTA VI)</text>
+                    <text fill="#ececec" font-size="13" x="152" y="131">Rotate API keys (v3)</text>
                     <circle cx="105" cy="185" fill="#338ced" r="7"/>
-                    <text fill="#ececec" font-size="13" x="117" y="200">Buffalo design (GTA V)</text>
+                    <text fill="#ececec" font-size="13" x="117" y="200">Rotate API keys (v2)</text>
                     <circle cx="230" cy="215" fill="#338ced" r="7"/>
-                    <text fill="#ececec" font-size="13" x="242" y="220">Rumpo van</text>
+                    <text fill="#ececec" font-size="13" x="242" y="220">Reset your password</text>
                     <circle cx="370" cy="285" fill="#00a888" r="7"/>
-                    <text fill="#ececec" font-size="13" x="330" y="320">W-14 rifle price</text>
+                    <text fill="#ececec" font-size="13" x="330" y="320">Download invoices</text>
                     <circle cx="430" cy="270" fill="#00a888" r="7"/>
-                    <text fill="#ececec" font-size="13" x="400" y="258">BuckMe store</text>
+                    <text fill="#ececec" font-size="13" x="380" y="258">Change your plan</text>
                     <path d="M 165 105 l 8 -8 l 8 8 l -8 8 z" fill="#e76624"/>
-                    <text fill="#e76624" font-size="13" font-weight="600" x="190" y="100">Q: air ducts on the Buffalo's
-                        bumper?
+                    <text fill="#e76624" font-size="13" font-weight="600" x="190" y="100">Q: how do I rotate an API
+                        key?
                     </text>
                     <text fill="#a3a8b3" font-size="12" x="16" y="388">Illustration: thousands of dimensions drawn in
                         2
@@ -720,39 +736,24 @@
         </div>
     </section>
 
-    <!-- ============ 10. Hybrid search + rerank ============ -->
+    <!-- ============ Rerank ============ -->
     <section class="slide">
-        <div class="kicker rag">Part 2 · Steps 3 and 4</div>
-        <h2>Find candidates fast, then rank them carefully</h2>
+        <h2>Rerank the shortlist</h2>
+
         <div class="flow" style="margin-bottom:26px">
-            <div class="step rag">Search by meaning</div>
-            <span class="arrow">+</span>
-            <div class="step rag">Search by keyword</div>
-            <span class="arrow">→</span>
-            <div class="step">Merge the lists</div>
+            <div class="step">Shortlist</div>
             <span class="arrow">→</span>
             <div class="step">Rerank<br><span class="small">reads the question with each chunk</span></div>
             <span class="arrow">→</span>
             <div class="step rag">Best few</div>
         </div>
-        <div class="cols">
-            <div class="card rag-edge">
-                <h3>Hybrid search</h3>
-                <p>Meaning search catches paraphrases. Keyword search catches exact names and codes that embeddings
-                    blur. Running both and merging the results gets the best of each.</p>
-            </div>
-            <div class="card rag-edge">
-                <h3>Reranking</h3>
-                <p>Search compares vectors computed in advance, which is fast but rough. A <b>reranker</b> reads the
-                    question and each candidate together. It is slower and more accurate, so it only sees the shortlist.
-                </p>
-            </div>
-        </div>
+        <p class="statement">Search compares vectors computed in advance, which is fast but rough. A <b>reranker</b>
+            reads the question and each candidate together. It is slower and more accurate, so it only sees the
+            shortlist.</p>
     </section>
 
     <!-- ============ 11. Generation ============ -->
     <section class="slide">
-        <div class="kicker rag">Part 2 · Step 5</div>
         <h2>Generate: answer only from the sources</h2>
         <div class="cols wide-left">
     <pre><span class="dim"># prompt (simplified)</span>
@@ -761,17 +762,20 @@ Cite each claim like [1].
 If the sources don't contain the answer,
 say it isn't covered.
 
-<span class="hl">[1] Buffalo › Design › Grand Theft Auto VI</span>
-    …The front bumper also now only has
-    one air duct, instead of two…
-<span class="hl">[2] Buffalo › Variants</span>
+<span class="hl">[1] Authentication › Rotating keys (v3)</span>
+    …open Settings › API keys and choose
+    Rotate. The old key keeps working
+    for 24 hours…
+<span class="hl">[2] Authentication › Rotating keys (v2)</span>
     …
 
-Question: How many air ducts are on the
-Bravado Buffalo's front bumper in GTA VI?
+Question: How do I rotate an API key
+in v3?
 
 <span class="dim"># answer</span>
-One. It has a single air duct, down from two [1].</pre>
+Open Settings › API keys and choose
+Rotate. The old key works for 24 more
+hours [1].</pre>
             <div>
                 <ul>
                     <li><b>Citations</b> let a person check the answer.</li>
@@ -786,66 +790,126 @@ One. It has a single air duct, down from two [1].</pre>
 
     <!-- ============ RAG level 1 ============ -->
     <section class="slide">
-        <div class="kicker rag">Part 2 · How RAG works · Level 1</div>
         <h2>Level 1: a production baseline</h2>
         <svg aria-label="Level 1 RAG adds text cleaning, heading-aware chunking, dedupe and quality flags at build time, and hybrid search, reranking, numbered sources and a cited or not-covered answer at question time." class="rag-diagram" data-rag-level="level1"
              role="img"></svg>
         <div class="diagram-key">
             <span><span class="key-swatch" style="border-color:var(--rag)"></span>added since level 0</span>
         </div>
-        <p class="small" style="margin-top:14px">Most production RAG systems look roughly like this. It is our
-            <b>baseline</b>: the whole GTA VI wiki, about 32,000 pages.</p>
+        <p class="small" style="margin-top:14px">Most production RAG systems look roughly like this. It is the
+            <b>baseline</b> the rest of this talk builds on.</p>
     </section>
 
-    <!-- ============ 12. Where RAG goes wrong ============ -->
+    <!-- ============ Why GTA VI ============ -->
     <section class="slide">
-        <div class="kicker badc">Part 3 · Where RAG falls short</div>
-        <h2>Even a good RAG pipeline has weak spots</h2>
-        <table>
-            <tr>
-                <th style="width:22%">Shortcoming</th>
-                <th style="width:42%">What goes wrong</th>
-                <th>Example</th>
-            </tr>
-            <tr>
-                <td class="badc">1. Bad chunks</td>
-                <td>Menus, ads, tables cut in half, and headings with nothing under them get indexed as if they were
-                    content. A bad chunk in means a bad answer out.
-                </td>
-                <td>A gallery section that is only image captions</td>
-            </tr>
-            <tr>
-                <td class="badc">2. Missing context</td>
-                <td>A chunk often doesn't say what it is about. The page title or the product name is somewhere else,
-                    so the chunk alone is ambiguous.
-                </td>
-                <td>“The front bumper has one air duct.” Which car? Which game?</td>
-            </tr>
-            <tr>
-                <td class="badc">3. Distractors</td>
-                <td>Search returns the right words about the wrong thing, and the writer mixes them into the
-                    answer.
-                </td>
-                <td>The Buffalo page has a “Design” section for <b>three</b> games. Elsewhere: an old product version,
-                    another region's policy.
-                </td>
-            </tr>
-            <tr>
-                <td class="badc">4. One model for every question</td>
-                <td>The frontier model is wasted on easy lookups, and the cheap model fails on hard, multi-step
-                    questions.
-                </td>
-                <td>“Who makes the Rumpo?” vs. a question that joins three pages</td>
-            </tr>
-        </table>
-        <div class="callout">Each fix is a <b>quick judgment call</b> about a piece of text. Asking the frontier model
-            every time would cost more than the answer itself.
+        <h2>Why I chose GTA VI</h2>
+        <p class="statement">The knowledge base: the GTA fan wiki, about 32,000 pages.</p>
+        <div class="cols c3">
+            <div class="card s1-edge"><h3>After the cutoff</h3>
+                <p>Released <b>Nov 19, 2026</b>, after every current model's training data.</p></div>
+            <div class="card s1-edge"><h3>Wrong facts already learned</h3>
+                <p>Pre-release trailers and 2022 leaks <i>are</i> in training data, and often wrong.</p></div>
+            <div class="card s1-edge"><h3>Easy to check</h3>
+                <p>Thousands of exact facts (prices, specs, who's who), each with a wiki page as the source.</p></div>
         </div>
+        <div class="callout">It stands in for your own private documents: facts the model has never seen, or has
+            seen an old version of.
+        </div>
+    </section>
+
+    <!-- ============ 4. Hook ============ -->
+    <section class="slide">
+        <h2>Ask a frontier model, with no retrieval <span class="tag-demo">DEMO</span></h2>
+        <div class="card" style="margin-bottom:22px">
+            <p style="margin:0;font-size:26px">“How many air ducts are on the Bravado Buffalo's front bumper in GTA
+                VI?”</p>
+        </div>
+        <div class="cols">
+            <div class="card">
+                <h3 class="badc">gpt-6.1-terra, closed book</h3>
+                <p>“Three.”</p>
+                <p class="small">Look for a confident wrong answer, such as “two”, which is the older design.</p>
+            </div>
+            <div class="card">
+                <h3 class="good">The wiki says</h3>
+                <p>“The front bumper also now only has <b>one air duct, instead of two</b>.”</p>
+                <p class="small">gta.wiki/w/Buffalo › Design › Grand Theft Auto VI</p>
+            </div>
+        </div>
+        <div class="callout">Closed-book accuracy on our question set: gpt-6-luna <b>23%</b> ·
+            gpt-6.1-terra <b>22%</b></div>
+    </section>
+
+    <!-- ============ Weak spot 1: bad chunks ============ -->
+    <section class="slide">
+        <h2>Weak spot: bad chunks</h2>
+
+        <p class="statement">Menus, ads, tables cut in half, and headings with nothing under them get indexed as if
+            they were content. A bad chunk in means a bad answer out.</p>
+        <div class="card" style="max-width:760px">
+            <div class="snippet">
+                <div class="snippet-path">Buffalo › Gallery › Images</div>
+                ### Images<br>*Grand Theft Auto IV* *Grand Theft Auto V* *Online* *Grand Theft Auto VI*
+            </div>
+            <p class="small" style="margin:8px 0 0">A real chunk: image captions only, no content.</p>
+        </div>
+    </section>
+
+    <!-- ============ Weak spot 2: missing context ============ -->
+    <section class="slide">
+        <h2>Weak spot: missing context</h2>
+
+        <p class="statement">A chunk often doesn't say what it is about. The page title or the product name is
+            somewhere else, so the chunk alone is ambiguous.</p>
+        <div class="card" style="max-width:760px">
+            <div class="snippet">…The front bumper also now only has one air duct, instead of two…</div>
+            <p class="small" style="margin:8px 0 0">Which car? Which game? The chunk never says.</p>
+        </div>
+    </section>
+
+    <!-- ============ Weak spot 3: distractors ============ -->
+    <section class="slide">
+        <h2>Weak spot: distractors</h2>
+
+        <p class="statement">Search returns the right words about the wrong thing, and the writer mixes them into
+            the answer.</p>
+        <div class="card" style="max-width:760px">
+            <p style="margin:0 0 8px">The Buffalo page has a “Design” section for <b>three</b> games. All of them
+                mention the front bumper.</p>
+            <p class="small" style="margin:0">Elsewhere: an old product version, another region's policy, last year's
+                numbers.</p>
+        </div>
+    </section>
+
+    <!-- ============ Weak spot 4: one model for every question ============ -->
+    <section class="slide">
+        <h2>Weak spot: one model for every question</h2>
+
+        <p class="statement">Every question goes to the same model, whatever it costs and however hard the question
+            is.</p>
+        <div class="cols">
+            <div class="card"><h3>Easy: “Who makes the Rumpo?”</h3>
+                <p>The frontier model is wasted on it.</p></div>
+            <div class="card"><h3>Hard: a question that joins three pages</h3>
+                <p>The cheap model gets it wrong.</p></div>
+        </div>
+    </section>
+
+    <!-- ============ Bridge: judgment calls ============ -->
+    <section class="slide">
+        <h2>Each fix is a quick judgment call</h2>
+
+        <ul class="statement">
+            <li>Is this chunk junk?</li>
+            <li>What is this chunk about?</li>
+            <li>Does this chunk help answer the question?</li>
+            <li>Is this question hard?</li>
+        </ul>
+        <div class="callout">Asking the frontier model every time would cost more than the answer itself.</div>
     </section>
 
     <!-- ============ 13. System 1 vs 2 ============ -->
     <section class="slide">
-        <div class="kicker">Part 4 · System 1 models</div>
         <h2>System 1 and System 2</h2>
         <p class="muted" style="margin-top:-8px">From Daniel Kahneman, <i>Thinking, Fast and Slow</i></p>
         <div class="cols">
@@ -868,27 +932,34 @@ One. It has a single air duct, down from two [1].</pre>
                 </ul>
             </div>
         </div>
-        <div class="callout">Idea: let the expensive model do only the System 2 work. Hand the many small judgments
-            around it to a System 1 model.
-        </div>
+    </section>
+
+    <!-- ============ The idea ============ -->
+    <section class="slide">
+        <h2>The idea</h2>
+
+        <p class="statement">Let the expensive model do only the <span class="rag">System 2</span> work: writing the
+            answer.</p>
+        <p class="statement">Hand the many small judgments around it to a <span class="s1">System 1</span>
+            model.</p>
     </section>
 
     <!-- ============ 14. Decision model ============ -->
     <section class="slide">
-        <div class="kicker">Part 4 · System 1 models</div>
         <h2>A decision model answers questions. It doesn't write.</h2>
-        <div class="cols">
-            <div>
-                <ul>
-                    <li><b>Input:</b> some text, plus a list of questions about it</li>
-                    <li><b>Yes/no</b> questions (“predicates”) and <b>multiple-choice</b> questions</li>
-                    <li><b>Output:</b> a <b>probability for every answer</b>, with no free text to parse</li>
-                    <li>Plain code turns the answers into actions, for example “keep the passage if yes is more likely
-                        than no.”
-                    </li>
-                </ul>
-            </div>
-            <div>
+        <ul>
+            <li><b>Input:</b> some text, plus a list of questions about it</li>
+            <li><b>Yes/no</b> questions (“predicates”) and <b>multiple-choice</b> questions</li>
+            <li><b>Output:</b> a <b>probability for every answer</b>, with no free text to parse</li>
+            <li>Plain code turns the answers into actions, for example “keep the passage if yes is more likely
+                than no.”
+            </li>
+        </ul>
+    </section>
+
+    <!-- ============ Decision model example ============ -->
+    <section class="slide">
+        <h2>One call, many questions</h2>
       <pre><span class="dim"># in</span>
 input: Question: How many air ducts are on
   the Buffalo's front bumper in GTA VI?
@@ -903,13 +974,10 @@ questions:
 passage_1  yes <span class="hl">0.96</span>   no 0.04
 passage_2  yes 0.07   no <span class="hl">0.93</span>
 passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
-            </div>
-        </div>
     </section>
 
     <!-- ============ 15. Why not just ask an LLM ============ -->
     <section class="slide">
-        <div class="kicker">Part 4 · System 1 models</div>
         <h2>Why not just ask the big LLM to judge?</h2>
         <table>
             <tr>
@@ -934,13 +1002,13 @@ passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
             </tr>
             <tr>
                 <td>Cost</td>
-                <td><span class="tbd">$ per 1,000 calls</span></td>
-                <td><b>About $0.12 per 1,000 calls</b> in our runs</td>
+                <td>About $1.44 per 1,000 calls (gpt-6.1-terra writing our answers)</td>
+                <td><b>$0.02 (route) to $0.26 (filter) per 1,000 calls</b> in our runs</td>
             </tr>
             <tr>
                 <td>Latency</td>
-                <td><span class="tbd">p50 ms</span></td>
-                <td><span class="tbd">p50 ms</span></td>
+                <td>p50 2.3 s</td>
+                <td>p50 0.24 s (route) · 1.0 s (filter)</td>
             </tr>
         </table>
         <p class="small" style="margin-top:18px">The S1 model we used: <code>nace-ai/drex-max</code>, through
@@ -949,7 +1017,6 @@ passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
 
     <!-- ============ 16. RAG level 2 ============ -->
     <section class="slide">
-        <div class="kicker">Part 5 · Adding S1 to RAG · Level 2</div>
         <h2>Level 2: S1 makes the small judgment calls</h2>
         <svg aria-label="Level 2 RAG adds S1 repair and S1 enrich at build time, and S1 route and S1 filter at question time, with a small or large LLM chosen per question." class="rag-diagram" data-rag-level="level2"
              role="img"></svg>
@@ -970,29 +1037,31 @@ passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
 
     <!-- ============ S1 repair ============ -->
     <section class="slide">
-        <div class="kicker">Part 5 · S1 job 1</div>
         <h2>S1 repair: decide what to do with a suspicious chunk</h2>
+        <ul>
+            <li>Simple checks pick out chunks that look broken: too short, cut off mid-table, or mostly links.
+            </li>
+            <li>S1 reads the chunk and its neighbours and picks one action:<br>
+                <b>keep</b> · <b>merge with a neighbour</b> · <b>split</b> · <b>clean out junk lines</b> ·
+                <b>drop</b></li>
+            <li>Code carries out the action with guardrails. S1 can only remove, join, or cut text, so it can
+                never invent a fact.
+            </li>
+        </ul>
+    </section>
+
+    <!-- ============ S1 repair examples ============ -->
+    <section class="slide">
+        <h2>S1 repair on real chunks</h2>
         <div class="cols">
-            <div>
-                <ul>
-                    <li>Simple checks pick out chunks that look broken: too short, cut off mid-table, or mostly links.
-                    </li>
-                    <li>S1 reads the chunk and its neighbours and picks one action:<br>
-                        <b>keep</b> · <b>merge with a neighbour</b> · <b>split</b> · <b>clean out junk lines</b> ·
-                        <b>drop</b></li>
-                    <li>Code carries out the action with guardrails. S1 can only remove, join, or cut text, so it can
-                        never invent a fact.
-                    </li>
-                </ul>
-            </div>
             <div style="display:flex;flex-direction:column;gap:14px">
                 <div class="card">
                     <div class="snippet">
-                        <div class="snippet-path">Buffalo › Description</div>
+                        <div class="snippet-path">Jason Duval › Description</div>
                         ## Description
                     </div>
                     <p class="small" style="margin:8px 0 0">A heading with nothing under it. S1 action:
-                        <span class="tbd">action, p=0.__</span></p>
+                        <b>merge with the next chunk, p=0.75</b></p>
                 </div>
                 <div class="card">
                     <div class="snippet">
@@ -1000,20 +1069,33 @@ passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
                         ### Images<br>*Grand Theft Auto IV* *Grand Theft Auto V* *Online* *Grand Theft Auto VI*
                     </div>
                     <p class="small" style="margin:8px 0 0">Image captions only, no content. S1 action:
-                        <span class="tbd">action, p=0.__</span></p>
+                        <b>drop, p=0.83</b></p>
                 </div>
-                <div class="tbd-block" style="min-height:90px">Before/after screenshot from<br>s1rag show-chunk &lt;id&gt;
+            </div>
+            <div style="display:flex;flex-direction:column;gap:10px">
+                <div class="snippet">
+                    <div class="snippet-path">Before: Buffalo › Notable Owners › The Ballad of Gay Tony</div>
+                    ### The Ballad of Gay Tony<br>- Evan Moss owns a blue Buffalo.<br>- Mori Kibbutz owns a
+                    red/pink Buffalo.
                 </div>
+                <p class="small" style="margin:0">Too short to stand alone. S1 action: <b>merge with the previous
+                    chunk, p=0.99</b></p>
+                <div class="snippet">
+                    <div class="snippet-head">After: Another GTA game › Buffalo › … › The Ballad of Gay Tony</div>
+                    - The Buffalo is a prominent vehicle for most Mori Kibbutz missions. …<br>
+                    - Evan Moss owns a blue Buffalo.<br>- Mori Kibbutz owns a red/pink Buffalo.<br>
+                    - Dom Beasley owns an orange Buffalo… (GTA V)
+                </div>
+                <p class="small" style="margin:0">From <code>s1rag show-chunk</code>: three short chunks became one.</p>
             </div>
         </div>
     </section>
 
     <!-- ============ S1 enrich ============ -->
     <section class="slide">
-        <div class="kicker">Part 5 · S1 job 1, continued</div>
         <h2>S1 enrich: label what each chunk is about</h2>
-        <div class="cols wide-left" style="flex:none">
-            <ul class="small" style="font-size:19px">
+        <div class="cols">
+            <ul>
                 <li>A page often names its subject once, in a title or heading. Most chunks never mention it.</li>
                 <li>S1 answers one multiple-choice question per chunk. Here it is <b>“which game is this about?”</b>
                 </li>
@@ -1026,14 +1108,17 @@ passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
                 </div>
                 <div class="snippet">
                     <div class="snippet-head">Another GTA game › Buffalo › Design › The Ballad of Gay Tony</div>
-                    …a custom body kit with larger exhaust tips…
+                    …a custom body kit that includes larger exhaust tips…
                 </div>
-                <p class="small" style="margin:0">Labels shown are the expected ones:
-                    <span class="tbd">confirm from index</span></p>
+                <p class="small" style="margin:0">Labels as stored in the S1-built index.</p>
             </div>
         </div>
-        <h3 style="margin:14px 0 6px">Swap the question for your use case</h3>
-        <table style="font-size:16px">
+    </section>
+
+    <!-- ============ S1 enrich: swap the question ============ -->
+    <section class="slide">
+        <h2>Swap the question for your use case</h2>
+        <table>
             <tr>
                 <th style="width:24%">Use case</th>
                 <th style="width:36%">Question S1 answers per chunk</th>
@@ -1060,13 +1145,12 @@ passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
                 <td>this quarter · last quarter · older</td>
             </tr>
         </table>
-        <p class="small" style="margin:10px 0 0">Pick the attribute your look-alike documents differ on. The choices are
+        <p style="margin:22px 0 0">Pick the attribute your look-alike documents differ on. The choices are
             plain text in the prompt, so changing them needs no retraining.</p>
     </section>
 
     <!-- ============ 21. S1 filter ============ -->
     <section class="slide">
-        <div class="kicker">Part 5 · S1 job 2</div>
         <h2>S1 filter: drop distractors before the generator sees them</h2>
         <p style="margin:-6px 0 14px">“How many air ducts are on the Bravado Buffalo's front bumper in GTA VI?”</p>
         <table style="font-size:15px">
@@ -1079,45 +1163,44 @@ passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
             <tr>
                 <td>Buffalo › Design › <b>Grand Theft Auto VI</b></td>
                 <td>“…now only has one air duct, instead of two”</td>
-                <td class="num"><span class="tbd">0.__</span></td>
-                <td><span class="tbd">?</span></td>
+                <td class="num">1.00</td>
+                <td>yes</td>
             </tr>
             <tr>
-                <td>Buffalo › Design › <b>GTA V and Online</b></td>
-                <td>“…the same design as the <i>TBoGT</i> model”</td>
-                <td class="num"><span class="tbd">0.__</span></td>
-                <td><span class="tbd">?</span></td>
+                <td>Buffalo STX › Design › <b>Grand Theft Auto Online</b></td>
+                <td>“…intakes on the left and right…”</td>
+                <td class="num">0.18</td>
+                <td>no</td>
             </tr>
             <tr>
-                <td>Buffalo › Design › <b>The Ballad of Gay Tony</b></td>
-                <td>“…custom body kit… larger exhaust tips”</td>
-                <td class="num"><span class="tbd">0.__</span></td>
-                <td><span class="tbd">?</span></td>
+                <td><b>Bison</b> › Design › Grand Theft Auto VI</td>
+                <td>“The front bumper now has plastic upper and lower-bumper valences”</td>
+                <td class="num">0.01</td>
+                <td>no</td>
             </tr>
             <tr>
-                <td>Buffalo › Modifications › <b>GTA V and Online</b></td>
-                <td>“Bumpers | Stock Front Bumper | $250”</td>
-                <td class="num"><span class="tbd">0.__</span></td>
-                <td><span class="tbd">?</span></td>
+                <td>Buffalo › Description › <b>Grand Theft Auto VI</b></td>
+                <td>“The front bumper of a gray Buffalo can also be seen…”</td>
+                <td class="num">0.22</td>
+                <td>top-up</td>
             </tr>
             <tr>
                 <td>Buffalo (infobox)</td>
                 <td>“Appears in | TBoGT; GTA V; GTA Online; GTA VI”</td>
-                <td class="num"><span class="tbd">0.__</span></td>
-                <td><span class="tbd">?</span></td>
+                <td class="num">0.27</td>
+                <td>top-up</td>
             </tr>
         </table>
         <div class="cols" style="margin-top:18px;flex:none">
             <p class="small" style="margin:0">S1 answers one yes/no question per retrieved chunk: “would this help
-                answer the question?” These are real chunks; S1's answers: <span class="tbd">from compare</span></p>
-            <p class="small" style="margin:0">Keep the yeses. If almost nothing is relevant, answer “not covered”
-                without calling the LLM, which saves a call and avoids a guess.</p>
+                answer the question?” Real chunks and scores from one run: S1 kept 3 of the 12.</p>
+            <p class="small" style="margin:0">Keep the yeses, topped up to at least 3 chunks. If nothing is relevant,
+                answer “not covered” without calling the LLM, which saves a call and avoids a guess.</p>
         </div>
     </section>
 
     <!-- ============ 22. S1 router ============ -->
     <section class="slide">
-        <div class="kicker">Part 5 · S1 job 3</div>
         <h2>S1 router: cheap model or frontier model?</h2>
         <div class="flow" style="margin-bottom:20px">
             <div class="step s1">S1: how hard is it?<br><span class="small">simple · moderate · complex</span></div>
@@ -1126,6 +1209,14 @@ passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
             <span class="arrow">or</span>
             <div class="step">complex → frontier model</div>
         </div>
+        <div class="callout">The fair test is not “does it save money?” but “does it beat sending the same share of
+            questions to the frontier model <b>at random</b>?”
+        </div>
+    </section>
+
+    <!-- ============ S1 router examples ============ -->
+    <section class="slide">
+        <h2>S1 router on real questions</h2>
         <table style="font-size:16px">
             <tr>
                 <th style="width:56%">Question (from our set)</th>
@@ -1136,61 +1227,52 @@ passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
             <tr>
                 <td>Who manufactures the Rumpo van in GTA VI?</td>
                 <td>lookup · easy</td>
-                <td><span class="tbd">simple 0.__</span></td>
-                <td><span class="tbd">?</span></td>
+                <td>simple 0.58</td>
+                <td>cheap</td>
             </tr>
             <tr>
                 <td>What is the full name of the actor who voices Kirk in GTA VI?</td>
                 <td>table · easy</td>
-                <td><span class="tbd">moderate 0.__</span></td>
-                <td><span class="tbd">?</span></td>
+                <td>moderate 0.44</td>
+                <td>cheap</td>
             </tr>
             <tr>
                 <td>Which law enforcement agency enforces the law in the county where the Watson Bay Volunteer Fire
                     Rescue Station is located?
                 </td>
                 <td>multi-step · hard</td>
-                <td><span class="tbd">complex 0.__</span></td>
-                <td><span class="tbd">?</span></td>
+                <td>complex 0.58</td>
+                <td>frontier</td>
             </tr>
         </table>
-        <div class="callout">The fair test is not “does it save money?” but “does it beat sending the same share of
-            questions to the frontier model <b>at random</b>?”
-        </div>
     </section>
 
-    <!-- ============ 23. How we measure ============ -->
+    <!-- ============ 23. How we measure: questions ============ -->
     <section class="slide">
-        <div class="kicker">Part 6 · Results</div>
-        <h2>How we measure</h2>
-        <div class="cols">
-            <div>
-                <h3>Questions</h3>
-                <ul style="font-size:19px">
-                    <li>About <span class="tbd">150</span> questions, drafted by an LLM from wiki pages and checked by
-                        a person.
-                    </li>
-                    <li>A mix of simple lookups, multi-step questions, facts in tables, look-alike traps, and questions
-                        the wiki can't answer.
-                    </li>
-                    <li>Questions a model can already answer from memory are left out of the headline.</li>
-                </ul>
-            </div>
-            <div>
-                <h3>Scoring</h3>
-                <ul style="font-size:19px">
-                    <li>An LLM judge from a different model family grades each answer against a reference answer.
-                        Spot-checked by hand: <span class="tbd">__ / 30 agree</span></li>
-                    <li>Each setup runs 3 times, and results come with confidence intervals.</li>
-                    <li>Besides accuracy: cost per question, latency, and how much irrelevant text reaches the LLM.</li>
-                </ul>
-            </div>
-        </div>
+        <h2>How we measure: the questions</h2>
+        <ul>
+            <li>150 questions, drafted by an LLM from wiki pages and checked by
+                a person.
+            </li>
+            <li>A mix of simple lookups, multi-step questions, facts in tables, look-alike traps, and questions
+                the wiki can't answer.
+            </li>
+            <li>Questions a model can already answer from memory are left out of the headline.</li>
+        </ul>
+    </section>
+
+    <!-- ============ How we measure: scoring ============ -->
+    <section class="slide">
+        <h2>How we measure: scoring</h2>
+        <ul>
+            <li>An LLM judge from a different model family grades each answer against a reference answer.</li>
+            <li>Each setup runs 3 times, and results come with confidence intervals.</li>
+            <li>Besides accuracy: cost per question, latency, and how much irrelevant text reaches the LLM.</li>
+        </ul>
     </section>
 
     <!-- ============ 24. Studies ============ -->
     <section class="slide">
-        <div class="kicker">Part 6 · Results</div>
         <h2>Experiments change one thing at a time</h2>
         <table style="font-size:16px">
             <tr>
@@ -1228,11 +1310,10 @@ passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
 
     <!-- ============ 25. Closed book vs RAG ============ -->
     <section class="slide">
-        <div class="kicker">Part 6 · Results</div>
         <h2>Without retrieval, the models fail</h2>
-        <svg aria-label="Accuracy by configuration. Values pending." role="img" viewBox="0 0 1136 400" width="100%">
-            <text fill="#a3a8b3" font-size="15" x="0" y="20">Answer accuracy on questions not known closed book
-                (placeholder: bars are empty until the runs finish)
+        <svg aria-label="Accuracy on the 105 questions not known closed book: cheap model with no retrieval 3%, frontier model with no retrieval 3%, frontier model with RAG 81%, RAG with S1 picking the model 90%."
+             role="img" viewBox="0 0 1136 400" width="100%">
+            <text fill="#a3a8b3" font-size="15" x="0" y="20">Answer accuracy on the 105 questions not known closed book
             </text>
             <g fill="#ececec" font-size="17">
                 <text x="0" y="82">Cheap model, no retrieval</text>
@@ -1240,17 +1321,21 @@ passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
                 <text x="0" y="222">Frontier model + RAG</text>
                 <text x="0" y="292">RAG + S1, S1 picks the model</text>
             </g>
-            <g fill="none" stroke="#ff7ac6" stroke-dasharray="6 5" stroke-width="1.5">
+            <g fill="#1e222a">
                 <rect height="32" rx="4" width="720" x="290" y="60"/>
                 <rect height="32" rx="4" width="720" x="290" y="130"/>
                 <rect height="32" rx="4" width="720" x="290" y="200"/>
                 <rect height="32" rx="4" width="720" x="290" y="270"/>
             </g>
-            <g fill="#ff7ac6" font-family="ui-monospace, monospace" font-size="16">
-                <text x="1022" y="82">__%</text>
-                <text x="1022" y="152">__%</text>
-                <text x="1022" y="222">__%</text>
-                <text x="1022" y="292">__%</text>
+            <rect fill="#eb6263" height="32" rx="4" width="22" x="290" y="60"/>
+            <rect fill="#eb6263" height="32" rx="4" width="22" x="290" y="130"/>
+            <rect fill="#338ced" height="32" rx="4" width="583" x="290" y="200"/>
+            <rect fill="#e76624" height="32" rx="4" width="648" x="290" y="270"/>
+            <g fill="#ececec" font-family="ui-monospace, monospace" font-size="16">
+                <text x="1022" y="82">3%</text>
+                <text x="1022" y="152">3%</text>
+                <text x="1022" y="222">81%</text>
+                <text x="1022" y="292">90%</text>
             </g>
             <line stroke="#2c313b" x1="290" x2="1010" y1="320" y2="320"/>
             <g fill="#a3a8b3" font-size="13">
@@ -1259,34 +1344,39 @@ passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
                 <text x="990" y="340">100%</text>
             </g>
         </svg>
-        <div class="callout">Show a confident wrong answer from the closed-book run here: <span
-                class="tbd">example</span></div>
+        <div class="callout">Closed book, gpt-6-luna: “There are two air ducts on the Bravado Buffalo's front
+            bumper.” Confident, and wrong: two is the older design.
+        </div>
     </section>
 
     <!-- ============ 26. Headline ============ -->
     <section class="slide">
-        <div class="kicker">Part 6 · Results</div>
         <h2>Headline: quality kept, cost saved</h2>
-        <div class="cols wide-right">
-            <div style="display:flex;flex-direction:column;gap:14px">
+        <div style="display:flex;flex-direction:column;gap:14px;max-width:760px">
                 <div class="tile" style="border-left:4px solid var(--rag)">
                     <div class="lbl"><b>Frontier model + RAG</b> · no S1</div>
-                    <div class="big"><span class="tbd">__% ± __</span></div>
-                    <div class="lbl"><span class="tbd">$__</span> per question · p50 <span class="tbd">__ s</span></div>
+                    <div class="big">84% <span class="small">(95% CI 79–89)</span></div>
+                    <div class="lbl">$0.0027 per question · p50 4.0 s</div>
                 </div>
                 <div class="tile" style="border-left:4px solid var(--s1)">
                     <div class="lbl"><b>Cheap model + RAG + S1</b> · every S1 helper</div>
-                    <div class="big"><span class="tbd">__% ± __</span></div>
-                    <div class="lbl"><span class="tbd">$__</span> per question · p50 <span class="tbd">__ s</span></div>
+                    <div class="big">90% <span class="small">(95% CI 86–93)</span></div>
+                    <div class="lbl">$0.0019 per question · p50 2.6 s</div>
                 </div>
                 <div class="tile" style="border-left:4px solid var(--ok)">
                     <div class="lbl"><b>RAG + S1, S1 picks the model</b> · every S1 helper</div>
-                    <div class="big"><span class="tbd">__% ± __</span></div>
-                    <div class="lbl"><span class="tbd">$__</span> per question · p50 <span class="tbd">__ s</span></div>
+                    <div class="big">90% <span class="small">(95% CI 86–94)</span></div>
+                    <div class="lbl">$0.0021 per question · p50 3.0 s</div>
                 </div>
             </div>
-            <svg aria-label="Cost versus accuracy, one point per configuration. Values pending." role="img" viewBox="0 0 600 440"
-                 width="100%">
+    </section>
+
+    <!-- ============ Cost vs accuracy ============ -->
+    <section class="slide">
+        <h2>Cost vs. accuracy</h2>
+        <svg aria-label="Cost versus accuracy, one point per configuration: cheap closed book $0.0004 and 23%, frontier closed book $0.0016 and 22%, frontier plus RAG $0.0027 and 84%, cheap plus RAG plus S1 $0.0019 and 90%, S1 picks the model $0.0021 and 90%."
+             role="img" style="max-height:520px"
+             viewBox="0 0 600 440" width="100%">
                 <line stroke="#a3a8b3" x1="70" x2="580" y1="380" y2="380"/>
                 <line stroke="#a3a8b3" x1="70" x2="70" y1="20" y2="380"/>
                 <text fill="#a3a8b3" font-size="14" text-anchor="middle" x="325" y="420">Cost per question →</text>
@@ -1296,81 +1386,94 @@ passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
                 <rect fill="#00a888" height="110" opacity=".08" rx="8" width="210" x="80" y="28"/>
                 <text fill="#00a888" font-size="14" x="92" y="52">Better and cheaper</text>
                 <text fill="#00a888" font-size="14" x="92" y="72">(top left)</text>
-                <rect fill="none" height="150" rx="10" stroke="#ff7ac6" stroke-dasharray="6 5" width="370" x="150"
-                      y="160"/>
-                <text fill="#ff7ac6" font-family="ui-monospace, monospace" font-size="15" text-anchor="middle" x="335"
-                      y="230">one point per configuration
-                </text>
-                <text fill="#ff7ac6" font-family="ui-monospace, monospace" font-size="15" text-anchor="middle" x="335"
-                      y="254">from the results report
-                </text>
+            <g fill="#a3a8b3" font-size="12">
+                <text text-anchor="middle" x="70" y="398">$0</text>
+                <text text-anchor="middle" x="237" y="398">$0.001</text>
+                <text text-anchor="middle" x="403" y="398">$0.002</text>
+                <text text-anchor="middle" x="570" y="398">$0.003</text>
+                <text text-anchor="end" x="64" y="384">0%</text>
+                <text text-anchor="end" x="64" y="209">50%</text>
+                <text text-anchor="end" x="64" y="34">100%</text>
+            </g>
+            <circle cx="137" cy="300" fill="#eb6263" r="7"/>
+            <circle cx="337" cy="303" fill="#eb6263" r="7"/>
+            <circle cx="520" cy="86" fill="#338ced" r="7"/>
+            <circle cx="387" cy="65" fill="#e76624" r="7"/>
+            <circle cx="420" cy="65" fill="#00a888" r="7"/>
+            <g fill="#ececec" font-size="13">
+                <text x="149" y="305">Cheap, closed book · 23%</text>
+                <text x="349" y="308">Frontier, closed book · 22%</text>
+                <text text-anchor="middle" x="520" y="112">Frontier + RAG · 84%</text>
+                <text text-anchor="end" x="380" y="92">Cheap + RAG + S1 · 90%</text>
+                <text x="428" y="50">S1 picks the model · 90%</text>
+            </g>
             </svg>
-        </div>
     </section>
 
     <!-- ============ 27. Per-study ============ -->
     <section class="slide">
-        <div class="kicker">Part 6 · Results</div>
         <h2>What each S1 job did on its own</h2>
         <div class="cols c3">
             <div class="card s1-edge">
                 <h3>Filter (study 1)</h3>
                 <ul style="font-size:17px">
-                    <li>Wrong-game chunks reaching the LLM <span class="tbd">__%</span> → <span class="tbd">__%</span>
-                    </li>
-                    <li>Text sent to the LLM <span class="tbd">−__%</span></li>
-                    <li>Accuracy <span class="tbd">± __ pts</span></li>
+                    <li>Distractor-page chunks reaching the LLM 0.33% → 0.11%</li>
+                    <li>Text sent to the LLM −67%</li>
+                    <li>Accuracy +1.1 pts (83.8% → 84.9%)</li>
                 </ul>
             </div>
             <div class="card s1-edge">
                 <h3>Routing (study 2)</h3>
                 <ul style="font-size:17px">
-                    <li>Questions sent to the frontier model <span class="tbd">__%</span></li>
-                    <li>S1 vs. random routing <span class="tbd">± __ pts</span></li>
-                    <li>Cost vs. always frontier <span class="tbd">−__%</span></li>
+                    <li>Questions sent to the frontier model 23%</li>
+                    <li>S1 vs. random routing −0.1 pts (84.7% vs. 84.8%)</li>
+                    <li>Cost vs. always frontier −22%</li>
                 </ul>
             </div>
             <div class="card s1-edge">
                 <h3>Repair + enrich (study 3)</h3>
                 <ul style="font-size:17px">
-                    <li>Right page found <span class="tbd">__%</span> → <span class="tbd">__%</span></li>
-                    <li>Accuracy <span class="tbd">± __ pts</span></li>
-                    <li>One-time S1 cost for the whole wiki: about <b>$24</b> (projected)</li>
+                    <li>Right page in the top 12: 93% → 98%</li>
+                    <li>Accuracy +5.7 pts (83.8% → 89.4%)</li>
+                    <li>One-time S1 cost for the whole wiki: <b>$9.91</b> (113,666 calls)</li>
                 </ul>
             </div>
         </div>
     </section>
 
-    <!-- ============ 28. Limits ============ -->
+    <!-- ============ 28. Limits of the approach ============ -->
     <section class="slide">
-        <div class="kicker">Part 6 · Results</div>
-        <h2>Honest limits</h2>
-        <div class="cols">
-            <ul>
-                <li><b>Latency:</b> S1 adds two calls to every question (route and filter), <span
-                        class="tbd">+__ ms</span> at p50
+        <h2>Honest limits: the approach</h2>
+        <ul>
+            <li><b>Latency:</b> S1 adds two calls to every question. The filter took p50 from 2.5 s to 4.2 s;
+                routing adds about 0.24 s.
                 </li>
-                <li><b>Where S1 hurt:</b> <span class="tbd">example: filter dropped a needed chunk</span> · <span
-                        class="tbd">example: router sent a hard question to small</span></li>
+            <li><b>Where S1 hurt:</b> for “Where are the Pegassi Residences in GTA VI?” the filter dropped both
+                chunks that answered it (p=0.28 and 0.27). The router rated “Where can I find a Luna store besides
+                the one in Ocean Beach?” simple (p=0.56), and the cheap model got it wrong where the frontier
+                model got it right.
+            </li>
                 <li><b>Untuned on purpose:</b> one simple threshold and one prompt per task</li>
             </ul>
-            <ul>
+    </section>
+
+    <!-- ============ Limits of the evaluation ============ -->
+    <section class="slide">
+        <h2>Honest limits: the evaluation</h2>
+        <ul>
                 <li><b>LLM in the loop:</b> an LLM drafted the questions and an LLM judges the answers. People reviewed
-                    the questions and spot-checked the judge.
+                    the questions.
                 </li>
                 <li><b>One domain:</b> one wiki and one frozen snapshot. Other corpora may behave differently.</li>
                 <li><b>Small sample:</b> 150 questions, so check the confidence intervals before trusting a small gap.
                 </li>
             </ul>
-        </div>
     </section>
 
     <!-- ============ 29. Live demo ============ -->
     <section class="slide">
-        <div class="kicker">Part 7 · Demo</div>
         <h2>Live demo <span class="tag-demo">DEMO</span></h2>
-        <div class="cols wide-left">
-            <div>
+        <div>
       <pre>$ s1rag compare "How many air ducts are on the
     Bravado Buffalo's front bumper in GTA VI?"</pre>
                 <p class="small">Three panels: <b>closed book</b> | <b>baseline</b> | <b>all S1</b>. Each shows the
@@ -1378,26 +1481,28 @@ passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
                     cost, and the latency.</p>
                 <pre>$ s1rag show-chunk &lt;chunk id&gt;</pre>
                 <p class="small">A wiki chunk before and after S1 repair.</p>
-            </div>
-            <div class="card">
-                <h3>Spoiler-free questions to try</h3>
-                <ul style="font-size:17px">
+        </div>
+    </section>
+
+    <!-- ============ Demo questions ============ -->
+    <section class="slide">
+        <h2>Spoiler-free questions to try <span class="tag-demo">DEMO</span></h2>
+        <ul>
                     <li>How much does the W-14 rifle cost at BuckMe?</li>
                     <li>Which radio station plays Asake's “Joha”?</li>
-                    <li>Which agency enforces the law in the county with the Watson Bay Volunteer Fire Rescue Station?
+            <li>In GTA VI, where are the gas stations owned by the company whose Suffolk station has a grenade
+                on its roof in GTA IV?
                     </li>
                     <li>Who manufactures the Rumpo van?</li>
                 </ul>
-                <p class="small"><span class="tbd">confirm each one shows a clear difference</span></p>
-                <p style="font-size:19px;margin-bottom:0"><b>Then it's your turn.</b> Ask your own GTA VI question, and
+        <p class="small">Checked this morning: closed book fails on all four. Baseline and all S1 give the
+            same answer, and all S1 costs 1.5–3.6× less because it sends the writer only 24–38% as much text.</p>
+        <p style="margin-top:22px"><b>Then it's your turn.</b> Ask your own GTA VI question, and
                     watch for spoilers.</p>
-            </div>
-        </div>
     </section>
 
     <!-- ============ 30. Takeaways ============ -->
     <section class="slide">
-        <div class="kicker">Wrap-up</div>
         <h2>Takeaways</h2>
         <ul style="max-width:1040px">
             <li><span class="rag">RAG</span> means search first, then answer from what you found. The answers are fresh
@@ -1412,15 +1517,20 @@ passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
             <li>The same jobs carry over to other data. Change the questions S1 is asked, for example “which game?”
                 becomes “which product version?”
             </li>
-            <li>On our GTA VI set, <span class="tbd">one-sentence headline result</span>.</li>
+            <li>On our GTA VI set, the cheap model with every S1 helper scored 90% against 84% for the frontier
+                model with plain RAG, at 30% lower cost per question. Most of the gain came from the S1-repaired
+                index.
+            </li>
         </ul>
-        <h1 style="margin-top:auto;color:var(--s1)">Questions?</h1>
+    </section>
+
+    <!-- ============ Questions ============ -->
+    <section class="slide" style="justify-content:center">
+        <h1 style="color:var(--s1)">Questions?</h1>
     </section>
 
     <div id="progress"></div>
     <div id="footer">
-        <span>RAG · GTA VI demo</span>
-        <span class="legend-tbd"><span class="tbd">dashed pink</span> = placeholder</span>
         <span id="counter"></span>
     </div>
 </div>
@@ -1430,7 +1540,7 @@ passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
     // and the audience can see which boxes each level adds.
     const GRID = {
         width: 1136, height: 356, colStep: 166, boxW: 136, boxH: 70, lineH: 17,
-        ingestY: 34, dbY: 148, dbH: 88, queryY: 280,
+        ingestY: 34, dbY: 148, dbH: 88, queryY: 280, groupPad: 8, groupLabelH: 34,
     };
 
     // "|" breaks a label into lines. kind "new" outlines a step added at this level; "s1" marks an S1 step.
@@ -1445,6 +1555,9 @@ passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
             ingest: [step("Documents"), step("Split into|fixed-size|chunks"), step("Embed")],
             query: [step("Question"), step("Embed"), step("Vector search|nearest few"),
                 step("Paste chunks|into prompt"), step("LLM"), step("Answer")],
+            // Query-lane columns, inclusive, that make up each word of the acronym.
+            groups: [{label: "Retrieval", from: 1, to: 2}, {label: "Augmented", from: 3, to: 3},
+                {label: "Generation", from: 4, to: 5}],
         },
         level1: {
             dbCol: 2,
@@ -1517,18 +1630,31 @@ passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
         return wireSvg(feed, markerId) + wireSvg(lookup, markerId);
     }
 
+    function groupSvg(group) {
+        const pad = GRID.groupPad;
+        const x = colX(group.from) - pad, y = GRID.queryY - pad;
+        const w = colX(group.to) + GRID.boxW + pad - x, h = GRID.boxH + 2 * pad;
+        return `<g class="group"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="12"/>` +
+            `<text x="${x + w / 2}" y="${y + h + 22}">${group.label}</text></g>`;
+    }
+
+    function diagramHeight(level) {
+        return level.groups ? GRID.height + GRID.groupLabelH : GRID.height;
+    }
+
     function ragDiagramSvg(level, markerId) {
         const marker = `<defs><marker id="${markerId}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" ` +
             `markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#a3a8b3"/></marker></defs>`;
         const lanes = `<text class="lane" x="0" y="${GRID.ingestY - 12}">BUILD THE INDEX · ONCE</text>` +
             `<text class="lane" x="0" y="${GRID.queryY - 12}">ANSWER A QUESTION · EVERY TIME</text>`;
-        return marker + lanes + indexWiresSvg(level, markerId) + databaseSvg(level.db, level.dbCol) +
+        const groups = (level.groups || []).map(groupSvg).join("");
+        return marker + lanes + groups + indexWiresSvg(level, markerId) + databaseSvg(level.db, level.dbCol) +
             laneSvg(level.ingest, GRID.ingestY, markerId) + laneSvg(level.query, GRID.queryY, markerId);
     }
 
     function drawRagDiagram(svg) {
         const name = svg.dataset.ragLevel;
-        svg.setAttribute("viewBox", `0 0 ${GRID.width} ${GRID.height}`);
+        svg.setAttribute("viewBox", `0 0 ${GRID.width} ${diagramHeight(RAG_LEVELS[name])}`);
         svg.innerHTML = ragDiagramSvg(RAG_LEVELS[name], `arrow-${name}`);
     }
 
