@@ -26,6 +26,8 @@ class FilteredChunk:
     relevant: bool
     reason: str
     kept: bool
+    # True when the verdict was replayed from the cache.
+    cached: bool
 
 
 @dataclass(frozen=True)
@@ -37,6 +39,8 @@ class Filtering:
     input_tokens: int
     output_tokens: int
     cost_usd: float
+    # The calls run side by side, so the batch takes as long as its slowest call.
+    latency_s: float
 
     @property
     def kept(self) -> list[RerankedChunk]:
@@ -52,8 +56,8 @@ def request_filter(settings: Settings, question: str, reranked: list[RerankedChu
     prompt = load_prompt(PROMPT_VERSION)
 
     def request_verdict(ranked: RerankedChunk) -> tuple[RelevanceVerdict, Completion]:
-        messages = prompt.messages(question=question, passage=passage(ranked.chunk))
-        return complete_structured_cached(settings, settings.models.s1, PROMPT_VERSION, messages, RelevanceVerdict)
+        fields = {"question": question, "passage": passage(ranked.chunk)}
+        return complete_structured_cached(settings, settings.models.s1, prompt, fields, RelevanceVerdict)
 
     with ThreadPoolExecutor(max_workers=max(len(reranked), 1)) as pool:
         replies = list(pool.map(request_verdict, reranked))
@@ -70,13 +74,14 @@ def read_filtering(
     kept = kept_flags([verdict.relevant for verdict in verdicts])
     return Filtering(
         chunks=tuple(
-            FilteredChunk(ranked, verdict.relevant, verdict.reason, keep)
-            for ranked, verdict, keep in zip(reranked, verdicts, kept, strict=True)
+            FilteredChunk(ranked, verdict.relevant, verdict.reason, keep, completion.cached)
+            for ranked, verdict, completion, keep in zip(reranked, verdicts, completions, kept, strict=True)
         ),
         model=model,
         input_tokens=sum(completion.input_tokens for completion in completions),
         output_tokens=sum(completion.output_tokens for completion in completions),
         cost_usd=sum(completion.cost_usd for completion in completions),
+        latency_s=max((completion.latency_s for completion in completions), default=0.0),
     )
 
 

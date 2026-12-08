@@ -4,23 +4,108 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
-from typing import Any, TypeVar
+from typing import Annotated, Literal, TypeVar
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+from s1rag.schemas import Generator, RouteDecision
 
 _T = TypeVar("_T")
+_Step = TypeVar("_Step", bound="StepBase")
 
 
-class TraceStep(BaseModel):
-    name: str
+class StepBase(BaseModel):
+    """Fields every step has. Each step model adds what that step saw and produced."""
+
     # None when the step calls no model.
     model: str | None = None
-    inputs: dict[str, Any]
-    outputs: dict[str, Any]
     input_tokens: int = 0
     output_tokens: int = 0
+    # A cached call reports the cost and latency of the first call, so totals do not depend on run order.
     cost_usd: float = 0.0
     latency_s: float
+
+
+class RetrievedRecord(BaseModel):
+    id: str
+    url: str
+    score: float
+
+
+class SourceRecord(BaseModel):
+    id: str
+    url: str
+    section_path: list[str]
+    source_role: str | None
+    relevance: float
+
+
+class VerdictRecord(SourceRecord):
+    relevant: bool
+    reason: str
+    kept: bool
+    cached: bool
+
+
+class S1RouteStep(StepBase):
+    name: Literal["route"] = "route"
+    routing: Literal["s1"] = "s1"
+    generator: Generator
+    decision: RouteDecision
+    prompt_version: str
+    cached: bool
+
+
+class AssignedRouteStep(StepBase):
+    """A route the runner picked. No model was called."""
+
+    name: Literal["route"] = "route"
+    routing: Literal["random", "oracle"]
+    generator: Generator
+
+
+RouteStep = Annotated[S1RouteStep | AssignedRouteStep, Field(discriminator="routing")]
+
+
+class RetrieveStep(StepBase):
+    name: Literal["retrieve"] = "retrieve"
+    dense_k: int
+    sparse_k: int
+    chunks: list[RetrievedRecord]
+
+
+class RerankStep(StepBase):
+    name: Literal["rerank"] = "rerank"
+    candidate_ids: list[str]
+    keep: int
+    chunks: list[SourceRecord]
+
+
+class FilterStep(StepBase):
+    name: Literal["filter"] = "filter"
+    prompt_version: str
+    covered: bool
+    chunks: list[VerdictRecord]
+
+
+class ContextStep(StepBase):
+    name: Literal["context"] = "context"
+    chunk_ids: list[str]
+    context: str
+
+
+class GenerateStep(StepBase):
+    name: Literal["generate"] = "generate"
+    prompt_version: str
+    answer: str
+    citations: list[int]
+    not_covered: bool
+
+
+TraceStep = Annotated[
+    RouteStep | RetrieveStep | RerankStep | FilterStep | ContextStep | GenerateStep,
+    Field(discriminator="name"),
+]
 
 
 class Trace(BaseModel):
@@ -37,6 +122,10 @@ class Trace(BaseModel):
     @property
     def latency_s(self) -> float:
         return sum(step.latency_s for step in self.steps)
+
+    def step(self, kind: type[_Step]) -> _Step | None:
+        """The trace's step of this kind, or None when the arm skipped it."""
+        return next((step for step in self.steps if isinstance(step, kind)), None)
 
 
 def timed(call: Callable[[], _T]) -> tuple[_T, float]:

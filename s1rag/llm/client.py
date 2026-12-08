@@ -22,6 +22,8 @@ class Completion:
     output_tokens: int
     cost_usd: float
     latency_s: float
+    # True when the reply was replayed from the cache. Cost and latency are then the first call's.
+    cached: bool = False
 
 
 def complete(settings: Settings, spec: ModelSpec, messages: list[dict[str, str]]) -> Completion:

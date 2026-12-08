@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from s1rag.pipeline.route import Generator
-from s1rag.schemas import Question
+from s1rag.schemas import Generator, Question
 
 
 def oracle_route(question: Question) -> Generator:

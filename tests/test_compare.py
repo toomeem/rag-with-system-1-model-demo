@@ -5,8 +5,18 @@ from s1rag.demo.compare import Panel, comparison_table, panel_text, request_comp
 from s1rag.pipeline.generate import NOT_COVERED, Answer
 from s1rag.pipeline.rerank import RerankedChunk
 from s1rag.pipeline.retrieve import RetrievedChunk
+from s1rag.pipeline.route import FixedRoute, S1Route
 from s1rag.pipeline.run import QueryClients
-from s1rag.pipeline.trace import Trace, TraceStep
+from s1rag.pipeline.trace import (
+    AssignedRouteStep,
+    FilterStep,
+    GenerateStep,
+    S1RouteStep,
+    Trace,
+    TraceStep,
+    VerdictRecord,
+)
+from s1rag.schemas import RouteDecision
 from tests.support import chunk, settings_with_fake_keys
 
 _QUESTION = "Who is Lucia?"
@@ -16,16 +26,49 @@ def _trace(*steps: TraceStep, ingest_s1: bool | None = False) -> Trace:
     return Trace(question=_QUESTION, arm="arm", ingest_s1=ingest_s1, steps=list(steps))
 
 
-def _generate(model: str = "gpt-6.2-astra") -> TraceStep:
-    return TraceStep(
-        name="generate",
+def _generate(model: str = "gpt-6.2-astra") -> GenerateStep:
+    return GenerateStep(
         model=model,
-        inputs={},
-        outputs={},
+        prompt_version="generate_v1",
+        answer="",
+        citations=[],
+        not_covered=False,
         input_tokens=900,
         output_tokens=20,
         cost_usd=0.008,
         latency_s=2.0,
+    )
+
+
+def _verdict(url: str, *, relevant: bool, kept: bool, reason: str, cached: bool = False) -> VerdictRecord:
+    return VerdictRecord(
+        id=url,
+        url=url,
+        section_path=[],
+        source_role="primary",
+        relevance=0.5,
+        relevant=relevant,
+        reason=reason,
+        kept=kept,
+        cached=cached,
+    )
+
+
+def _s1_route(cached: bool = False) -> S1RouteStep:
+    return S1RouteStep(
+        model="gpt-6-luna",
+        generator="small",
+        decision=RouteDecision(complexity="simple", task_type="lookup", reason="One fact."),
+        prompt_version="route_v1",
+        cached=cached,
+        cost_usd=0.00003,
+        latency_s=0.4,
+    )
+
+
+def _filter(covered: bool, *verdicts: VerdictRecord) -> FilterStep:
+    return FilterStep(
+        model="gpt-6-luna", prompt_version="filter_v1", covered=covered, chunks=list(verdicts), latency_s=0.5
     )
 
 
@@ -66,30 +109,12 @@ class PanelTextTests(unittest.TestCase):
             _ranked("lucia", "https://gta.wiki/w/Lucia"),
         )
         answer = Answer("Six stars [1].", False, (1,), kept)
-        route = TraceStep(
-            name="route",
-            model="gpt-6-luna",
-            inputs={"routing": "s1"},
-            outputs={"generator": "small", "complexity": "simple", "task_type": "lookup", "reason": "One fact."},
-            latency_s=0.4,
-        )
-        filtered = TraceStep(
-            name="filter",
-            model="gpt-6-luna",
-            inputs={},
-            outputs={
-                "chunks": [
-                    {"url": kept[0].chunk.url, "relevant": True, "kept": True, "reason": "About GTA VI."},
-                    {
-                        "url": "https://gta.wiki/w/Wanted_Level_in_GTA_V",
-                        "relevant": False,
-                        "kept": False,
-                        "reason": "About GTA V.",
-                    },
-                    {"url": kept[1].chunk.url, "relevant": False, "kept": True, "reason": "A different subject."},
-                ]
-            },
-            latency_s=0.5,
+        route = _s1_route()
+        filtered = _filter(
+            True,
+            _verdict(kept[0].chunk.url, relevant=True, kept=True, reason="About GTA VI."),
+            _verdict("https://gta.wiki/w/Wanted_Level_in_GTA_V", relevant=False, kept=False, reason="About GTA V."),
+            _verdict(kept[1].chunk.url, relevant=False, kept=True, reason="A different subject."),
         )
         text = panel_text(Panel("All S1", "all_s1", answer, _trace(route, filtered, _generate("gpt-6.1-terra"))))
         self.assertIn("Route: gen_small. S1 called it simple, lookup: One fact.", text)
@@ -98,19 +123,47 @@ class PanelTextTests(unittest.TestCase):
         self.assertIn("[2] Lucia: not relevant, kept so the generator has 3 chunks. A different subject.", text)
         self.assertIn("S1 dropped 1:\n       Wanted_Level_in_GTA_V: About GTA V.", text)
 
-    def test_not_covered_names_the_missing_generator_call(self) -> None:
+    def test_an_assigned_route_names_who_picked_it(self) -> None:
+        route = AssignedRouteStep(routing="random", generator="large", latency_s=0.0)
+        text = panel_text(Panel("Random", "random_routing", Answer("Six.", False, (), ()), _trace(route, _generate())))
+        self.assertIn("Route: gen_large (random)", text)
+
+    def test_not_covered_shows_each_verdict_and_never_says_kept(self) -> None:
         answer = Answer(NOT_COVERED, True, (), ())
-        filtered = TraceStep(name="filter", inputs={}, outputs={"chunks": []}, cost_usd=0.001, latency_s=0.5)
+        filtered = _filter(
+            False,
+            _verdict("https://gta.wiki/w/Vice_City", relevant=False, kept=True, reason="About Vice City."),
+            _verdict("https://gta.wiki/w/Lucia", relevant=True, kept=True, reason="Names Lucia."),
+        )
         text = panel_text(Panel("All S1", "all_s1", answer, _trace(filtered)))
         self.assertIn(NOT_COVERED, text)
+        self.assertIn(
+            "S1 found 1 of 2 chunks relevant:\n"
+            "       Vice_City: not relevant. About Vice City.\n"
+            "       Lucia: relevant. Names Lucia.",
+            text,
+        )
+        self.assertNotIn("kept", text)
         self.assertIn("No generator call: S1 found too little to answer from.", text)
+
+    def test_cached_s1_calls_are_named_next_to_the_cost(self) -> None:
+        route = _s1_route(cached=True)
+        filtered = _filter(
+            True,
+            _verdict("https://gta.wiki/w/a", relevant=True, kept=True, reason="On topic.", cached=True),
+            _verdict("https://gta.wiki/w/b", relevant=True, kept=True, reason="On topic."),
+        )
+        text = panel_text(
+            Panel("All S1", "all_s1", Answer("Six.", False, (), ()), _trace(route, filtered, _generate())))
+        self.assertIn("(includes 2 cached S1 calls at their first-run cost and latency)", text)
 
 
 class ComparisonTableTests(unittest.TestCase):
     def test_runs_the_three_arms_in_panel_order(self) -> None:
         settings = settings_with_fake_keys()
 
-        def fake_answer(question, arm, called_settings, clients):
+        def fake_answer(question, routed, called_settings, clients):
+            arm = routed.name
             answer = Answer(arm, False, (), ())
             ingest_s1 = None if arm.startswith("closed") else False
             return answer, _trace(_generate(), ingest_s1=ingest_s1)
@@ -118,7 +171,11 @@ class ComparisonTableTests(unittest.TestCase):
         with patch("s1rag.demo.compare.answer", side_effect=fake_answer) as answer:
             panels = request_comparison(_QUESTION, settings, QueryClients(qdrant=object(), embedder=object()))
         self.assertEqual([panel.arm for panel in panels], ["closed_book_large", "baseline_large", "all_s1"])
-        self.assertEqual([call.args[1] for call in answer.call_args_list], [panel.arm for panel in panels])
+        self.assertEqual([call.args[1].name for call in answer.call_args_list], [panel.arm for panel in panels])
+        self.assertEqual(
+            [call.args[1].routing for call in answer.call_args_list],
+            [FixedRoute("large"), FixedRoute("large"), S1Route()],
+        )
         table = comparison_table(_QUESTION, panels)
         self.assertEqual(table.title.plain, _QUESTION)
         self.assertEqual(table.caption.plain, "Index build ingest_s1=False")

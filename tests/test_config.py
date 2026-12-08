@@ -1,6 +1,6 @@
 import unittest
 
-from s1rag.config import Settings
+from s1rag.config import ArmSettings, Settings
 
 
 class ApiKeyTests(unittest.TestCase):
@@ -18,6 +18,18 @@ class ApiKeyTests(unittest.TestCase):
         settings = Settings(openai_api_key="openai-test-key", openrouter_api_key="openrouter-test-key")
         with self.assertRaisesRegex(RuntimeError, "cohere"):
             settings.api_key("cohere")
+
+
+class ArmNameTests(unittest.TestCase):
+    def test_each_arm_is_named_by_its_key(self) -> None:
+        settings = Settings(openai_api_key="openai-test-key")
+        self.assertTrue(settings.arms)
+        self.assertEqual({key: arm.name for key, arm in settings.arms.items()}, {key: key for key in settings.arms})
+
+    def test_an_arm_named_for_a_different_key_is_rejected(self) -> None:
+        misnamed = {"closed_book_small": ArmSettings(name="closed_book_large", rag=False, routing="large")}
+        with self.assertRaisesRegex(ValueError, "arm closed_book_small is named closed_book_large"):
+            Settings(openai_api_key="openai-test-key", arms=misnamed)
 
 
 if __name__ == "__main__":

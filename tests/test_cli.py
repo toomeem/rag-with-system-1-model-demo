@@ -2,7 +2,7 @@ import unittest
 
 from s1rag.cli import format_answer
 from s1rag.pipeline.generate import read_answer
-from s1rag.pipeline.trace import Trace, TraceStep
+from s1rag.pipeline.trace import ContextStep, GenerateStep, Trace
 from tests.support import reranked
 
 
@@ -14,12 +14,13 @@ class FormatAnswerTests(unittest.TestCase):
             arm="baseline_large",
             ingest_s1=False,
             steps=[
-                TraceStep(name="context", inputs={}, outputs={}, latency_s=0.0),
-                TraceStep(
-                    name="generate",
+                ContextStep(chunk_ids=[], context="", latency_s=0.0),
+                GenerateStep(
                     model="gpt-6.2-astra",
-                    inputs={},
-                    outputs={},
+                    prompt_version="generate_v1",
+                    answer="From b [2].",
+                    citations=[2],
+                    not_covered=False,
                     input_tokens=900,
                     output_tokens=40,
                     cost_usd=0.0088,

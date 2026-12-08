@@ -84,9 +84,11 @@ Every metric is reported overall and broken down by question category, since S1'
 - 3 repeats per arm; report the mean with a 95% bootstrap confidence interval.
 - The judge comes from a different model family than the generators.
 - `gen_small` must be clearly a tier below `gen_large`; if the two score within a few points closed-book and with RAG, pick a weaker `gen_small`.
-- Cache S1, judge and ingestion LLM calls, keyed by model, prompt version, temperature, reasoning effort and input. A
-  repeat returns the stored completion and does not call the provider, so it costs nothing. Embeddings are not cached:
-  each index build and each run re-embeds.
+- Cache S1, judge and ingestion LLM calls, keyed by provider, model, prompt version, temperature, reasoning effort,
+  response schema and input. A repeat returns the stored completion without calling the provider, so re-running spends
+  nothing. It reports the cost and latency recorded on the first call and is marked cached in the trace, so an arm's
+  cost and latency do not depend on run order or cache state. Embeddings are not cached: each index build and each run
+  re-embeds.
 - Hand-check 30 judge verdicts against the snapshot pages.
 
 ---
@@ -274,6 +276,7 @@ ingest:
 store:
   qdrant_url: http://127.0.0.1:6333
   qdrant_path: s1rag/store/qdrant-server/storage   # server storage, not an embedded client path
+  llm_cache_path: s1rag/data/llm_cache.sqlite      # LLM call cache
 
 arms:                # each arm declares the index build it needs; the runner refuses
                      # to run an arm whose ingest_s1 doesn't match the current build
@@ -295,7 +298,7 @@ s1rag/
   llm/
     client.py             # LiteLLM wrapper: complete, complete_structured; retries; cost + latency
     embed.py              # OpenAI embeddings: batched, retried, cost-tracked
-    cache.py              # SQLite cache of LLM calls by (model, prompt_version, temperature, reasoning_effort, input hash)
+    cache.py              # SQLite cache of LLM calls by (provider, model, prompt_version, sampling, schema, input hash)
   ingest/
     snapshot.py           # crawl once -> data/snapshot/ (gzip HTML + manifest with source role)
     extract.py  chunk.py  quality.py
@@ -305,7 +308,7 @@ s1rag/
   pipeline/
     retrieve.py  rerank.py  s1_filter.py  route.py  context.py  generate.py
     trace.py              # one step's inputs, outputs, model, tokens, cost and latency
-    run.py                # answer(question, arm) -> Answer + Trace
+    run.py                # answer(question, routed arm) -> Answer + Trace
   evals/
     gen_questions.py      # draft questions from whole pages
     review.py             # CLI: accept / edit / reject; tag spoilers

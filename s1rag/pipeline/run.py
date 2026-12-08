@@ -1,10 +1,11 @@
-"""answer(question, arm) -> Answer + Trace for one pipeline configuration."""
+"""answer(question, routed) -> Answer + Trace for one pipeline configuration."""
 
 from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from typing import assert_never
 
 from openai import OpenAI
 from qdrant_client import QdrantClient
@@ -27,9 +28,23 @@ from s1rag.pipeline.generate import (
 )
 from s1rag.pipeline.rerank import RerankedChunk, request_rerank
 from s1rag.pipeline.retrieve import RetrievedChunk, retrieve_chunks
-from s1rag.pipeline.route import Generator, generator_for, request_route
+from s1rag.pipeline.route import AssignedRoute, FixedRoute, RoutedArm, Routing, S1Route, generator_for, request_route
 from s1rag.pipeline.s1_filter import Filtering, request_filter
-from s1rag.pipeline.trace import Trace, TraceStep, timed
+from s1rag.pipeline.trace import (
+    ContextStep,
+    FilterStep,
+    GenerateStep,
+    RerankStep,
+    RetrievedRecord,
+    AssignedRouteStep,
+    RetrieveStep,
+    S1RouteStep,
+    SourceRecord,
+    Trace,
+    TraceStep,
+    VerdictRecord,
+    timed,
+)
 
 
 @dataclass(frozen=True)
@@ -47,28 +62,20 @@ def open_query_clients(settings: Settings) -> Iterator[QueryClients]:
         qdrant.close()
 
 
-def answer(
-    question: str,
-    arm_name: str,
-    settings: Settings,
-    clients: QueryClients,
-    *,
-    route_to: Generator | None = None,
-) -> tuple[Answer, Trace]:
+def answer(question: str, routed: RoutedArm, settings: Settings, clients: QueryClients) -> tuple[Answer, Trace]:
     """Run one question through the arm's pipeline, calling the paid APIs each time.
 
-    route_to names the generator for an arm that routes by random or oracle. The caller
-    decides those, because they depend on other runs and on the question's labels.
+    Build routed with config_arm, or with assigned_arm for a random or oracle arm.
     """
-    arm = settings.arms[arm_name]
-    generator, route_steps = _route_step(question, arm_name, arm, settings, route_to)
+    arm = routed.arm
+    generator, route_steps = _route_step(question, settings, routed.routing)
     if arm.rag is False:
         result, generate_step = _closed_book_step(question, settings, generator)
         steps, ingest_s1 = [*route_steps, generate_step], None
     else:
         result, rag_steps = _answer_from_index(question, arm, settings, clients, generator)
         steps, ingest_s1 = [*route_steps, *rag_steps], read_ingest_s1(clients.qdrant)
-    return result, Trace(question=question, arm=arm_name, ingest_s1=ingest_s1, steps=steps)
+    return result, Trace(question=question, arm=routed.name, ingest_s1=ingest_s1, steps=steps)
 
 
 def _answer_from_index(
@@ -80,7 +87,7 @@ def _answer_from_index(
 ) -> tuple[Answer, list[TraceStep]]:
     candidates, retrieve_step = _retrieve_step(question, settings, clients)
     sources, rerank_step = _rerank_step(question, settings, candidates)
-    steps = [retrieve_step, rerank_step]
+    steps: list[TraceStep] = [retrieve_step, rerank_step]
     if arm.filter:
         filtering, filter_step = _filter_step(question, settings, sources)
         steps.append(filter_step)
@@ -93,61 +100,49 @@ def _answer_from_index(
     return result, [*steps, context_step, generate_step]
 
 
-def _route_step(
-    question: str,
-    arm_name: str,
-    arm: ArmSettings,
-    settings: Settings,
-    route_to: Generator | None,
-) -> tuple[ModelSpec, list[TraceStep]]:
-    """The arm's generator, and a trace step when the arm does not always use the same one."""
+def _route_step(question: str, settings: Settings, routing: Routing) -> tuple[ModelSpec, list[TraceStep]]:
+    """The generator, and a route step when the arm does not always use the same one."""
     generators = {"small": settings.models.gen_small, "large": settings.models.gen_large}
-    if arm.routing in ("random", "oracle"):
-        if route_to is None:
-            raise RuntimeError(f"arm {arm_name} routes by {arm.routing}, so the caller has to pass route_to")
-        step = TraceStep(name="route", inputs={"routing": arm.routing}, outputs={"generator": route_to}, latency_s=0.0)
-        return generators[route_to], [step]
-    if route_to is not None:
-        raise RuntimeError(f"arm {arm_name} routes by {arm.routing} and takes no route_to")
-    if arm.routing == "s1":
-        choice, step = _s1_route_step(question, settings)
-        return generators[choice], [step]
-    return generators[arm.routing], []
+    match routing:
+        case FixedRoute(generator):
+            return generators[generator], []
+        case AssignedRoute(generator, by):
+            return generators[generator], [AssignedRouteStep(routing=by, generator=generator, latency_s=0.0)]
+        case S1Route():
+            step = _s1_route_step(question, settings)
+            return generators[step.generator], [step]
+        case _:
+            assert_never(routing)
 
 
-def _s1_route_step(question: str, settings: Settings) -> tuple[Generator, TraceStep]:
+def _s1_route_step(question: str, settings: Settings) -> S1RouteStep:
     decision, completion = request_route(settings, question)
-    choice = generator_for(decision)
-    step = TraceStep(
-        name="route",
+    return S1RouteStep(
+        generator=generator_for(decision),
+        decision=decision,
+        prompt_version=route.PROMPT_VERSION,
+        cached=completion.cached,
         model=completion.model,
-        inputs={"routing": "s1", "question": question, "prompt_version": route.PROMPT_VERSION},
-        outputs={"generator": choice, **decision.model_dump()},
         input_tokens=completion.input_tokens,
         output_tokens=completion.output_tokens,
         cost_usd=completion.cost_usd,
         latency_s=completion.latency_s,
     )
-    return choice, step
 
 
 def _retrieve_step(
     question: str,
     settings: Settings,
     clients: QueryClients,
-) -> tuple[list[RetrievedChunk], TraceStep]:
+) -> tuple[list[RetrievedChunk], RetrieveStep]:
     (candidates, usage), latency_s = timed(
         lambda: retrieve_chunks(clients.qdrant, clients.embedder, settings, question)
     )
-    step = TraceStep(
-        name="retrieve",
+    step = RetrieveStep(
         model=usage.model,
-        inputs={
-            "question": question,
-            "dense_k": settings.retrieval.dense_k,
-            "sparse_k": settings.retrieval.sparse_k,
-        },
-        outputs={"chunks": [{"id": chunk.id, "url": chunk.url, "score": chunk.score} for chunk in candidates]},
+        dense_k=settings.retrieval.dense_k,
+        sparse_k=settings.retrieval.sparse_k,
+        chunks=[RetrievedRecord(id=chunk.id, url=chunk.url, score=chunk.score) for chunk in candidates],
         input_tokens=usage.tokens,
         cost_usd=usage.cost_usd,
         latency_s=latency_s,
@@ -159,17 +154,13 @@ def _rerank_step(
     question: str,
     settings: Settings,
     candidates: list[RetrievedChunk],
-) -> tuple[list[RerankedChunk], TraceStep]:
+) -> tuple[list[RerankedChunk], RerankStep]:
     reranking, latency_s = timed(lambda: request_rerank(settings, question, candidates))
-    step = TraceStep(
-        name="rerank",
+    step = RerankStep(
         model=reranking.model,
-        inputs={
-            "question": question,
-            "candidate_ids": [chunk.id for chunk in candidates],
-            "keep": settings.reranker.keep,
-        },
-        outputs={"chunks": [_source_record(ranked) for ranked in reranking.chunks]},
+        candidate_ids=[chunk.id for chunk in candidates],
+        keep=settings.reranker.keep,
+        chunks=[_source_record(ranked) for ranked in reranking.chunks],
         input_tokens=reranking.tokens,
         cost_usd=reranking.cost_usd,
         latency_s=latency_s,
@@ -177,56 +168,50 @@ def _rerank_step(
     return reranking.chunks, step
 
 
-def _source_record(ranked: RerankedChunk) -> dict[str, object]:
+def _source_record(ranked: RerankedChunk) -> SourceRecord:
     chunk = ranked.chunk
-    return {
-        "id": chunk.id,
-        "url": chunk.url,
-        "section_path": list(chunk.section_path),
-        "source_role": chunk.source_role,
-        "relevance": ranked.relevance,
-    }
+    return SourceRecord(
+        id=chunk.id,
+        url=chunk.url,
+        section_path=list(chunk.section_path),
+        source_role=chunk.source_role,
+        relevance=ranked.relevance,
+    )
 
 
 def _filter_step(
     question: str,
     settings: Settings,
     reranked: list[RerankedChunk],
-) -> tuple[Filtering, TraceStep]:
-    # The calls run side by side, so the step took as long as the batch, not the sum of the calls.
-    filtering, latency_s = timed(lambda: request_filter(settings, question, reranked))
-    step = TraceStep(
-        name="filter",
+) -> tuple[Filtering, FilterStep]:
+    filtering = request_filter(settings, question, reranked)
+    step = FilterStep(
         model=filtering.model,
-        inputs={
-            "question": question,
-            "prompt_version": s1_filter.PROMPT_VERSION,
-            "chunk_ids": [ranked.chunk.id for ranked in reranked],
-        },
-        outputs={
-            "covered": filtering.covered,
-            "chunks": [
-                {**_source_record(chunk.ranked), "relevant": chunk.relevant, "reason": chunk.reason, "kept": chunk.kept}
-                for chunk in filtering.chunks
-            ],
-        },
+        prompt_version=s1_filter.PROMPT_VERSION,
+        covered=filtering.covered,
+        chunks=[
+            VerdictRecord(
+                **_source_record(chunk.ranked).model_dump(),
+                relevant=chunk.relevant,
+                reason=chunk.reason,
+                kept=chunk.kept,
+                cached=chunk.cached,
+            )
+            for chunk in filtering.chunks
+        ],
         input_tokens=filtering.input_tokens,
         output_tokens=filtering.output_tokens,
         cost_usd=filtering.cost_usd,
-        latency_s=latency_s,
+        # From the calls, not a wall clock, so cached verdicts report the latency they first took.
+        latency_s=filtering.latency_s,
     )
     return filtering, step
 
 
-def _context_step(sources: list[RerankedChunk]) -> tuple[str, TraceStep]:
+def _context_step(sources: list[RerankedChunk]) -> tuple[str, ContextStep]:
     chunks = [ranked.chunk for ranked in sources]
     context, latency_s = timed(lambda: build_context(chunks))
-    step = TraceStep(
-        name="context",
-        inputs={"chunk_ids": [chunk.id for chunk in chunks]},
-        outputs={"context": context},
-        latency_s=latency_s,
-    )
+    step = ContextStep(chunk_ids=[chunk.id for chunk in chunks], context=context, latency_s=latency_s)
     return context, step
 
 
@@ -236,29 +221,26 @@ def _generate_step(
     generator: ModelSpec,
     context: str,
     sources: list[RerankedChunk],
-) -> tuple[Answer, TraceStep]:
+) -> tuple[Answer, GenerateStep]:
     completion = request_generation(settings, generator, question, context)
     result = read_answer(completion.text, sources)
-    return result, _generation_record(question, PROMPT_VERSION, result, completion)
+    return result, _generation_record(PROMPT_VERSION, result, completion)
 
 
-def _closed_book_step(question: str, settings: Settings, generator: ModelSpec) -> tuple[Answer, TraceStep]:
+def _closed_book_step(question: str, settings: Settings, generator: ModelSpec) -> tuple[Answer, GenerateStep]:
     completion = request_closed_book(settings, generator, question)
     # With no sources there is nothing to cite and no agreed "not covered" sentence to look for.
     result = Answer(text=completion.text, not_covered=False, citations=(), sources=())
-    return result, _generation_record(question, CLOSED_BOOK_PROMPT_VERSION, result, completion)
+    return result, _generation_record(CLOSED_BOOK_PROMPT_VERSION, result, completion)
 
 
-def _generation_record(question: str, prompt_version: str, result: Answer, completion: Completion) -> TraceStep:
-    return TraceStep(
-        name="generate",
+def _generation_record(prompt_version: str, result: Answer, completion: Completion) -> GenerateStep:
+    return GenerateStep(
         model=completion.model,
-        inputs={"question": question, "prompt_version": prompt_version},
-        outputs={
-            "answer": result.text,
-            "citations": list(result.citations),
-            "not_covered": result.not_covered,
-        },
+        prompt_version=prompt_version,
+        answer=result.text,
+        citations=list(result.citations),
+        not_covered=result.not_covered,
         input_tokens=completion.input_tokens,
         output_tokens=completion.output_tokens,
         cost_usd=completion.cost_usd,

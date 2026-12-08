@@ -4,6 +4,8 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+Generator = Literal["small", "large"]
+
 
 class RouteDecision(BaseModel):
     complexity: Literal["simple", "moderate", "complex"]

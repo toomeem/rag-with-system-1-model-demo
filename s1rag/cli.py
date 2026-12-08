@@ -10,6 +10,7 @@ from s1rag.demo.compare import comparison_table, request_comparison
 from s1rag.ingest.index import rebuild_index
 from s1rag.ingest.snapshot import run_snapshot
 from s1rag.pipeline.generate import Answer
+from s1rag.pipeline.route import config_arm
 from s1rag.pipeline.run import answer, open_query_clients
 from s1rag.pipeline.trace import Trace, TraceStep
 
@@ -52,7 +53,7 @@ def ask(
     """Answer one question from the index with gen_large, citing numbered sources."""
     settings = load_settings()
     with open_query_clients(settings) as clients:
-        result, trace = answer(question, ASK_ARM, settings, clients)
+        result, trace = answer(question, config_arm(settings, ASK_ARM), settings, clients)
     typer.echo(trace.model_dump_json(indent=2) if show_trace else format_answer(result, trace))
 
 

@@ -6,6 +6,7 @@ from s1rag.llm.client import Completion
 from s1rag.llm.embed import EmbeddingUsage
 from s1rag.pipeline.generate import NOT_COVERED
 from s1rag.pipeline.rerank import RerankedChunk, Reranking
+from s1rag.pipeline.route import assigned_arm, config_arm
 from s1rag.pipeline.run import QueryClients, answer
 from s1rag.pipeline.s1_filter import read_filtering
 from s1rag.schemas import RelevanceVerdict, RouteDecision
@@ -41,7 +42,9 @@ def _verdict(relevant: bool, reason: str) -> tuple[RelevanceVerdict, Completion]
 class RouteHookTests(unittest.TestCase):
     def setUp(self) -> None:
         self.settings = settings_with_fake_keys()
-        self.settings.arms["random_routing"] = ArmSettings(ingest_s1=False, filter=False, routing="random")
+        self.settings.arms["random_routing"] = ArmSettings(
+            name="random_routing", ingest_s1=False, filter=False, routing="random"
+        )
         usage = EmbeddingUsage(model="text-embedding-3-large", requests=1, tokens=5)
         self.calls = _start_patches(
             self,
@@ -51,21 +54,14 @@ class RouteHookTests(unittest.TestCase):
             read_ingest_s1=False,
         )
 
-    def test_the_callers_route_picks_the_generator_and_is_traced(self) -> None:
-        _result, trace = answer(_QUESTION, "random_routing", self.settings, _CLIENTS, route_to="large")
+    def test_an_assigned_route_picks_the_generator_and_is_traced(self) -> None:
+        routed = assigned_arm(self.settings, "random_routing", "large")
+        _result, trace = answer(_QUESTION, routed, self.settings, _CLIENTS)
         self.assertEqual(self.calls["request_generation"].call_args.args[1], self.settings.models.gen_large)
         route = trace.steps[0]
-        self.assertEqual((route.name, route.model), ("route", None))
-        self.assertEqual(route.inputs, {"routing": "random"})
-        self.assertEqual(route.outputs, {"generator": "large"})
-
-    def test_an_arm_routed_by_the_caller_needs_a_route(self) -> None:
-        with self.assertRaisesRegex(RuntimeError, "random_routing routes by random"):
-            answer(_QUESTION, "random_routing", self.settings, _CLIENTS)
-
-    def test_an_arm_that_routes_itself_takes_no_route(self) -> None:
-        with self.assertRaisesRegex(RuntimeError, "baseline_large routes by large"):
-            answer(_QUESTION, "baseline_large", self.settings, _CLIENTS, route_to="small")
+        self.assertEqual((route.name, route.model, route.routing, route.generator), ("route", None, "random", "large"))
+        self.assertEqual(trace.arm, "random_routing")
+        self.assertEqual(type(trace).model_validate_json(trace.model_dump_json()), trace)
 
 
 class ClosedBookTests(unittest.TestCase):
@@ -73,7 +69,8 @@ class ClosedBookTests(unittest.TestCase):
         self.settings = settings_with_fake_keys()
         completion = Completion("Lucia is from Liberty City.", "gpt-6.2-astra", 60, 12, 0.00096, 1.2)
         self.calls = _start_patches(self, request_closed_book=completion)
-        self.result, self.trace = answer(_QUESTION, "closed_book_large", self.settings, _CLIENTS)
+        self.result, self.trace = answer(_QUESTION, config_arm(self.settings, "closed_book_large"), self.settings,
+                                         _CLIENTS)
 
     def test_the_generator_answers_without_retrieval(self) -> None:
         self.assertEqual(
@@ -87,8 +84,8 @@ class ClosedBookTests(unittest.TestCase):
         self.assertIsNone(self.trace.ingest_s1)
         (generate,) = self.trace.steps
         self.assertEqual((generate.name, generate.model), ("generate", "gpt-6.2-astra"))
-        self.assertEqual(generate.inputs["prompt_version"], "closed_book_v1")
-        self.assertEqual(generate.outputs["answer"], "Lucia is from Liberty City.")
+        self.assertEqual(generate.prompt_version, "closed_book_v1")
+        self.assertEqual(generate.answer, "Lucia is from Liberty City.")
         self.assertAlmostEqual(self.trace.cost_usd, 0.00096)
 
 
@@ -113,7 +110,7 @@ class AllS1Tests(unittest.TestCase):
             request_generation=Completion("Lucia is a protagonist [3].", "gpt-6.1-terra", 700, 30, 0.00085, 2.0),
             read_ingest_s1=False,
         )
-        self.result, self.trace = answer(_QUESTION, "all_s1", self.settings, _CLIENTS)
+        self.result, self.trace = answer(_QUESTION, config_arm(self.settings, "all_s1"), self.settings, _CLIENTS)
 
     def test_a_simple_question_goes_to_the_small_generator(self) -> None:
         self.assertEqual(self.calls["request_route"].call_args.args, (self.settings, _QUESTION))
@@ -133,24 +130,41 @@ class AllS1Tests(unittest.TestCase):
             ["route", "retrieve", "rerank", "filter", "context", "generate"],
         )
         route, _retrieve, _rerank, filtered, context, _generate = self.trace.steps
-        self.assertEqual(route.model, "gpt-6-luna")
-        self.assertEqual(route.inputs["prompt_version"], "route_v1")
-        self.assertEqual(
-            route.outputs,
-            {"generator": "small", "complexity": "simple", "task_type": "lookup", "reason": "One fact."},
-        )
-        self.assertEqual(filtered.inputs["prompt_version"], "filter_v1")
-        self.assertEqual(filtered.inputs["chunk_ids"], ["a", "b", "c", "d"])
-        self.assertIs(filtered.outputs["covered"], True)
-        dropped = filtered.outputs["chunks"][1]
-        self.assertEqual((dropped["id"], dropped["relevant"], dropped["kept"]), ("b", False, False))
-        self.assertEqual(dropped["reason"], "About GTA V.")
+        self.assertEqual((route.model, route.routing, route.generator), ("gpt-6-luna", "s1", "small"))
+        self.assertEqual(route.prompt_version, "route_v1")
+        self.assertEqual(route.decision, RouteDecision(complexity="simple", task_type="lookup", reason="One fact."))
+        self.assertFalse(route.cached)
+        self.assertEqual(filtered.prompt_version, "filter_v1")
+        self.assertEqual([verdict.id for verdict in filtered.chunks], ["a", "b", "c", "d"])
+        self.assertIs(filtered.covered, True)
+        dropped = filtered.chunks[1]
+        self.assertEqual((dropped.id, dropped.relevant, dropped.kept, dropped.cached), ("b", False, False, False))
+        self.assertEqual(dropped.reason, "About GTA V.")
         self.assertEqual((filtered.input_tokens, filtered.output_tokens), (2000, 80))
-        self.assertEqual(context.inputs["chunk_ids"], ["a", "c", "d"])
+        self.assertEqual(filtered.latency_s, 0.4)
+        self.assertEqual(context.chunk_ids, ["a", "c", "d"])
 
     def test_s1_calls_are_part_of_the_cost(self) -> None:
         expected = 0.00003 + 5 * 0.13 / 1_000_000 + 0.00006 + 4 * 0.00006 + 0.00085
         self.assertAlmostEqual(self.trace.cost_usd, expected)
+
+
+class CachedS1RouteTests(unittest.TestCase):
+    def test_a_cached_route_keeps_its_first_run_cost_and_is_marked_cached(self) -> None:
+        settings = settings_with_fake_keys()
+        settings.arms["closed_book_s1"] = ArmSettings(name="closed_book_s1", rag=False, routing="s1")
+        decision = RouteDecision(complexity="complex", task_type="compare", reason="Two pages.")
+        completion = Completion("{}", "gpt-6-luna", 200, 25, 0.00003, 0.5, cached=True)
+        _start_patches(
+            self,
+            request_route=(decision, completion),
+            request_closed_book=Completion("Lucia.", "gpt-6.2-astra", 60, 12, 0.00096, 1.2),
+        )
+        _result, trace = answer(_QUESTION, config_arm(settings, "closed_book_s1"), settings, _CLIENTS)
+        route = trace.steps[0]
+        self.assertTrue(route.cached)
+        self.assertEqual((route.cost_usd, route.latency_s), (0.00003, 0.5))
+        self.assertAlmostEqual(trace.cost_usd, 0.00003 + 0.00096)
 
 
 class FilterNotCoveredTests(unittest.TestCase):
@@ -166,13 +180,13 @@ class FilterNotCoveredTests(unittest.TestCase):
             request_filter=read_filtering(sources, verdicts, "gpt-6-luna"),
             read_ingest_s1=False,
         )
-        result, trace = answer(_QUESTION, "small_s1", settings, _CLIENTS)
+        result, trace = answer(_QUESTION, config_arm(settings, "small_s1"), settings, _CLIENTS)
         calls["request_generation"].assert_not_called()
         self.assertEqual(result.text, NOT_COVERED)
         self.assertTrue(result.not_covered)
         self.assertEqual([ranked.chunk.id for ranked in result.sources], ["a", "b", "d"])
         self.assertEqual([step.name for step in trace.steps], ["retrieve", "rerank", "filter"])
-        self.assertIs(trace.steps[-1].outputs["covered"], False)
+        self.assertIs(trace.steps[-1].covered, False)
 
 
 class AnswerTests(unittest.TestCase):
@@ -190,7 +204,8 @@ class AnswerTests(unittest.TestCase):
             request_generation=completion,
             read_ingest_s1=False,
         )
-        self.result, self.trace = answer(_QUESTION, "baseline_large", self.settings, _CLIENTS)
+        self.result, self.trace = answer(_QUESTION, config_arm(self.settings, "baseline_large"), self.settings,
+                                         _CLIENTS)
 
     def test_answer_cites_into_the_reranked_sources(self) -> None:
         self.assertEqual(self.result.text, "Lucia is a protagonist [2].")
@@ -219,14 +234,14 @@ class AnswerTests(unittest.TestCase):
     def test_trace_steps_carry_tokens_cost_and_outputs(self) -> None:
         retrieve, rerank, context, generate = self.trace.steps
         self.assertEqual(retrieve.input_tokens, 5)
-        self.assertEqual([record["id"] for record in retrieve.outputs["chunks"]], ["a", "b", "c"])
-        self.assertEqual(rerank.inputs["candidate_ids"], ["a", "b", "c"])
-        self.assertEqual(rerank.outputs["chunks"][0]["source_role"], "distractor")
-        self.assertEqual(rerank.outputs["chunks"][0]["relevance"], 0.9)
-        self.assertEqual(context.outputs["context"], self.calls["request_generation"].call_args.args[3])
-        self.assertEqual(generate.inputs["prompt_version"], "generate_v1")
+        self.assertEqual([record.id for record in retrieve.chunks], ["a", "b", "c"])
+        self.assertEqual(rerank.candidate_ids, ["a", "b", "c"])
+        self.assertEqual(rerank.chunks[0].source_role, "distractor")
+        self.assertEqual(rerank.chunks[0].relevance, 0.9)
+        self.assertEqual(context.context, self.calls["request_generation"].call_args.args[3])
+        self.assertEqual(generate.prompt_version, "generate_v1")
         self.assertEqual((generate.input_tokens, generate.output_tokens), (900, 40))
-        self.assertEqual(generate.outputs["citations"], [2])
+        self.assertEqual(generate.citations, [2])
         self.assertEqual(generate.latency_s, 3.5)
 
     def test_trace_totals_add_up_the_steps(self) -> None:

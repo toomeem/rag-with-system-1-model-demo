@@ -94,10 +94,11 @@ class StoreSettings(BaseModel):
         validate_default=True,
     )
     qdrant_url: str | None = None
+    llm_cache_path: Path = Field(default=Path("s1rag/data/llm_cache.sqlite"), validate_default=True)
 
-    @field_validator("qdrant_path", mode="after")
+    @field_validator("qdrant_path", "llm_cache_path", mode="after")
     @classmethod
-    def resolve_qdrant_path(cls, path: Path) -> Path:
+    def resolve_repo_paths(cls, path: Path) -> Path:
         return _resolve_repo_path(path)
 
 
@@ -111,6 +112,8 @@ class ArmSettings(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    # The arm's key under arms. Settings fills it in, so an arm's name and settings cannot come apart.
+    name: str
     rag: bool | None = None
     # The caller decides random and oracle routes and hands each one to the pipeline.
     routing: Literal["small", "large", "s1", "random", "oracle"]
@@ -138,6 +141,21 @@ class Settings(BaseSettings):
         env_nested_delimiter="__",
         extra="ignore",
     )
+
+    @field_validator("arms", mode="before")
+    @classmethod
+    def name_each_arm(cls, arms: object) -> object:
+        if not isinstance(arms, dict):
+            return arms
+        return {key: {"name": key, **arm} if isinstance(arm, dict) else arm for key, arm in arms.items()}
+
+    @field_validator("arms", mode="after")
+    @classmethod
+    def reject_misnamed_arms(cls, arms: dict[str, ArmSettings]) -> dict[str, ArmSettings]:
+        for key, arm in arms.items():
+            if arm.name != key:
+                raise ValueError(f"arm {key} is named {arm.name}")
+        return arms
 
     @classmethod
     def settings_customise_sources(

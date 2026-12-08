@@ -11,9 +11,10 @@ from rich.text import Text
 
 from s1rag.config import Settings
 from s1rag.pipeline.generate import Answer
+from s1rag.pipeline.route import config_arm
 from s1rag.pipeline.run import QueryClients, answer
 from s1rag.pipeline.s1_filter import MIN_KEPT
-from s1rag.pipeline.trace import Trace, TraceStep
+from s1rag.pipeline.trace import AssignedRouteStep, FilterStep, GenerateStep, S1RouteStep, Trace, VerdictRecord
 
 # Title and arm of each panel, left to right.
 PANELS = (("Closed book", "closed_book_large"), ("Baseline", "baseline_large"), ("All S1", "all_s1"))
@@ -32,7 +33,7 @@ def request_comparison(question: str, settings: Settings, clients: QueryClients)
 
     def request_panel(panel: tuple[str, str]) -> Panel:
         title, arm = panel
-        result, trace = answer(question, arm, settings, clients)
+        result, trace = answer(question, config_arm(settings, arm), settings, clients)
         return Panel(title, arm, result, trace)
 
     # The audience waits for the slowest arm, not for all three in turn.
@@ -51,12 +52,12 @@ def comparison_table(question: str, panels: list[Panel]) -> Table:
 
 def panel_text(panel: Panel) -> str:
     """What one panel shows, top to bottom: route, answer, chunks, then cost and latency."""
-    steps = {step.name: step for step in panel.trace.steps}
+    trace = panel.trace
     parts = [
-        _route_line(steps.get("route")),
+        _route_line(trace),
         panel.answer.text,
-        _chunk_lines(panel.answer, steps.get("filter")),
-        _cost_line(panel.trace, steps.get("generate")),
+        _chunk_lines(panel.answer, trace.step(FilterStep)),
+        _cost_line(trace),
     ]
     return "\n\n".join(part for part in parts if part)
 
@@ -66,33 +67,45 @@ def _build_note(panels: list[Panel]) -> str:
     return "Index build ingest_s1=" + ", ".join(str(build) for build in sorted(builds))
 
 
-def _route_line(step: TraceStep | None) -> str:
-    if step is None:
-        return ""
-    outputs = step.outputs
-    if "complexity" not in outputs:
-        return f"Route: gen_{outputs['generator']} ({step.inputs['routing']})"
-    return (
-        f"Route: gen_{outputs['generator']}. "
-        f"S1 called it {outputs['complexity']}, {outputs['task_type']}: {outputs['reason']}"
-    )
+def _route_line(trace: Trace) -> str:
+    s1_step, assigned_step = trace.step(S1RouteStep), trace.step(AssignedRouteStep)
+    if s1_step is not None:
+        decision = s1_step.decision
+        return (
+            f"Route: gen_{s1_step.generator}. "
+            f"S1 called it {decision.complexity}, {decision.task_type}: {decision.reason}"
+        )
+    if assigned_step is not None:
+        return f"Route: gen_{assigned_step.generator} ({assigned_step.routing})"
+    return ""
 
 
-def _chunk_lines(result: Answer, filter_step: TraceStep | None) -> str:
+def _chunk_lines(result: Answer, filter_step: FilterStep | None) -> str:
     if filter_step is None:
         if not result.sources:
             return ""
         lines = [_source_line(number, ranked.chunk.url, result) for number, ranked in enumerate(result.sources, 1)]
         return "\n".join(["Sources (* cited):", *lines])
-    verdicts = filter_step.outputs["chunks"]
-    kept = [verdict for verdict in verdicts if verdict["kept"]]
-    dropped = [verdict for verdict in verdicts if not verdict["kept"]]
-    lines = [f"S1 kept {len(kept)} of {len(verdicts)} chunks (* cited):"]
+    if not filter_step.covered:
+        return _not_covered_lines(filter_step.chunks)
+    kept = [verdict for verdict in filter_step.chunks if verdict.kept]
+    dropped = [verdict for verdict in filter_step.chunks if not verdict.kept]
+    lines = [f"S1 kept {len(kept)} of {len(filter_step.chunks)} chunks (* cited):"]
     for number, verdict in enumerate(kept, 1):
-        lines.append(f"{_source_line(number, verdict['url'], result)}: {_kept_reason(verdict)}")
+        lines.append(f"{_source_line(number, verdict.url, result)}: {_kept_reason(verdict)}")
     if dropped:
         lines.append(f"S1 dropped {len(dropped)}:")
-    lines += [f"       {_short_url(verdict['url'])}: {verdict['reason']}" for verdict in dropped]
+    lines += [f"       {_short_url(verdict.url)}: {verdict.reason}" for verdict in dropped]
+    return "\n".join(lines)
+
+
+def _not_covered_lines(verdicts: list[VerdictRecord]) -> str:
+    """No generator ran, so nothing was kept for it. Show what S1 thought of each chunk."""
+    relevant = sum(verdict.relevant for verdict in verdicts)
+    lines = [f"S1 found {relevant} of {len(verdicts)} chunks relevant:"]
+    for verdict in verdicts:
+        label = "relevant" if verdict.relevant else "not relevant"
+        lines.append(f"       {_short_url(verdict.url)}: {label}. {verdict.reason}")
     return "\n".join(lines)
 
 
@@ -100,10 +113,10 @@ def _source_line(number: int, url: str, result: Answer) -> str:
     return f"{'*' if number in result.citations else ' '} {f'[{number}]':>4} {_short_url(url)}"
 
 
-def _kept_reason(verdict: dict[str, object]) -> str:
-    if verdict["relevant"]:
-        return str(verdict["reason"])
-    return f"not relevant, kept so the generator has {MIN_KEPT} chunks. {verdict['reason']}"
+def _kept_reason(verdict: VerdictRecord) -> str:
+    if verdict.relevant:
+        return verdict.reason
+    return f"not relevant, kept so the generator has {MIN_KEPT} chunks. {verdict.reason}"
 
 
 def _short_url(url: str) -> str:
@@ -113,8 +126,20 @@ def _short_url(url: str) -> str:
     return f"{page}#{parts.fragment}" if parts.fragment else page
 
 
-def _cost_line(trace: Trace, generate_step: TraceStep | None) -> str:
+def _cost_line(trace: Trace) -> str:
     total = f"${trace.cost_usd:.4f} in {trace.latency_s:.1f}s"
+    replayed = _cached_s1_calls(trace)
+    if replayed:
+        # The audience should know the numbers are the first run's, not what this run just spent.
+        total += f" (includes {replayed} cached S1 calls at their first-run cost and latency)"
+    generate_step = trace.step(GenerateStep)
     if generate_step is None:
         return f"{total}. No generator call: S1 found too little to answer from."
     return f"{total}. {generate_step.model} read {generate_step.input_tokens} tokens."
+
+
+def _cached_s1_calls(trace: Trace) -> int:
+    route_step, filter_step = trace.step(S1RouteStep), trace.step(FilterStep)
+    routed = int(route_step is not None and route_step.cached)
+    filtered = 0 if filter_step is None else sum(verdict.cached for verdict in filter_step.chunks)
+    return routed + filtered

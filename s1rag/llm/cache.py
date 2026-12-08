@@ -1,4 +1,4 @@
-"""SQLite cache of LLM calls keyed by (model, prompt_version, temperature, reasoning_effort, input hash)."""
+"""SQLite cache of LLM calls keyed by the request: provider, model, prompt version, sampling, schema and input."""
 
 from __future__ import annotations
 
@@ -14,8 +14,9 @@ from typing import TypeVar
 
 from pydantic import BaseModel
 
-from s1rag.config import REPO_ROOT, ModelSpec, Settings
+from s1rag.config import ModelSpec, Settings
 from s1rag.llm.client import Completion, complete_structured, temperature_for
+from s1rag.prompts import Prompt
 
 _Schema = TypeVar("_Schema", bound=BaseModel)
 _LOCK = threading.Lock()
@@ -23,22 +24,24 @@ _LOCK = threading.Lock()
 
 @dataclass(frozen=True)
 class CacheKey:
+    provider: str
     model: str
     prompt_version: str
     temperature: float
     # SQLite treats NULLs in a primary key as distinct, so "no reasoning_effort" is stored as "".
     reasoning_effort: str
+    # A changed response schema must miss, or a stored reply could fail validation or be silently stale.
+    schema_hash: str
     input_hash: str
-
-
-def llm_cache_path() -> Path:
-    return REPO_ROOT / "s1rag/data/llm_cache.sqlite"
 
 
 def input_hash(messages: list[dict[str, str]]) -> str:
     """The hash of the rendered messages. The prompt version is a separate part of the key."""
-    payload = json.dumps(messages, ensure_ascii=False, separators=(",", ":"))
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    return _sha256(json.dumps(messages, ensure_ascii=False, separators=(",", ":")))
+
+
+def schema_hash(schema: type[BaseModel]) -> str:
+    return _sha256(json.dumps(schema.model_json_schema(), sort_keys=True, separators=(",", ":")))
 
 
 def cache_key(
@@ -46,83 +49,104 @@ def cache_key(
         spec: ModelSpec,
         prompt_version: str,
         messages: list[dict[str, str]],
+        schema: type[BaseModel],
 ) -> CacheKey:
     """The key for this call. Sampling settings are in it so a config change never serves a stale reply."""
     return CacheKey(
+        provider=spec.provider,
         model=spec.model,
         prompt_version=prompt_version,
         temperature=temperature_for(settings, spec),
         reasoning_effort=spec.reasoning_effort or "",
+        schema_hash=schema_hash(schema),
         input_hash=input_hash(messages),
     )
 
 
-def read_cached_completion(key: CacheKey) -> Completion | None:
-    """The stored completion, or None."""
-    with _LOCK, _connection() as connection:
+def read_cached_completion(path: Path, key: CacheKey) -> Completion | None:
+    """The stored completion, or None. Never creates the cache file."""
+    if not path.exists():
+        return None
+    with _LOCK, _open_read_only(path) as connection:
         row = connection.execute(
             """
-            SELECT text, input_tokens, output_tokens
+            SELECT text, input_tokens, output_tokens, cost_usd, latency_s
             FROM completions
-            WHERE model = ?
+            WHERE provider = ?
+              AND model = ?
               AND prompt_version = ?
               AND temperature = ?
               AND reasoning_effort = ?
+              AND schema_hash = ?
               AND input_hash = ?
             """,
             astuple(key),
         ).fetchone()
     if row is None:
         return None
-    text, input_tokens, output_tokens = row
-    return Completion(
-        text=text,
-        model=key.model,
-        input_tokens=input_tokens,
-        output_tokens=output_tokens,
-        # The first run already reported this call's cost. Reporting it again on a re-run would
-        # bill the same provider call twice. Token counts stay, since they describe the prompt.
-        cost_usd=0.0,
-        latency_s=0.0,
-    )
+    text, input_tokens, output_tokens, cost_usd, latency_s = row
+    # The first call's cost and latency are replayed so an arm's reported numbers do not depend on
+    # which arm ran first or on the cache state. The provider is not billed again.
+    return Completion(text, key.model, input_tokens, output_tokens, cost_usd, latency_s, cached=True)
 
 
-def store_completion(key: CacheKey, completion: Completion) -> None:
-    """Remember one provider reply. If the key is already stored, the earlier reply is kept."""
-    with _LOCK, _connection() as connection:
+def store_completion(path: Path, key: CacheKey, completion: Completion) -> None:
+    """Remember one provider reply, creating the cache if needed. An already stored key keeps its reply."""
+    with _LOCK, _open_creating_table(path) as connection:
         connection.execute(
             """
             INSERT OR IGNORE INTO completions
-            (model, prompt_version, temperature, reasoning_effort, input_hash,
-             text, input_tokens, output_tokens)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            (provider, model, prompt_version, temperature, reasoning_effort, schema_hash, input_hash,
+             text, input_tokens, output_tokens, cost_usd, latency_s)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (*astuple(key), completion.text, completion.input_tokens, completion.output_tokens),
+            (
+                *astuple(key),
+                completion.text,
+                completion.input_tokens,
+                completion.output_tokens,
+                completion.cost_usd,
+                completion.latency_s,
+            ),
         )
 
 
 def complete_structured_cached(
         settings: Settings,
         spec: ModelSpec,
-        prompt_version: str,
-        messages: list[dict[str, str]],
+        prompt: Prompt,
+        fields: dict[str, str],
         schema: type[_Schema],
 ) -> tuple[_Schema, Completion]:
-    """Return the stored reply for this call. Call the provider, and store the reply, only on a miss."""
-    key = cache_key(settings, spec, prompt_version, messages)
-    stored = read_cached_completion(key)
+    """Render the prompt and return the stored reply. Call the provider, and store the reply, only on a miss."""
+    messages = prompt.messages(**fields)
+    key = cache_key(settings, spec, prompt.version, messages, schema)
+    path = settings.store.llm_cache_path
+    stored = read_cached_completion(path, key)
     if stored is not None:
         return schema.model_validate_json(stored.text), stored
     # No lock is held across the provider call: that would serialize the filter's thread pool.
     # Two threads missing on one key both call the provider, and the first stored reply wins.
     parsed, completion = complete_structured(settings, spec, messages, schema)
-    store_completion(key, completion)
+    store_completion(path, key, completion)
     return parsed, completion
 
 
+def _sha256(payload: str) -> str:
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
 @contextmanager
-def _connection() -> Iterator[sqlite3.Connection]:
-    path = llm_cache_path()
+def _open_read_only(path: Path) -> Iterator[sqlite3.Connection]:
+    connection = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=30)
+    try:
+        yield connection
+    finally:
+        connection.close()
+
+
+@contextmanager
+def _open_creating_table(path: Path) -> Iterator[sqlite3.Connection]:
     path.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(path, timeout=30)
     try:
@@ -130,15 +154,19 @@ def _connection() -> Iterator[sqlite3.Connection]:
             """
             CREATE TABLE IF NOT EXISTS completions
             (
+                provider    TEXT NOT NULL,
                 model            TEXT    NOT NULL,
                 prompt_version   TEXT    NOT NULL,
                 temperature      REAL    NOT NULL,
                 reasoning_effort TEXT    NOT NULL,
+                schema_hash TEXT NOT NULL,
                 input_hash       TEXT    NOT NULL,
                 text             TEXT    NOT NULL,
                 input_tokens     INTEGER NOT NULL,
                 output_tokens    INTEGER NOT NULL,
-                PRIMARY KEY (model, prompt_version, temperature, reasoning_effort, input_hash)
+                cost_usd    REAL NOT NULL,
+                latency_s   REAL NOT NULL,
+                PRIMARY KEY (provider, model, prompt_version, temperature, reasoning_effort, schema_hash, input_hash)
             )
             """
         )
