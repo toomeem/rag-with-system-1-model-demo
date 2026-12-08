@@ -77,11 +77,16 @@ Every metric is reported overall and broken down by question category, since S1'
 
 ### Run rules
 - Every arm reads the same frozen snapshot and question set; the snapshot date appears in the report.
-- Temperature 0, except for a model whose `config.yaml` entry sets its own. OpenAI accepts temperature 0 only with reasoning off. S1 sets `reasoning_effort: none` and runs at 0. The generators cannot turn reasoning off, so both run at 1. Model names and prompt versions recorded with every result.
+- Temperature 0, except for a model whose `config.yaml` entry sets its own. OpenAI accepts temperature 0 only with
+  reasoning off. S1 is `gpt-6-luna` with `reasoning_effort: none`, so it runs at 0. `gpt-6.1-terra` accepts that same
+  setting. `gpt-6.2-astra` rejects `reasoning_effort` of `none` and accepts only temperature 1. Both generators stay at
+  1 so they are sampled the same way. Model names and prompt versions recorded with every result.
 - 3 repeats per arm; report the mean with a 95% bootstrap confidence interval.
 - The judge comes from a different model family than the generators.
 - `gen_small` must be clearly a tier below `gen_large`; if the two score within a few points closed-book and with RAG, pick a weaker `gen_small`.
-- Cache S1, judge and ingestion LLM calls so re-running costs nothing. Embeddings are not cached: each index build and each run re-embeds.
+- Cache S1, judge and ingestion LLM calls, keyed by model, prompt version, temperature, reasoning effort and input. A
+  repeat returns the stored completion and does not call the provider, so it costs nothing. Embeddings are not cached:
+  each index build and each run re-embeds.
 - Hand-check 30 judge verdicts against the snapshot pages.
 
 ---
@@ -290,7 +295,7 @@ s1rag/
   llm/
     client.py             # LiteLLM wrapper: complete, complete_structured; retries; cost + latency
     embed.py              # OpenAI embeddings: batched, retried, cost-tracked
-    cache.py              # SQLite cache of LLM calls by (model, prompt_version, input hash)
+    cache.py              # SQLite cache of LLM calls by (model, prompt_version, temperature, reasoning_effort, input hash)
   ingest/
     snapshot.py           # crawl once -> data/snapshot/ (gzip HTML + manifest with source role)
     extract.py  chunk.py  quality.py

@@ -56,28 +56,29 @@ class RequestFilterTests(unittest.TestCase):
         settings = settings_with_fake_keys()
         sources = reranked("Wanted_Level_in_GTA_VI", "Wanted_Level_in_GTA_V", "Lucia")
 
-        def fake(called_settings, spec, messages, schema):
+        def fake(called_settings, spec, prompt_version, messages, schema):
             return _reply("GTA_VI" in messages[1]["content"])
 
-        with patch("s1rag.pipeline.s1_filter.complete_structured", side_effect=fake) as complete_structured:
+        with patch("s1rag.pipeline.s1_filter.complete_structured_cached", side_effect=fake) as cached:
             filtering = request_filter(settings, _QUESTION, sources)
         self.assertEqual([chunk.relevant for chunk in filtering.chunks], [True, False, False])
-        self.assertEqual(complete_structured.call_count, 3)
-        users = sorted(call.args[2][1]["content"] for call in complete_structured.call_args_list)
+        self.assertEqual(cached.call_count, 3)
+        users = sorted(call.args[3][1]["content"] for call in cached.call_args_list)
         self.assertEqual(
             users[0],
             f"Question: {_QUESTION}\n\nPassage:\nhttps://gta.wiki/w/Lucia\nPage\ntext of Lucia",
         )
-        for call in complete_structured.call_args_list:
+        for call in cached.call_args_list:
             self.assertEqual(call.args[1], settings.models.s1)
-            self.assertIs(call.args[3], RelevanceVerdict)
-            self.assertIn("about Grand Theft Auto VI unless it names another game", call.args[2][0]["content"])
+            self.assertEqual(call.args[2], "filter_v1")
+            self.assertIs(call.args[4], RelevanceVerdict)
+            self.assertIn("about Grand Theft Auto VI unless it names another game", call.args[3][0]["content"])
 
     def test_no_chunks_means_no_calls_and_not_covered(self) -> None:
         settings = settings_with_fake_keys()
-        with patch("s1rag.pipeline.s1_filter.complete_structured") as complete_structured:
+        with patch("s1rag.pipeline.s1_filter.complete_structured_cached") as cached:
             filtering = request_filter(settings, _QUESTION, [])
-        complete_structured.assert_not_called()
+        cached.assert_not_called()
         self.assertEqual(filtering.kept, [])
         self.assertFalse(filtering.covered)
 

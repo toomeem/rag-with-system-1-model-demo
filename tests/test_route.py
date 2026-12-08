@@ -22,10 +22,11 @@ class RequestRouteTests(unittest.TestCase):
     def test_asks_s1_for_a_route_decision_about_the_question(self) -> None:
         settings = settings_with_fake_keys()
         reply = (_decision("moderate"), Completion("{}", "gpt-6-luna", 200, 20, 0.00003, 0.4))
-        with patch("s1rag.pipeline.route.complete_structured", return_value=reply) as complete_structured:
+        with patch("s1rag.pipeline.route.complete_structured_cached", return_value=reply) as cached:
             result = request_route(settings, "Which safehouse is unlocked last?")
         self.assertIs(result, reply)
-        called_settings, spec, messages, schema = complete_structured.call_args.args
+        called_settings, spec, prompt_version, messages, schema = cached.call_args.args
+        self.assertEqual(prompt_version, "route_v1")
         self.assertEqual(spec, settings.models.s1)
         self.assertIs(schema, RouteDecision)
         system, user = messages

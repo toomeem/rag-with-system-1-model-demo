@@ -6,7 +6,8 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 from s1rag.config import Settings
-from s1rag.llm.client import Completion, complete_structured
+from s1rag.llm.cache import complete_structured_cached
+from s1rag.llm.client import Completion
 from s1rag.pipeline.context import passage
 from s1rag.pipeline.rerank import RerankedChunk
 from s1rag.prompts import load_prompt
@@ -52,7 +53,7 @@ def request_filter(settings: Settings, question: str, reranked: list[RerankedChu
 
     def request_verdict(ranked: RerankedChunk) -> tuple[RelevanceVerdict, Completion]:
         messages = prompt.messages(question=question, passage=passage(ranked.chunk))
-        return complete_structured(settings, settings.models.s1, messages, RelevanceVerdict)
+        return complete_structured_cached(settings, settings.models.s1, PROMPT_VERSION, messages, RelevanceVerdict)
 
     with ThreadPoolExecutor(max_workers=max(len(reranked), 1)) as pool:
         replies = list(pool.map(request_verdict, reranked))

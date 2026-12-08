@@ -40,6 +40,11 @@ def complete_structured(
     return schema.model_validate_json(completion.text), completion
 
 
+def temperature_for(settings: Settings, spec: ModelSpec) -> float:
+    """The temperature a call to this model is sent with."""
+    return settings.models.defaults.temperature if spec.temperature is None else spec.temperature
+
+
 def _request_completion(
     settings: Settings,
     spec: ModelSpec,
@@ -53,7 +58,7 @@ def _request_completion(
     response = litellm.completion(
         model=f"{spec.provider}/{spec.model}",
         messages=messages,
-        temperature=defaults.temperature if spec.temperature is None else spec.temperature,
+        temperature=temperature_for(settings, spec),
         timeout=defaults.timeout_s,
         # max_retries goes to the provider SDK, which retries only transient failures.
         # num_retries would also retry a rejected request, and it needs tenacity.

@@ -12,4 +12,7 @@ s1rag/data/snapshot/forbidden_urls.txt
 s1rag/data/snapshot/crawl_queue.json
 s1rag/data/snapshot/crawl_queue.tmp
 s1rag/data/snapshot/queues/
+s1rag/data/llm_cache.sqlite
+s1rag/data/llm_cache.sqlite-wal
+s1rag/data/llm_cache.sqlite-shm
 /HANDOFF.md
