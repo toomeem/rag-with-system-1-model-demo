@@ -115,10 +115,24 @@ class ChunkOutcomeTests(unittest.TestCase):
         text = f"## History\n\n{EDIT}\n{PIER}"
         cleaned = chunk_outcome(_chunk("a", text), _verdict("clean", chrome=(2,)))
         self.assertEqual(cleaned.texts, (f"## History\n\n{PIER.strip()}",))
-        refused = chunk_outcome(_chunk("a", f"## History\n\n{EDIT}"), _verdict("clean", chrome=(2,)))
-        self.assertEqual((refused.applied, refused.texts), ("ok", (f"## History\n\n{EDIT}",)))
+        refused = chunk_outcome(_chunk("a", text), _verdict("clean", chrome=(3,)))
+        self.assertEqual((refused.applied, refused.texts), ("ok", (text,)))
         self.assertIn("under 85%", refused.note)
         self.assertEqual(chunk_outcome(_chunk("a", text), _verdict("clean")).note, "S1 named no line to remove")
+
+    def test_lines_the_banner_check_recognises_do_not_count_toward_the_85_percent(self) -> None:
+        short = f"## History\n\n{EDIT}\nJump to navigation"
+        cleaned = chunk_outcome(_chunk("a", short), _verdict("clean", chrome=(2, 3)))
+        self.assertEqual((cleaned.applied, cleaned.texts), ("clean", ("## History",)))
+        # The text under the heading is not a line the banner check knows, so removing it is still held to the limit.
+        refused = chunk_outcome(_chunk("a", f"{short}\n{PIER}\n{RACES}"), _verdict("clean", chrome=(2, 3, 5)))
+        self.assertEqual(refused.applied, "ok")
+        self.assertIn("under 85%", refused.note)
+
+    def test_clean_is_refused_when_it_would_remove_every_line(self) -> None:
+        text = f"{EDIT}\nJump to navigation"
+        refused = chunk_outcome(_chunk("a", text), _verdict("clean", chrome=(1, 2)))
+        self.assertEqual((refused.applied, refused.texts, refused.note), ("ok", (text,), "clean would remove every line"))
 
     def test_split_is_refused_when_a_piece_would_be_short(self) -> None:
         text = f"{PIER.strip()}\n\n{RACES.strip()}"
