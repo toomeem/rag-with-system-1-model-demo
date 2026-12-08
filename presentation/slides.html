@@ -452,6 +452,29 @@
             font-family: system-ui, sans-serif;
         }
 
+        /* Like .chunk, but ignores source line breaks, so a formatter rewrapping the HTML can't change how it looks. */
+        .snippet {
+            font-family: var(--mono);
+            font-size: 13.5px;
+            line-height: 1.45;
+            color: #d6d9df;
+            background: var(--bg);
+            border: 1px solid var(--line);
+            border-radius: 8px;
+            padding: 10px 14px;
+        }
+
+        .snippet-head {
+            color: var(--s1);
+            font-weight: 600;
+            margin-bottom: 4px;
+        }
+
+        .snippet-path {
+            color: var(--text-2);
+            margin-bottom: 4px;
+        }
+
         /* RAG level diagrams, drawn by drawRagDiagram from RAG_LEVELS */
         .rag-diagram {
             display: block;
@@ -677,7 +700,7 @@
         <h2>Level 0: the simplest RAG that works</h2>
         <svg aria-label="Level 0 RAG: documents are split into chunks, embedded, and stored in a vector database. A question is embedded, the nearest chunks are found and pasted into the prompt, and the LLM answers." class="rag-diagram" data-rag-level="level0"
              role="img"></svg>
-        <div class="cols" style="margin-top:22px;flex:0">
+        <div class="cols" style="margin-top:22px;flex:none">
             <p class="small" style="margin:0"><b>Top:</b> build the index once. <b>Bottom:</b> runs for every
                 question. Questions and chunks go through the same embedding model, so they land in the same space.</p>
             <p class="small" style="margin:0">Good enough for a demo. It breaks on messy pages and exact names, and
@@ -693,13 +716,11 @@
             <div>
                 <ul>
                     <li>A page covers many topics. Retrieve only the <b>part</b> that answers the question.</li>
-                    <li>Split at headings, then into windows of <b>350–500 tokens</b> with about 50 tokens of overlap.
-                    </li>
-                    <li>Keep the section path and links to the chunks before and after.</li>
+                    <li>Split at natural boundaries like headings, with a little overlap so no fact is cut in half.</li>
                     <li>Too small loses context. Too big dilutes the match and costs tokens.</li>
                 </ul>
-                <p class="small" style="margin-top:20px">The <b>Buffalo</b> page becomes <b>51 chunks</b>. It covers
-                    four games.</p>
+                <p class="small" style="margin-top:20px">One wiki page often covers several games, so its chunks
+                    can look alike while being about different things.</p>
             </div>
             <div>
                 <div class="chunk"><span class="path">Buffalo › Design › Grand Theft Auto VI</span>### *Grand Theft Auto
@@ -723,9 +744,7 @@
         <div class="cols">
             <div>
                 <ul>
-                    <li>An embedding model turns text into a list of numbers. Ours, <code>text-embedding-3-large</code>,
-                        gives <b>3,072</b>.
-                    </li>
+                    <li>An embedding model turns text into a long list of numbers: a point in space.</li>
                     <li>Texts with <b>similar meaning</b> land close together, even when they use different words.</li>
                     <li>Embed the question the same way. Its nearest chunks are the candidates.</li>
                     <li class="muted">Weak spot: exact names and numbers (“W-14”, “Rumpo”) can come out fuzzy. That is
@@ -757,7 +776,9 @@
                     <text fill="#e76624" font-size="13" font-weight="600" x="190" y="100">Q: air ducts on the Buffalo's
                         bumper?
                     </text>
-                    <text fill="#a3a8b3" font-size="12" x="16" y="388">Illustration: 3,072 dimensions drawn in 2</text>
+                    <text fill="#a3a8b3" font-size="12" x="16" y="388">Illustration: thousands of dimensions drawn in
+                        2
+                    </text>
                 </svg>
             </div>
         </div>
@@ -768,28 +789,27 @@
         <div class="kicker rag">Part 2 · Steps 3 and 4</div>
         <h2>Find candidates fast, then rank them carefully</h2>
         <div class="flow" style="margin-bottom:26px">
-            <div class="step rag">Dense search<br><span class="small">top 40 by meaning</span></div>
+            <div class="step rag">Search by meaning</div>
             <span class="arrow">+</span>
-            <div class="step rag">Keyword search<br><span class="small">top 40 by exact words</span></div>
+            <div class="step rag">Search by keyword</div>
             <span class="arrow">→</span>
-            <div class="step">Rank fusion<br><span class="small">merge the two lists</span></div>
+            <div class="step">Merge the lists</div>
             <span class="arrow">→</span>
-            <div class="step">Reranker<br><span class="small">reads the question with each chunk</span></div>
+            <div class="step">Rerank<br><span class="small">reads the question with each chunk</span></div>
             <span class="arrow">→</span>
-            <div class="step rag">Top 12</div>
+            <div class="step rag">Best few</div>
         </div>
         <div class="cols">
             <div class="card rag-edge">
                 <h3>Hybrid search</h3>
-                <p>Dense search catches paraphrases. Keyword search catches exact names like “Buffalo” or “W-14”.</p>
-                <p>Reciprocal rank fusion: each chunk scores <code>Σ 1 / (k + rank)</code> over both lists, so a chunk
-                    near the top of either list does well.</p>
+                <p>Meaning search catches paraphrases. Keyword search catches exact names and codes that embeddings
+                    blur. Running both and merging the results gets the best of each.</p>
             </div>
             <div class="card rag-edge">
                 <h3>Reranking</h3>
-                <p>Embeddings compare vectors computed in advance. That is fast but rough.</p>
-                <p>A <b>reranker</b> (<code>cohere/rerank-5-pro</code>) reads the question and the chunk together. It is
-                    slower and more accurate, so it only sees the ~80 candidates.</p>
+                <p>Search compares vectors computed in advance, which is fast but rough. A <b>reranker</b> reads the
+                    question and each candidate together. It is slower and more accurate, so it only sees the shortlist.
+                </p>
             </div>
         </div>
     </section>
@@ -819,12 +839,9 @@ One. It has a single air duct, down from two [1].</pre>
             <div>
                 <ul>
                     <li><b>Citations</b> let a person check the answer.</li>
-                    <li><b>“Not covered”</b> is better than an invented answer. 15% of our questions are deliberately
-                        unanswerable.
-                    </li>
-                    <li>Two generators:<br>
-                        <span class="rag">small</span> <code>gpt-6-luna</code>, cheap<br>
-                        <span class="rag">large</span> <code>gpt-6.1-terra</code>, frontier
+                    <li><b>“Not covered”</b> is better than an invented answer.</li>
+                    <li>The model that writes the answer can be a cheap one or a frontier one. Which to use is a
+                        cost-versus-quality choice we come back to.
                     </li>
                 </ul>
             </div>
@@ -840,8 +857,8 @@ One. It has a single air duct, down from two [1].</pre>
         <div class="diagram-key">
             <span><span class="key-swatch" style="border-color:var(--rag)"></span>added since level 0</span>
         </div>
-        <p class="small" style="margin-top:14px">This is our <b>baseline</b>: 32,487 pages become 161,556 chunks,
-            and embedding all 29.1M tokens cost $3.78, one time.</p>
+        <p class="small" style="margin-top:14px">Most production RAG systems look roughly like this. It is our
+            <b>baseline</b>: the whole GTA VI wiki, about 32,000 pages.</p>
     </section>
 
     <!-- ============ 12. Where RAG goes wrong ============ -->
@@ -851,15 +868,16 @@ One. It has a single air duct, down from two [1].</pre>
         <div class="cols c3">
             <div class="card">
                 <h3 class="badc">1. Bad chunks</h3>
-                <p>Site chrome, tables cut in half, headings with nothing under them. A bad chunk in means a bad answer
-                    out.</p>
-                <p class="small">Our checks flagged <b>50%</b> of chunks in a 3,000-page sample.</p>
+                <p>Menus and ads, tables cut in half, headings with nothing under them. A bad chunk in means a bad
+                    answer out.</p>
+                <p class="small">Real web pages and documents are full of this.</p>
             </div>
             <div class="card">
                 <h3 class="badc">2. Distractors</h3>
-                <p>The right words about the wrong game. The Buffalo page has a “Design” section for <b>three</b> games,
-                    and all of them mention the front bumper.</p>
-                <p class="small">A reranker scores the topic. It does not check which game a chunk is about.</p>
+                <p>The right words about the wrong thing. The Buffalo page has a “Design” section for <b>three</b>
+                    games, and all of them mention the front bumper.</p>
+                <p class="small">Elsewhere the wrong thing might be the old product version, another region's policy,
+                    or last year's numbers.</p>
             </div>
             <div class="card">
                 <h3 class="badc">3. One size fits all</h3>
@@ -912,8 +930,8 @@ One. It has a single air duct, down from two [1].</pre>
                     <li><b>Input:</b> some text, plus a list of questions about it</li>
                     <li><b>Yes/no</b> questions (“predicates”) and <b>multiple-choice</b> questions</li>
                     <li><b>Output:</b> a <b>probability for every answer</b>, with no free text to parse</li>
-                    <li>Plain code turns the answers into actions. In our pipeline, <b>yes means p ≥ 0.5</b> for every
-                        task, and the threshold is not tuned.
+                    <li>Plain code turns the answers into actions, for example “keep the passage if yes is more likely
+                        than no.”
                     </li>
                 </ul>
             </div>
@@ -954,18 +972,17 @@ passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
             <tr>
                 <td>Confidence</td>
                 <td>None, or a number the model makes up</td>
-                <td>A real probability, which we use for thresholds, top-ups, and traces</td>
+                <td>A real probability you can set thresholds on and log</td>
             </tr>
             <tr>
                 <td>Per call</td>
                 <td>One prompt, one answer</td>
-                <td>Up to <b>16 questions</b> about one input</td>
+                <td>Many questions about the same input at once</td>
             </tr>
             <tr>
                 <td>Cost</td>
                 <td><span class="tbd">$ per 1,000 calls</span></td>
-                <td><b>≈ $0.12 per 1,000 calls</b> <span
-                        class="small">(6,419 calls cost $0.75 in the build running now)</span></td>
+                <td><b>About $0.12 per 1,000 calls</b> in our runs</td>
             </tr>
             <tr>
                 <td>Latency</td>
@@ -973,8 +990,8 @@ passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
                 <td><span class="tbd">p50 ms</span></td>
             </tr>
         </table>
-        <p class="small" style="margin-top:18px">Our S1 model: <code>nace-ai/drex-max</code>, called through
-            OpenRouter's decisions API. It accepts about 22 calls a second.</p>
+        <p class="small" style="margin-top:18px">The S1 model we used: <code>nace-ai/drex-max</code>, through
+            OpenRouter.</p>
     </section>
 
     <!-- ============ 16. RAG level 2 ============ -->
@@ -988,187 +1005,110 @@ passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
                         style="border-color:var(--s1)"></span>S1 step, each with an on/off switch</span>
             <span><span class="key-swatch" style="border-color:var(--rag)"></span>added since level 1</span>
         </div>
-        <div class="cols c3" style="margin-top:14px;flex:0">
+        <div class="cols c3" style="margin-top:14px;flex:none">
             <p class="small" style="margin:0"><span class="s1">Repair + enrich:</span> fix or drop broken chunks
-                before they are indexed, and label each one with its game.</p>
+                before they are indexed, and label what each one is about.</p>
             <p class="small" style="margin:0"><span class="s1">Filter:</span> drop retrieved chunks that won't help,
-                especially the ones about another game.</p>
+                especially look-alikes about the wrong thing.</p>
             <p class="small" style="margin:0"><span class="s1">Route:</span> send easy questions to the cheap model
                 and hard ones to the frontier model.</p>
         </div>
     </section>
 
-    <!-- ============ 17. Messy corpus ============ -->
-    <section class="slide">
-        <div class="kicker">Part 4 · Under the hood</div>
-        <h2>The knowledge base is a real, messy wiki</h2>
-        <div class="tiles" style="margin-bottom:18px">
-            <div class="tile">
-                <div class="big">36,070</div>
-                <div class="lbl">URLs saved from gta.wiki, frozen on Dec 6, 2026</div>
-            </div>
-            <div class="tile">
-                <div class="big">3,583</div>
-                <div class="lbl">were redirects, a second copy of another page</div>
-            </div>
-            <div class="tile">
-                <div class="big">42,338</div>
-                <div class="lbl">repeated chunks removed (navboxes, empty headings)</div>
-            </div>
-        </div>
-        <div class="tiles">
-            <div class="tile">
-                <div class="big">150</div>
-                <div class="lbl">GTA: Vice City (2002) pages, kept on purpose as distractors</div>
-            </div>
-            <div class="tile">
-                <div class="big">76%</div>
-                <div class="lbl">of chunk texts changed once code removed site chrome (edit links, footer, ads)</div>
-            </div>
-            <div class="tile">
-                <div class="big">50%</div>
-                <div class="lbl">of chunks still raise a quality flag after that</div>
-            </div>
-        </div>
-        <p class="small" style="margin-top:16px">Leak, rumor, and beta pages are excluded so that the knowledge base
-            holds confirmed facts only. The percentages come from a 3,000-page sample.</p>
-    </section>
-
-    <!-- ============ 18. Heuristic QC ============ -->
-    <section class="slide">
-        <div class="kicker">Part 4 · Under the hood</div>
-        <h2>Cheap code checks flag suspect chunks first</h2>
-        <div class="cols wide-right">
-            <div>
-                <p>Flags don't change anything on their own. They decide <b>which chunks S1 looks at</b>.</p>
-                <table style="font-size:15px">
-                    <tr>
-                        <td><code>short</code></td>
-                        <td>under 60 tokens</td>
-                    </tr>
-                    <tr>
-                        <td><code>heading_only</code></td>
-                        <td>a heading with no body</td>
-                    </tr>
-                    <tr>
-                        <td><code>mid_sentence</code></td>
-                        <td>starts or ends partway through a sentence</td>
-                    </tr>
-                    <tr>
-                        <td><code>link_heavy</code></td>
-                        <td>half or more is bare links</td>
-                    </tr>
-                    <tr>
-                        <td><code>split_table</code></td>
-                        <td>a table runs across chunks</td>
-                    </tr>
-                    <tr>
-                        <td><code>navbox</code></td>
-                        <td>a navigation box</td>
-                    </tr>
-                    <tr>
-                        <td><code>near_duplicate</code></td>
-                        <td>almost the same as an earlier chunk</td>
-                    </tr>
-                </table>
-            </div>
-            <div style="display:flex;flex-direction:column;gap:12px">
-                <div class="chunk"><span class="path">Buffalo › Description</span>## Description
-                    <div class="flags"><span class="flag">short</span><span class="flag">heading_only</span></div>
-                </div>
-                <div class="chunk"><span class="path">Buffalo › Gallery › Images</span>### Images
-
-                    *Grand Theft Auto IV*
-                    *Grand Theft Auto V*and
-                    *Online*
-                    *Grand Theft Auto VI*
-                    <div class="flags"><span class="flag">short</span><span class="flag">link_heavy</span></div>
-                </div>
-                <div class="chunk"><span class="path">Buffalo › Modifications › GTA V and Online</span>6,700 | |
-                    | Exhausts | | Stock Exhaust | $130 | $260 | |
-                    | Explosives | | Ignition Bomb | N/A | $5,000 | | …
-                    <div class="flags"><span class="flag">split_table</span></div>
-                </div>
-                <p class="small" style="margin:0">Real chunks from the Buffalo page</p>
-            </div>
-        </div>
-    </section>
-
-    <!-- ============ 19. S1 repair ============ -->
+    <!-- ============ S1 repair ============ -->
     <section class="slide">
         <div class="kicker">Part 4 · S1 job 1</div>
-        <h2>S1 repair: one judgment per flagged chunk</h2>
+        <h2>S1 repair: decide what to do with a suspicious chunk</h2>
         <div class="cols">
             <div>
-                <p style="margin-top:0">S1 sees the chunk with numbered lines, its flags, and the edges of the chunks
-                    around it. It is asked:</p>
                 <ul>
-                    <li><b>Action</b>, a single choice: <code>ok</code> · <code>merge_prev</code> ·
-                        <code>merge_next</code> · <code>split</code> · <code>clean</code> · <code>drop</code></li>
-                    <li>For each line: “Is this site chrome?”</li>
-                    <li>For each possible cut: “Does a new subject start here?”</li>
-                </ul>
-                <h3 style="margin-top:18px">Code keeps it safe</h3>
-                <ul class="small" style="font-size:17px">
-                    <li>A merge must stay under 750 tokens, and split pieces need at least 60.</li>
-                    <li><code>clean</code> must keep at least 85% of the text.</li>
-                    <li>S1 can only remove, join, or cut text, so it can never add a number or a name.</li>
+                    <li>Simple checks pick out chunks that look broken: too short, cut off mid-table, or mostly links.
+                    </li>
+                    <li>S1 reads the chunk and its neighbours and picks one action:<br>
+                        <b>keep</b> · <b>merge with a neighbour</b> · <b>split</b> · <b>clean out junk lines</b> ·
+                        <b>drop</b></li>
+                    <li>Code carries out the action with guardrails. S1 can only remove, join, or cut text, so it can
+                        never invent a fact.
+                    </li>
                 </ul>
             </div>
             <div style="display:flex;flex-direction:column;gap:14px">
                 <div class="card">
-                    <div class="chunk"><span class="path">Buffalo › Description</span>## Description</div>
-                    <p class="small" style="margin:8px 0 0">S1 action: <span class="tbd">action</span> p=<span
-                            class="tbd">0.__</span></p>
+                    <div class="snippet">
+                        <div class="snippet-path">Buffalo › Description</div>
+                        ## Description
+                    </div>
+                    <p class="small" style="margin:8px 0 0">A heading with nothing under it. S1 action:
+                        <span class="tbd">action, p=0.__</span></p>
                 </div>
                 <div class="card">
-                    <div class="chunk"><span class="path">Buffalo › Gallery › Images</span>### Images
-                        *Grand Theft Auto IV* *Grand Theft Auto V*and …
+                    <div class="snippet">
+                        <div class="snippet-path">Buffalo › Gallery › Images</div>
+                        ### Images<br>*Grand Theft Auto IV* *Grand Theft Auto V* *Online* *Grand Theft Auto VI*
                     </div>
-                    <p class="small" style="margin:8px 0 0">S1 action: <span class="tbd">action</span> p=<span
-                            class="tbd">0.__</span></p>
+                    <p class="small" style="margin:8px 0 0">Image captions only, no content. S1 action:
+                        <span class="tbd">action, p=0.__</span></p>
                 </div>
-                <div class="tbd-block" style="flex:1">Before/after screenshot from<br>s1rag show-chunk &lt;id&gt;<br>(after
-                    the ingest.s1 build finishes)
+                <div class="tbd-block" style="min-height:90px">Before/after screenshot from<br>s1rag show-chunk &lt;id&gt;
                 </div>
             </div>
         </div>
     </section>
 
-    <!-- ============ 20. S1 enrich ============ -->
+    <!-- ============ S1 enrich ============ -->
     <section class="slide">
         <div class="kicker">Part 4 · S1 job 1, continued</div>
-        <h2>S1 enrich: tell the search which game a chunk is about</h2>
-        <div class="cols wide-left">
-            <div>
-                <ul>
-                    <li>A wiki page often names its game only once, in a title or a heading. Most chunks don't mention
-                        it at all.
-                    </li>
-                    <li>S1 reads up to 16 chunks of a page at a time and labels each one: <b>GTA VI</b> · <b>GTA: Vice
-                        City</b> · <b>another GTA game</b> · <b>none</b>.
-                    </li>
-                    <li>Code builds a <b>one-line header</b> from that label and the section path.</li>
-                    <li>The header is embedded and reranked with the chunk. The generator and filter read the chunk
-                        without it.
-                    </li>
-                </ul>
-            </div>
-            <div style="display:flex;flex-direction:column;gap:12px">
-                <div class="chunk"><span class="s1">GTA VI › Buffalo › Design › Grand Theft Auto VI</span>
-                    …The front bumper also now only has one air duct, instead of two…
+        <h2>S1 enrich: label what each chunk is about</h2>
+        <div class="cols wide-left" style="flex:none">
+            <ul class="small" style="font-size:19px">
+                <li>A page often names its subject once, in a title or heading. Most chunks never mention it.</li>
+                <li>S1 answers one multiple-choice question per chunk. Here it is <b>“which game is this about?”</b>
+                </li>
+                <li>Code puts the answer in a short header on the chunk, so search can tell look-alikes apart.</li>
+            </ul>
+            <div style="display:flex;flex-direction:column;gap:10px">
+                <div class="snippet">
+                    <div class="snippet-head">GTA VI › Buffalo › Design › Grand Theft Auto VI</div>
+                    …now only has one air duct, instead of two…
                 </div>
-                <div class="chunk"><span class="s1">Another GTA game › Buffalo › Design › The Ballad of Gay Tony</span>
-                    …It features a custom body kit that includes larger exhaust tips and ground effects…
+                <div class="snippet">
+                    <div class="snippet-head">Another GTA game › Buffalo › Design › The Ballad of Gay Tony</div>
+                    …a custom body kit with larger exhaust tips…
                 </div>
-                <div class="chunk"><span
-                        class="s1">Another GTA game › Buffalo › Design › Grand Theft Auto V and Online</span>
-                    …having the same design as the TBoGT model…
-                </div>
-                <p class="small" style="margin:0">Headers follow the format the code builds. Labels shown are the
-                    expected ones: <span class="tbd">confirm from index</span></p>
+                <p class="small" style="margin:0">Labels shown are the expected ones:
+                    <span class="tbd">confirm from index</span></p>
             </div>
         </div>
+        <h3 style="margin:14px 0 6px">Swap the question for your use case</h3>
+        <table style="font-size:16px">
+            <tr>
+                <th style="width:24%">Use case</th>
+                <th style="width:36%">Question S1 answers per chunk</th>
+                <th>Example choices</th>
+            </tr>
+            <tr>
+                <td><b>GTA VI wiki</b> (this demo)</td>
+                <td>Which game is this about?</td>
+                <td>GTA VI · GTA: Vice City · another GTA game · none</td>
+            </tr>
+            <tr>
+                <td>Software docs</td>
+                <td>Which version does this describe?</td>
+                <td>v3 · v2 · deprecated · all versions</td>
+            </tr>
+            <tr>
+                <td>HR or legal policy</td>
+                <td>Which region does this apply to?</td>
+                <td>US · EU · UK · global</td>
+            </tr>
+            <tr>
+                <td>Financial reports</td>
+                <td>Which period is this about?</td>
+                <td>this quarter · last quarter · older</td>
+            </tr>
+        </table>
+        <p class="small" style="margin:10px 0 0">Pick the attribute your look-alike documents differ on. The choices are
+            plain text in the prompt, so changing them needs no retraining.</p>
     </section>
 
     <!-- ============ 21. S1 filter ============ -->
@@ -1180,7 +1120,7 @@ passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
             <tr>
                 <th>Chunk</th>
                 <th>Says</th>
-                <th class="num">S1 p(give)</th>
+                <th class="num">S1: useful?</th>
                 <th>Kept</th>
             </tr>
             <tr>
@@ -1214,12 +1154,11 @@ passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
                 <td><span class="tbd">?</span></td>
             </tr>
         </table>
-        <div class="cols" style="margin-top:18px;flex:0">
-            <p class="small" style="margin:0">One S1 call per question asks 12 yes/no questions, one for each reranked
-                chunk. Real chunks are shown. Which ones reach the top 12 and their probabilities: <span class="tbd">from compare</span>
-            </p>
-            <p class="small" style="margin:0">Keep the “yes” chunks, topped up to 3 by probability. With <b>fewer than
-                2</b> relevant chunks, answer “not covered” without calling the generator.</p>
+        <div class="cols" style="margin-top:18px;flex:none">
+            <p class="small" style="margin:0">S1 answers one yes/no question per retrieved chunk: “would this help
+                answer the question?” These are real chunks; S1's answers: <span class="tbd">from compare</span></p>
+            <p class="small" style="margin:0">Keep the yeses. If almost nothing is relevant, answer “not covered”
+                without calling the LLM, which saves a call and avoids a guess.</p>
         </div>
     </section>
 
@@ -1230,9 +1169,9 @@ passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
         <div class="flow" style="margin-bottom:20px">
             <div class="step s1">S1: how hard is it?<br><span class="small">simple · moderate · complex</span></div>
             <span class="arrow">→</span>
-            <div class="step">simple / moderate → <code>gpt-6-luna</code></div>
+            <div class="step">simple / moderate → cheap model</div>
             <span class="arrow">or</span>
-            <div class="step">complex → <code>gpt-6.1-terra</code></div>
+            <div class="step">complex → frontier model</div>
         </div>
         <table style="font-size:16px">
             <tr>
@@ -1262,9 +1201,8 @@ passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
                 <td><span class="tbd">?</span></td>
             </tr>
         </table>
-        <div class="callout">The fair test is not “does it save money?” but “does it beat <b>random</b> routing that
-            sends the same share to the large model?” We also compare with an <b>oracle</b> that uses the reviewer's
-            easy/hard label.
+        <div class="callout">The fair test is not “does it save money?” but “does it beat sending the same share of
+            questions to the frontier model <b>at random</b>?”
         </div>
     </section>
 
@@ -1275,26 +1213,23 @@ passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
         <div class="cols">
             <div>
                 <h3>Questions</h3>
-                <ul style="font-size:18px">
-                    <li>The frontier model drafted 250 questions from whole wiki pages, for $0.74. A person reviews each
-                        one: accept, edit, or reject.
+                <ul style="font-size:19px">
+                    <li>About <span class="tbd">150</span> questions, drafted by an LLM from wiki pages and checked by
+                        a person.
                     </li>
-                    <li>Target 150 reviewed. So far: <span class="tbd">46 → 150</span></li>
-                    <li>35% lookup · 25% multi-step · 15% table or infobox · 10% distractor trap · 15% unanswerable</li>
-                    <li>Questions either model answers <b>closed book</b> are left out of the headline.</li>
+                    <li>A mix of simple lookups, multi-step questions, facts in tables, look-alike traps, and questions
+                        the wiki can't answer.
+                    </li>
+                    <li>Questions a model can already answer from memory are left out of the headline.</li>
                 </ul>
             </div>
             <div>
                 <h3>Scoring</h3>
-                <ul style="font-size:18px">
-                    <li>Judge: <b>Claude Haiku 5.5</b>, from a different model family than the generators. It scores
-                        correct = 1, partial = 0.5, incorrect = 0.
-                    </li>
-                    <li>30 verdicts hand-checked: <span class="tbd">__ / 30 agree</span></li>
-                    <li>3 repeats per configuration, mean with a 95% bootstrap CI.</li>
-                    <li>Also measured: distractor rate, recall@12, context precision, generator tokens, cost per
-                        question, and p50/p95 latency.
-                    </li>
+                <ul style="font-size:19px">
+                    <li>An LLM judge from a different model family grades each answer against a reference answer.
+                        Spot-checked by hand: <span class="tbd">__ / 30 agree</span></li>
+                    <li>Each setup runs 3 times, and results come with confidence intervals.</li>
+                    <li>Besides accuracy: cost per question, latency, and how much irrelevant text reaches the LLM.</li>
                 </ul>
             </div>
         </div>
@@ -1317,24 +1252,22 @@ passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
             </tr>
             <tr>
                 <td><b>1 · Filter</b></td>
-                <td>Rerank top 12 alone vs. rerank + S1 filter</td>
+                <td>Reranked chunks as they are vs. after the S1 filter</td>
                 <td>Cleaner context, fewer tokens, and whether answers improve</td>
             </tr>
             <tr>
                 <td><b>2 · Routing</b></td>
-                <td>Always small · always large · random · S1 router · oracle</td>
+                <td>Always cheap · always frontier · random · S1 router</td>
                 <td>Whether S1 picks the right questions to escalate</td>
             </tr>
             <tr>
                 <td><b>3 · Repair</b></td>
-                <td>Same configuration on an index built without, then with, S1 repair + enrich</td>
+                <td>The same pipeline on an index built without, then with, S1 repair + enrich</td>
                 <td>Whether repaired chunks are found more often and give better answers</td>
             </tr>
             <tr>
                 <td><b>4 · Headline</b></td>
-                <td><code>baseline_large</code> (no S1, always large) vs. <code>small_s1</code> (all S1 helpers, always
-                    small) vs. <code>all_s1</code> (S1 routes)
-                </td>
+                <td>Frontier model with no S1 vs. cheap model with every S1 helper vs. S1 choosing the model</td>
                 <td>Quality kept and cost saved</td>
             </tr>
         </table>
@@ -1349,10 +1282,10 @@ passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
                 (placeholder: bars are empty until the runs finish)
             </text>
             <g fill="#ececec" font-size="17">
-                <text x="0" y="82">gpt-6-luna, closed book</text>
-                <text x="0" y="152">gpt-6.1-terra, closed book</text>
-                <text x="0" y="222">baseline_large (RAG, no S1)</text>
-                <text x="0" y="292">all_s1 (RAG + S1)</text>
+                <text x="0" y="82">Cheap model, no retrieval</text>
+                <text x="0" y="152">Frontier model, no retrieval</text>
+                <text x="0" y="222">Frontier model + RAG</text>
+                <text x="0" y="292">RAG + S1, S1 picks the model</text>
             </g>
             <g fill="none" stroke="#ff7ac6" stroke-dasharray="6 5" stroke-width="1.5">
                 <rect height="32" rx="4" width="720" x="290" y="60"/>
@@ -1384,17 +1317,17 @@ passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
         <div class="cols wide-right">
             <div style="display:flex;flex-direction:column;gap:14px">
                 <div class="tile" style="border-left:4px solid var(--rag)">
-                    <div class="lbl"><b>baseline_large</b> · no S1, always frontier</div>
+                    <div class="lbl"><b>Frontier model + RAG</b> · no S1</div>
                     <div class="big"><span class="tbd">__% ± __</span></div>
                     <div class="lbl"><span class="tbd">$__</span> per question · p50 <span class="tbd">__ s</span></div>
                 </div>
                 <div class="tile" style="border-left:4px solid var(--s1)">
-                    <div class="lbl"><b>small_s1</b> · all S1 helpers, always cheap</div>
+                    <div class="lbl"><b>Cheap model + RAG + S1</b> · every S1 helper</div>
                     <div class="big"><span class="tbd">__% ± __</span></div>
                     <div class="lbl"><span class="tbd">$__</span> per question · p50 <span class="tbd">__ s</span></div>
                 </div>
                 <div class="tile" style="border-left:4px solid var(--ok)">
-                    <div class="lbl"><b>all_s1</b> · all S1 helpers, S1 routes</div>
+                    <div class="lbl"><b>RAG + S1, S1 picks the model</b> · every S1 helper</div>
                     <div class="big"><span class="tbd">__% ± __</span></div>
                     <div class="lbl"><span class="tbd">$__</span> per question · p50 <span class="tbd">__ s</span></div>
                 </div>
@@ -1416,7 +1349,7 @@ passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
                       y="230">one point per configuration
                 </text>
                 <text fill="#ff7ac6" font-family="ui-monospace, monospace" font-size="15" text-anchor="middle" x="335"
-                      y="254">from report.html
+                      y="254">from the results report
                 </text>
             </svg>
         </div>
@@ -1430,28 +1363,26 @@ passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
             <div class="card s1-edge">
                 <h3>Filter (study 1)</h3>
                 <ul style="font-size:17px">
-                    <li>Distractor rate <span class="tbd">__%</span> → <span class="tbd">__%</span></li>
-                    <li>Generator tokens <span class="tbd">−__%</span></li>
+                    <li>Wrong-game chunks reaching the LLM <span class="tbd">__%</span> → <span class="tbd">__%</span>
+                    </li>
+                    <li>Text sent to the LLM <span class="tbd">−__%</span></li>
                     <li>Accuracy <span class="tbd">± __ pts</span></li>
-                    <li>Answered “not covered” without the generator <span class="tbd">__%</span></li>
                 </ul>
             </div>
             <div class="card s1-edge">
                 <h3>Routing (study 2)</h3>
                 <ul style="font-size:17px">
-                    <li>Sent to large <span class="tbd">__%</span></li>
-                    <li>S1 vs. random at the same share <span class="tbd">± __ pts</span></li>
-                    <li>S1 vs. oracle <span class="tbd">± __ pts</span></li>
-                    <li>Cost vs. always large <span class="tbd">−__%</span></li>
+                    <li>Questions sent to the frontier model <span class="tbd">__%</span></li>
+                    <li>S1 vs. random routing <span class="tbd">± __ pts</span></li>
+                    <li>Cost vs. always frontier <span class="tbd">−__%</span></li>
                 </ul>
             </div>
             <div class="card s1-edge">
                 <h3>Repair + enrich (study 3)</h3>
                 <ul style="font-size:17px">
-                    <li>Recall@12 <span class="tbd">__%</span> → <span class="tbd">__%</span></li>
-                    <li>Table questions <span class="tbd">± __ pts</span></li>
-                    <li>Actions: ok · merge · split · clean · drop <span class="tbd">counts</span></li>
-                    <li>Build cost: <b>~$24</b> of S1, projected from the first 1,000 pages ($0.75)</li>
+                    <li>Right page found <span class="tbd">__%</span> → <span class="tbd">__%</span></li>
+                    <li>Accuracy <span class="tbd">± __ pts</span></li>
+                    <li>One-time S1 cost for the whole wiki: about <b>$24</b> (projected)</li>
                 </ul>
             </div>
         </div>
@@ -1468,7 +1399,7 @@ passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
                 </li>
                 <li><b>Where S1 hurt:</b> <span class="tbd">example: filter dropped a needed chunk</span> · <span
                         class="tbd">example: router sent a hard question to small</span></li>
-                <li><b>Untuned on purpose:</b> a 0.5 threshold everywhere and one prompt version per task</li>
+                <li><b>Untuned on purpose:</b> one simple threshold and one prompt per task</li>
             </ul>
             <ul>
                 <li><b>LLM in the loop:</b> an LLM drafted the questions and an LLM judges the answers. People reviewed
@@ -1519,11 +1450,14 @@ passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
             <li><span class="rag">RAG</span> means search first, then answer from what you found. The answers are fresh
                 and cited, and it works on facts the model has never seen.
             </li>
-            <li>Most RAG failures are <b>small judgment calls</b>: is this chunk junk, is it about the right game, is
+            <li>Most RAG failures are <b>small judgment calls</b>: is this chunk junk, is it about the right thing, is
                 this question hard?
             </li>
             <li>A <span class="s1">System 1 decision model</span> answers those calls in one cheap call, with
                 probabilities, and plain code acts on the answers.
+            </li>
+            <li>The same jobs carry over to other data. Change the questions S1 is asked, for example “which game?”
+                becomes “which product version?”
             </li>
             <li>On our GTA VI set, <span class="tbd">one-sentence headline result</span>.</li>
         </ul>
@@ -1556,7 +1490,7 @@ passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
             dbCol: 2,
             db: step("Vector DB"),
             ingest: [step("Documents"), step("Split into|fixed-size|chunks"), step("Embed")],
-            query: [step("Question"), step("Embed"), step("Vector search|nearest 5"),
+            query: [step("Question"), step("Embed"), step("Vector search|nearest few"),
                 step("Paste chunks|into prompt"), step("LLM"), step("Answer")],
         },
         level1: {
@@ -1565,7 +1499,7 @@ passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
             ingest: [step("Documents"), step("Extract text,|strip site|chrome", "new"),
                 step("Chunk at|headings, with|overlap", "new"), step("Dedupe +|quality flags", "new"), step("Embed")],
             query: [step("Question"), step("Embed"), step("Hybrid search|dense +|keyword", "new"),
-                step("Rerank|keep top 12", "new"), step("LLM with|numbered|sources", "new"),
+                step("Rerank|keep the best", "new"), step("LLM with|numbered|sources", "new"),
                 step("Cited answer|or “not|covered”", "new")],
         },
         level2: {
@@ -1573,9 +1507,9 @@ passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
             db: step("Vector +|keyword index"),
             ingest: [step("Documents"), step("Extract text,|strip site|chrome"), step("Chunk at|headings, with|overlap"),
                 step("Dedupe +|quality flags"), step("S1 repair|fix or drop|flagged chunks", "s1"),
-                step("S1 enrich|label each|chunk's game", "s1"), step("Embed")],
+                step("S1 enrich|label what each|chunk is about", "s1"), step("Embed")],
             query: [step("Question"), step("S1 route|easy or hard?", "s1"), step("Embed"),
-                step("Hybrid search|dense +|keyword"), step("Rerank|keep top 12"),
+                step("Hybrid search|dense +|keyword"), step("Rerank|keep the best"),
                 step("S1 filter|drop|distractors", "s1"), step("Small or large|LLM, cited|answer", "new")],
         },
     };
