@@ -1,4 +1,4 @@
-"""Build or rebuild the Qdrant collection; record ingest_s1 on the build."""
+"""Build or rebuild the Qdrant collection; record ingest_s1 and the embedder on the build."""
 
 from __future__ import annotations
 
@@ -43,6 +43,8 @@ class _Stats:
     pages: int = 0
     skipped_pages: int = 0
     skipped_existing: int = 0
+    # Stored chunks whose text and vectors stood but whose neighbours, section or role changed.
+    relinked: int = 0
     repeated_chunks: int = 0
     chunks: int = 0
     tokens: int = 0
@@ -71,14 +73,14 @@ def _term_index(token: str) -> int:
     return int.from_bytes(digest, "big")
 
 
-def recreate_chunks_collection(client: QdrantClient, *, ingest_s1: bool) -> None:
-    """Replace the collection. Metadata stores ingest_s1 for the experiment runner."""
+def recreate_chunks_collection(client: QdrantClient, *, ingest_s1: bool, embedder: str) -> None:
+    """Replace the collection. Metadata stores ingest_s1 for the experiment runner, and the embedder for a rebuild."""
     if client.collection_exists(COLLECTION_NAME):
         client.delete_collection(COLLECTION_NAME)
-    _create_chunks_collection(client, ingest_s1=ingest_s1)
+    _create_chunks_collection(client, ingest_s1=ingest_s1, embedder=embedder)
 
 
-def _create_chunks_collection(client: QdrantClient, *, ingest_s1: bool) -> None:
+def _create_chunks_collection(client: QdrantClient, *, ingest_s1: bool, embedder: str) -> None:
     client.create_collection(
         collection_name=COLLECTION_NAME,
         vectors_config=_dense_vectors(),
@@ -86,7 +88,7 @@ def _create_chunks_collection(client: QdrantClient, *, ingest_s1: bool) -> None:
         hnsw_config=_hnsw_config(),
         optimizers_config=models.OptimizersConfigDiff(max_optimization_threads=1),
         on_disk_payload=True,
-        metadata={"ingest_s1": ingest_s1},
+        metadata={"ingest_s1": ingest_s1, "embedder": embedder},
     )
 
 
@@ -129,10 +131,10 @@ def read_build_complete(client: QdrantClient) -> bool:
     return isinstance(metadata, dict) and metadata.get("complete") is True
 
 
-def record_index_counts(client: QdrantClient, *, ingest_s1: bool, pages: int, chunks: int) -> None:
+def record_index_counts(client: QdrantClient, *, ingest_s1: bool, embedder: str, pages: int, chunks: int) -> None:
     client.update_collection(
         collection_name=COLLECTION_NAME,
-        metadata={"ingest_s1": ingest_s1, "pages": pages, "chunks": chunks, "complete": True},
+        metadata={"ingest_s1": ingest_s1, "embedder": embedder, "pages": pages, "chunks": chunks, "complete": True},
     )
 
 
@@ -161,7 +163,10 @@ def _payload(chunk: Chunk) -> dict[str, object]:
 
 
 def rebuild_index() -> IndexBuild:
-    """Extract, chunk, embed, and replace the local collection from the frozen snapshot."""
+    """Extract and chunk the frozen snapshot, and bring the local collection in line with it.
+
+    A stored build of the same kind keeps the vectors of chunks whose text is unchanged (see _open_collection).
+    """
     settings = load_settings()
     if settings.ingest.s1:
         raise RuntimeError("ingest.s1 is true; this build does not repair or enrich chunks")
@@ -172,11 +177,14 @@ def rebuild_index() -> IndexBuild:
     roles = roles_by_url()
     qdrant = open_qdrant(settings)
     try:
-        stored = _open_collection(qdrant, settings.ingest.s1)
+        stored = _open_collection(qdrant, settings.ingest.s1, settings.embedder.model)
         stats, emitted = _write_pages(qdrant, settings, pages, roles, stored)
         _delete_point_ids(qdrant, stored - emitted)
         total_chunks = _collection_count(qdrant)
-        record_index_counts(qdrant, ingest_s1=settings.ingest.s1, pages=stats.pages, chunks=total_chunks)
+        record_index_counts(
+            qdrant, ingest_s1=settings.ingest.s1, embedder=settings.embedder.model, pages=stats.pages,
+            chunks=total_chunks,
+        )
     finally:
         qdrant.close()
     return IndexBuild(
@@ -198,32 +206,33 @@ def _read_canonical_pages(saved: list[tuple[str, Path]]) -> list[tuple[str, Path
     return [(url, path) for url, path in saved if url in kept]
 
 
-def _open_collection(client: QdrantClient, ingest_s1: bool) -> set[str]:
-    """Reuse an unfinished build so a stopped run does not re-embed stored chunks."""
-    if _finished_build(client, ingest_s1):
-        recreate_chunks_collection(client, ingest_s1=ingest_s1)
-        return set()
-    if client.collection_exists(COLLECTION_NAME) and _incomplete_build(client, ingest_s1):
-        return _resume_ids(client)
-    recreate_chunks_collection(client, ingest_s1=ingest_s1)
+def _open_collection(client: QdrantClient, ingest_s1: bool, embedder: str) -> set[str]:
+    """The stored point ids when the collection can be reused, else an empty new collection.
+
+    A build with the same ingest_s1 and embedder is reused whether it finished or stopped partway, so a rebuild
+    embeds only the chunks whose text changed. It is marked unfinished first, so no arm runs on it until it is done.
+    """
+    if client.collection_exists(COLLECTION_NAME) and reusable_build(_metadata(client), ingest_s1, embedder):
+        client.update_collection(
+            collection_name=COLLECTION_NAME,
+            metadata={"ingest_s1": ingest_s1, "embedder": embedder, "complete": False},
+        )
+        stored = _stored_point_ids(client)
+        print(f"reusing the stored index; {len(stored)} chunks already stored", flush=True)
+        return stored
+    recreate_chunks_collection(client, ingest_s1=ingest_s1, embedder=embedder)
     return set()
 
 
-def _finished_build(client: QdrantClient, ingest_s1: bool) -> bool:
-    return client.collection_exists(COLLECTION_NAME) and not _incomplete_build(client, ingest_s1)
-
-
-def _resume_ids(client: QdrantClient) -> set[str]:
-    stored = _stored_point_ids(client)
-    print(f"resuming incomplete index; {len(stored)} chunks already stored", flush=True)
-    return stored
-
-
-def _incomplete_build(client: QdrantClient, ingest_s1: bool) -> bool:
-    metadata = client.get_collection(COLLECTION_NAME).config.metadata or {}
+def reusable_build(metadata: object, ingest_s1: bool, embedder: str) -> bool:
+    """A vector from another embedder, or text without or with S1 repair, would not match this build's."""
     if not isinstance(metadata, dict):
         return False
-    return metadata.get("ingest_s1") is ingest_s1 and metadata.get("complete") is not True
+    return metadata.get("ingest_s1") is ingest_s1 and metadata.get("embedder") == embedder
+
+
+def _metadata(client: QdrantClient) -> object:
+    return client.get_collection(COLLECTION_NAME).config.metadata
 
 
 def _stored_point_ids(client: QdrantClient) -> set[str]:
@@ -262,7 +271,7 @@ def _write_pages(
         if number % 200 == 0:
             print(
                 f"read {number}/{total} pages; new {stats.chunks}, "
-                f"already stored {stats.skipped_existing}",
+                f"already stored {stats.skipped_existing} ({stats.relinked} with new links)",
                 flush=True,
             )
     _drain_batches(qdrant, client, settings, pending, stats, batch_size, flush=True)
@@ -290,16 +299,45 @@ def _queue_page(
     stats.repeated_chunks += len(page_chunks) - len(chunks)
     emitted.ids.update(chunk.id for chunk in chunks)
     emitted.texts.update(text_key(chunk.text) for chunk in chunks)
-    fresh = _chunks_to_embed(qdrant, chunks, stored)
+    fresh, relinked = _sort_stored_chunks(qdrant, chunks, stored)
+    _overwrite_payloads(qdrant, relinked)
     stats.skipped_existing += len(chunks) - len(fresh)
+    stats.relinked += len(relinked)
     pending.extend(fresh)
 
 
-def _chunks_to_embed(client: QdrantClient, chunks: list[Chunk], stored: set[str]) -> list[Chunk]:
-    """Skip a stored id only when its payload is the chunk this process would write."""
+def _sort_stored_chunks(
+        client: QdrantClient,
+        chunks: list[Chunk],
+        stored: set[str],
+) -> tuple[list[Chunk], list[Chunk]]:
+    """The chunks to embed, and the stored chunks whose text is unchanged but whose other payload is not."""
     present = [chunk.id for chunk in chunks if chunk.id in stored]
     payloads = _stored_payloads(client, present)
-    return [chunk for chunk in chunks if not _same_payload(chunk, payloads.get(chunk.id))]
+    fresh = [chunk for chunk in chunks if not _same_text(chunk, payloads.get(chunk.id))]
+    relinked = [
+        chunk
+        for chunk in chunks
+        if _same_text(chunk, payloads.get(chunk.id)) and not _same_payload(chunk, payloads[chunk.id])
+    ]
+    return fresh, relinked
+
+
+def _same_text(chunk: Chunk, payload: dict | None) -> bool:
+    # Both vectors are made from the text alone, so a chunk whose neighbours moved keeps them.
+    return payload is not None and payload.get("text") == chunk.text
+
+
+def _overwrite_payloads(client: QdrantClient, chunks: list[Chunk]) -> None:
+    if not chunks:
+        return
+    operations = [
+        models.OverwritePayloadOperation(
+            overwrite_payload=models.SetPayload(payload=_payload(chunk), points=[chunk.id])
+        )
+        for chunk in chunks
+    ]
+    client.batch_update_points(collection_name=COLLECTION_NAME, update_operations=operations)
 
 
 def _stored_payloads(client: QdrantClient, point_ids: list[str]) -> dict[str, dict]:
@@ -314,10 +352,7 @@ def _stored_payloads(client: QdrantClient, point_ids: list[str]) -> dict[str, di
     return {str(point.id): dict(point.payload or {}) for point in points}
 
 
-def _same_payload(chunk: Chunk, payload: dict | None) -> bool:
-    # The id is only the page url and position, so a text change keeps the id.
-    if payload is None:
-        return False
+def _same_payload(chunk: Chunk, payload: dict) -> bool:
     actual = dict(payload)
     section_path = actual.get("section_path")
     if isinstance(section_path, tuple):

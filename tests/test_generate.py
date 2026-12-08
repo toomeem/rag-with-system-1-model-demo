@@ -59,7 +59,7 @@ class RequestGenerationTests(unittest.TestCase):
         settings = settings_with_fake_keys()
         completion = Completion("Lucia [1].", "gpt-6.2-astra", 10, 5, 0.001, 0.5)
         with patch("s1rag.pipeline.generate.complete", return_value=completion) as complete:
-            result = request_generation(settings, settings.models.gen_large, "Who is Lucia?", "[1] url\n{text}")
+            result = request_generation(settings, settings.models.gen_large, "Who is Lucia?", "[1] url\n{text}", None)
         self.assertIs(result, completion)
         called_settings, generator, messages = complete.call_args.args
         self.assertIs(called_settings, settings)
@@ -76,13 +76,27 @@ class RequestClosedBookTests(unittest.TestCase):
         settings = settings_with_fake_keys()
         completion = Completion("Lucia.", "gpt-6.2-astra", 10, 5, 0.001, 0.5)
         with patch("s1rag.pipeline.generate.complete", return_value=completion) as complete:
-            result = request_closed_book(settings, settings.models.gen_large, "Who is Lucia?")
+            result = request_closed_book(settings, settings.models.gen_large, "Who is Lucia?", None)
         self.assertIs(result, completion)
         _settings, generator, messages = complete.call_args.args
         self.assertEqual(generator, settings.models.gen_large)
         system, user = messages
         self.assertNotIn("source", system["content"].casefold())
         self.assertEqual(user, {"role": "user", "content": "Question: Who is Lucia?"})
+
+
+class RunSampleTests(unittest.TestCase):
+    def test_a_runs_repeat_goes_through_the_sample_cache(self) -> None:
+        settings = settings_with_fake_keys()
+        completion = Completion("Lucia.", "gpt-6.2-astra", 10, 5, 0.001, 0.5, cached=True)
+        with (
+            patch("s1rag.pipeline.generate.complete_sampled", return_value=completion) as sampled,
+            patch("s1rag.pipeline.generate.complete", side_effect=AssertionError("live call")),
+        ):
+            result = request_closed_book(settings, settings.models.gen_large, "Who is Lucia?", 2)
+        self.assertIs(result, completion)
+        _settings, _generator, prompt, fields, sample = sampled.call_args.args
+        self.assertEqual((prompt.version, fields, sample), ("closed_book_v1", {"question": "Who is Lucia?"}, 2))
 
 
 if __name__ == "__main__":

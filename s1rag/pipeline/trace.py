@@ -72,6 +72,8 @@ class RetrieveStep(StepBase):
     dense_k: int
     sparse_k: int
     chunks: list[RetrievedRecord]
+    # Whether the question's embedding was replayed from the cache.
+    cached: bool
 
 
 class RerankStep(StepBase):
@@ -103,6 +105,8 @@ class GenerateStep(StepBase):
     answer: str
     citations: list[int]
     not_covered: bool
+    # A live question is never cached; a run's repeat is when the same messages were sent for that repeat before.
+    cached: bool
 
 
 TraceStep = Annotated[

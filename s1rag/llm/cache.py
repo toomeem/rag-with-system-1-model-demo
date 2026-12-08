@@ -1,7 +1,9 @@
 """SQLite cache of LLM calls keyed by the request: provider, model, prompt version, sampling, schema and input.
 
-Decision calls and rerank calls are cached in the same file. A decision call is keyed by provider, model,
-prompt version, questions and input; a rerank call by model, keep count, query and candidates.
+Generator samples, decision calls, rerank calls and query embeddings are cached in the same file. A generator
+sample is keyed like a chat call plus the run's repeat number; a decision call by provider, model, prompt version,
+questions and input; a rerank call by model, keep count, query and candidates; a query embedding by model,
+dimensions and text.
 """
 
 from __future__ import annotations
@@ -10,17 +12,31 @@ import hashlib
 import json
 import sqlite3
 import threading
+import time
+from array import array
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import astuple, dataclass
 from pathlib import Path
-from typing import TypeVar
+from typing import TYPE_CHECKING, TypeVar
 
 from pydantic import BaseModel
 
 from s1rag.config import ModelSpec, Settings
-from s1rag.llm.client import Completion, Decision, DecisionAnswers, complete_structured, decide, temperature_for
+from s1rag.llm.client import (
+    Completion,
+    Decision,
+    DecisionAnswers,
+    complete,
+    complete_structured,
+    decide,
+    temperature_for,
+)
+from s1rag.llm.embed import DENSE_DIMENSIONS, EmbeddingUsage, embed_texts
 from s1rag.prompts import DecisionPrompt, Prompt
+
+if TYPE_CHECKING:
+    from openai import OpenAI
 
 _Schema = TypeVar("_Schema", bound=BaseModel)
 _LOCK = threading.Lock()
@@ -275,6 +291,175 @@ def complete_structured_cached(
     return parsed, completion
 
 
+@dataclass(frozen=True)
+class SampleKey:
+    provider: str
+    model: str
+    prompt_version: str
+    temperature: float
+    reasoning_effort: str
+    input_hash: str
+    # The run's repeat number. Repeats of one request are separate draws, so each has its own entry.
+    sample: int
+
+
+def sample_key(
+        settings: Settings,
+        spec: ModelSpec,
+        prompt_version: str,
+        messages: list[dict[str, str]],
+        sample: int,
+) -> SampleKey:
+    return SampleKey(
+        provider=spec.provider,
+        model=spec.model,
+        prompt_version=prompt_version,
+        temperature=temperature_for(settings, spec),
+        reasoning_effort=spec.reasoning_effort or "",
+        input_hash=input_hash(messages),
+        sample=sample,
+    )
+
+
+def read_cached_sample(path: Path, key: SampleKey) -> Completion | None:
+    """The stored reply for this request and repeat, or None. Never creates the cache file."""
+    if not path.exists():
+        return None
+    with _LOCK, _open_read_only(path) as connection:
+        if not _has_table(connection, "samples"):
+            return None
+        row = connection.execute(
+            """
+            SELECT text, input_tokens, output_tokens, cost_usd, latency_s
+            FROM samples
+            WHERE provider = ?
+              AND model = ?
+              AND prompt_version = ?
+              AND temperature = ?
+              AND reasoning_effort = ?
+              AND input_hash = ?
+              AND sample = ?
+            """,
+            astuple(key),
+        ).fetchone()
+    if row is None:
+        return None
+    text, input_tokens, output_tokens, cost_usd, latency_s = row
+    return Completion(text, key.model, input_tokens, output_tokens, cost_usd, latency_s, cached=True)
+
+
+def store_sample(path: Path, key: SampleKey, completion: Completion) -> None:
+    """Remember one generator reply, creating the cache if needed. An already stored key keeps its reply."""
+    with _LOCK, _open_creating_tables(path) as connection:
+        connection.execute(
+            """
+            INSERT OR IGNORE INTO samples
+            (provider, model, prompt_version, temperature, reasoning_effort, input_hash, sample,
+             text, input_tokens, output_tokens, cost_usd, latency_s)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                *astuple(key),
+                completion.text,
+                completion.input_tokens,
+                completion.output_tokens,
+                completion.cost_usd,
+                completion.latency_s,
+            ),
+        )
+
+
+def complete_sampled(
+        settings: Settings,
+        spec: ModelSpec,
+        prompt: Prompt,
+        fields: dict[str, str],
+        sample: int,
+) -> Completion:
+    """Render the prompt and return the stored reply for this repeat. Call the provider only on a miss.
+
+    Repeat r of a request is one draw, so a rerun after a rebuild that left a question's context unchanged pays
+    nothing for it, and neither does another arm that sends the same messages.
+    """
+    messages = prompt.messages(**fields)
+    key = sample_key(settings, spec, prompt.version, messages, sample)
+    path = settings.store.llm_cache_path
+    stored = read_cached_sample(path, key)
+    if stored is not None:
+        return stored
+    completion = complete(settings, spec, messages)
+    store_sample(path, key, completion)
+    return completion
+
+
+@dataclass(frozen=True)
+class EmbeddingKey:
+    model: str
+    dimensions: int
+    text_hash: str
+
+
+@dataclass(frozen=True)
+class QueryEmbedding:
+    vector: list[float]
+    # A cached embedding reports the first call's tokens and latency, like the other caches.
+    usage: EmbeddingUsage
+    latency_s: float
+    cached: bool
+
+
+def embedding_key(model: str, text: str) -> EmbeddingKey:
+    return EmbeddingKey(model=model, dimensions=DENSE_DIMENSIONS, text_hash=_sha256(text))
+
+
+def read_cached_embedding(path: Path, key: EmbeddingKey) -> QueryEmbedding | None:
+    """The stored vector with the first call's tokens and latency, or None. Never creates the cache file."""
+    if not path.exists():
+        return None
+    with _LOCK, _open_read_only(path) as connection:
+        if not _has_table(connection, "query_embeddings"):
+            return None
+        row = connection.execute(
+            "SELECT vector, tokens, latency_s FROM query_embeddings "
+            "WHERE model = ? AND dimensions = ? AND text_hash = ?",
+            astuple(key),
+        ).fetchone()
+    if row is None:
+        return None
+    vector, tokens, latency_s = row
+    usage = EmbeddingUsage(model=key.model, requests=1, tokens=tokens)
+    return QueryEmbedding(vector=array("d", vector).tolist(), usage=usage, latency_s=latency_s, cached=True)
+
+
+def store_embedding(path: Path, key: EmbeddingKey, embedding: QueryEmbedding) -> None:
+    """Remember one query vector, creating the cache if needed. An already stored key keeps its vector."""
+    with _LOCK, _open_creating_tables(path) as connection:
+        connection.execute(
+            "INSERT OR IGNORE INTO query_embeddings (model, dimensions, text_hash, vector, tokens, latency_s) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (*astuple(key), array("d", embedding.vector).tobytes(), embedding.usage.tokens, embedding.latency_s),
+        )
+
+
+def embed_query_cached(settings: Settings, client: OpenAI, text: str) -> QueryEmbedding:
+    """The stored vector for this text, or embed it and store it.
+
+    The same text can come back with a slightly different vector, which can reorder near-tied candidates and
+    miss the rerank, filter and generator caches downstream. Replaying the first vector keeps them hitting.
+    """
+    model = settings.embedder.model
+    key = embedding_key(model, text)
+    path = settings.store.llm_cache_path
+    stored = read_cached_embedding(path, key)
+    if stored is not None:
+        return stored
+    started = time.perf_counter()
+    vectors, usage = embed_texts(client, [text], model=model, max_retries=settings.models.defaults.max_retries)
+    embedding = QueryEmbedding(vector=vectors[0], usage=usage, latency_s=time.perf_counter() - started, cached=False)
+    store_embedding(path, key, embedding)
+    return embedding
+
+
 def _sha256(payload: str) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
@@ -338,6 +523,36 @@ _TABLES = (
         body       TEXT    NOT NULL,
         latency_s  REAL    NOT NULL,
         PRIMARY KEY (model, top_n, input_hash)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS samples
+    (
+        provider         TEXT    NOT NULL,
+        model            TEXT    NOT NULL,
+        prompt_version   TEXT    NOT NULL,
+        temperature      REAL    NOT NULL,
+        reasoning_effort TEXT    NOT NULL,
+        input_hash       TEXT    NOT NULL,
+        sample           INTEGER NOT NULL,
+        text             TEXT    NOT NULL,
+        input_tokens     INTEGER NOT NULL,
+        output_tokens    INTEGER NOT NULL,
+        cost_usd         REAL    NOT NULL,
+        latency_s        REAL    NOT NULL,
+        PRIMARY KEY (provider, model, prompt_version, temperature, reasoning_effort, input_hash, sample)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS query_embeddings
+    (
+        model      TEXT    NOT NULL,
+        dimensions INTEGER NOT NULL,
+        text_hash  TEXT    NOT NULL,
+        vector     BLOB    NOT NULL,
+        tokens     INTEGER NOT NULL,
+        latency_s  REAL    NOT NULL,
+        PRIMARY KEY (model, dimensions, text_hash)
     )
     """,
 )

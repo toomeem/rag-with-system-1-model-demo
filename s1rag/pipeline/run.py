@@ -13,6 +13,7 @@ from qdrant_client import QdrantClient
 from s1rag.config import ArmSettings, ModelSpec, Settings
 from s1rag.ingest.index import read_ingest_s1
 from s1rag.ingest.qdrant_server import open_qdrant
+from s1rag.llm.cache import embed_query_cached
 from s1rag.llm.client import Completion
 from s1rag.llm.embed import open_embedding_client
 from s1rag.pipeline import route, s1_filter
@@ -69,13 +70,13 @@ def answer(
         settings: Settings,
         clients: QueryClients | None,
 ) -> tuple[Answer, Trace]:
-    """Run one question through the arm's pipeline, calling the paid APIs each time.
+    """Run one live question through the arm's pipeline. Only the generator is called afresh every time.
 
     Build routed with config_arm, or with assigned_arm for a random or oracle arm.
     clients may be None only for a closed-book arm, which reads no index.
     """
     generator, route_steps = request_route_steps(question, settings, routed.routing)
-    return answer_with_route(question, routed, settings, clients, generator, route_steps)
+    return answer_with_route(question, routed, settings, clients, generator, route_steps, sample=None)
 
 
 def request_route_steps(question: str, settings: Settings, routing: Routing) -> tuple[Generator, list[TraceStep]]:
@@ -99,17 +100,21 @@ def answer_with_route(
         clients: QueryClients | None,
         generator_name: Generator,
         route_steps: list[TraceStep],
+        sample: int | None,
 ) -> tuple[Answer, Trace]:
-    """answer, for a route already taken by request_route_steps. Calls the paid APIs."""
+    """answer, for a route already taken by request_route_steps. Calls the paid APIs.
+
+    sample is the run's repeat number, which caches the generator's reply; None asks the generator afresh.
+    """
     arm = routed.arm
     generator = {"small": settings.models.gen_small, "large": settings.models.gen_large}[generator_name]
     if arm.rag is False:
-        result, generate_step = _closed_book_step(question, settings, generator)
+        result, generate_step = _closed_book_step(question, settings, generator, sample)
         steps, ingest_s1 = [*route_steps, generate_step], None
     elif clients is None:
         raise ValueError(f"arm {arm.name} reads the index, so it needs query clients")
     else:
-        result, rag_steps = _answer_from_index(question, arm, settings, clients, generator)
+        result, rag_steps = _answer_from_index(question, arm, settings, clients, generator, sample)
         steps, ingest_s1 = [*route_steps, *rag_steps], read_ingest_s1(clients.qdrant)
     return result, Trace(question=question, arm=routed.name, ingest_s1=ingest_s1, steps=steps)
 
@@ -120,6 +125,7 @@ def _answer_from_index(
     settings: Settings,
     clients: QueryClients,
     generator: ModelSpec,
+    sample: int | None,
 ) -> tuple[Answer, list[TraceStep]]:
     candidates, retrieve_step = _retrieve_step(question, settings, clients)
     sources, rerank_step = _rerank_step(question, settings, candidates)
@@ -132,7 +138,7 @@ def _answer_from_index(
             # S1 found too little to answer from, so the generator is not asked.
             return read_answer(NOT_COVERED, sources), steps
     context, context_step = _context_step(sources)
-    result, generate_step = _generate_step(question, settings, generator, context, sources)
+    result, generate_step = _generate_step(question, settings, generator, context, sources, sample)
     return result, [*steps, context_step, generate_step]
 
 
@@ -156,17 +162,19 @@ def _retrieve_step(
     settings: Settings,
     clients: QueryClients,
 ) -> tuple[list[RetrievedChunk], RetrieveStep]:
-    (candidates, usage), latency_s = timed(
-        lambda: retrieve_chunks(clients.qdrant, clients.embedder, settings, question)
-    )
+    embedding = embed_query_cached(settings, clients.embedder, question)
+    candidates, search_s = timed(lambda: retrieve_chunks(clients.qdrant, settings, question, embedding.vector))
+    usage = embedding.usage
     step = RetrieveStep(
         model=usage.model,
         dense_k=settings.retrieval.dense_k,
         sparse_k=settings.retrieval.sparse_k,
         chunks=[RetrievedRecord(id=chunk.id, url=chunk.url, score=chunk.score) for chunk in candidates],
+        cached=embedding.cached,
         input_tokens=usage.tokens,
         cost_usd=usage.cost_usd,
-        latency_s=latency_s,
+        # The embedding's latency is the first call's, so a cached embedding does not make the step look faster.
+        latency_s=embedding.latency_s + search_s,
     )
     return candidates, step
 
@@ -244,14 +252,20 @@ def _generate_step(
     generator: ModelSpec,
     context: str,
     sources: list[RerankedChunk],
+    sample: int | None,
 ) -> tuple[Answer, GenerateStep]:
-    completion = request_generation(settings, generator, question, context)
+    completion = request_generation(settings, generator, question, context, sample)
     result = read_answer(completion.text, sources)
     return result, _generation_record(PROMPT_VERSION, result, completion)
 
 
-def _closed_book_step(question: str, settings: Settings, generator: ModelSpec) -> tuple[Answer, GenerateStep]:
-    completion = request_closed_book(settings, generator, question)
+def _closed_book_step(
+        question: str,
+        settings: Settings,
+        generator: ModelSpec,
+        sample: int | None,
+) -> tuple[Answer, GenerateStep]:
+    completion = request_closed_book(settings, generator, question, sample)
     # With no sources there is nothing to cite and no agreed "not covered" sentence to look for.
     result = Answer(text=completion.text, not_covered=False, citations=(), sources=())
     return result, _generation_record(CLOSED_BOOK_PROMPT_VERSION, result, completion)
@@ -264,6 +278,7 @@ def _generation_record(prompt_version: str, result: Answer, completion: Completi
         answer=result.text,
         citations=list(result.citations),
         not_covered=result.not_covered,
+        cached=completion.cached,
         input_tokens=completion.input_tokens,
         output_tokens=completion.output_tokens,
         cost_usd=completion.cost_usd,

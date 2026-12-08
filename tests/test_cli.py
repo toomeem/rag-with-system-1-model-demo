@@ -21,6 +21,7 @@ class FormatAnswerTests(unittest.TestCase):
                     answer="From b [2].",
                     citations=[2],
                     not_covered=False,
+                    cached=False,
                     input_tokens=900,
                     output_tokens=40,
                     cost_usd=0.0088,

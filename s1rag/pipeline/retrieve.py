@@ -3,16 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Protocol
+from typing import Protocol
 
 from qdrant_client import QdrantClient
 
 from s1rag.config import Settings
 from s1rag.ingest.index import COLLECTION_NAME, DENSE_VECTOR, SPARSE_VECTOR, sparse_term_vector
-from s1rag.llm.embed import EmbeddingUsage, embed_texts
-
-if TYPE_CHECKING:
-    from openai import OpenAI
 
 # Rank constant from the original reciprocal rank fusion formula. Rank 1 scores 1/61.
 RRF_K = 60
@@ -63,25 +59,19 @@ def merge_hits(
 
 def retrieve_chunks(
     qdrant: QdrantClient,
-    openai_client: OpenAI,
     settings: Settings,
     question: str,
-) -> tuple[list[RetrievedChunk], EmbeddingUsage]:
-    """Embed the question, search both indexes, and fuse the two lists."""
-    vectors, usage = embed_texts(
-        openai_client,
-        [question],
-        model=settings.embedder.model,
-        max_retries=settings.models.defaults.max_retries,
-    )
-    dense_points = _search(qdrant, vectors[0], DENSE_VECTOR, settings.retrieval.dense_k)
+    query_vector: list[float],
+) -> list[RetrievedChunk]:
+    """Search the dense index with the question's embedding and the sparse one with its terms, then fuse the lists."""
+    dense_points = _search(qdrant, query_vector, DENSE_VECTOR, settings.retrieval.dense_k)
     sparse_points = _search(
         qdrant,
         sparse_term_vector(question),
         SPARSE_VECTOR,
         settings.retrieval.sparse_k,
     )
-    return merge_hits(dense_points, sparse_points), usage
+    return merge_hits(dense_points, sparse_points)
 
 
 def _search(qdrant: QdrantClient, query: object, using: str, limit: int) -> list[_Point]:

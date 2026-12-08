@@ -95,7 +95,15 @@ Every metric is reported overall and broken down by question category, since S1'
   effort, response schema and input; a decision call by provider, model, prompt version, questions and input. A repeat
   returns the stored reply without calling the provider, so re-running spends nothing. It reports the cost and latency
   recorded on the first call and is marked cached in the trace, so an arm's cost and latency do not depend on run order
-  or cache state. Embeddings are not cached: each index build and each run re-embeds.
+  or cache state.
+- Cache the generator's reply in a run by its request and the repeat number. Repeat r of the same messages is one
+  draw, so a rerun after a rebuild pays only for questions whose context changed, and closed-book answers are paid for
+  once. Different repeats stay separate draws. A live `ask` or `compare` question is always sent to the generator.
+- Cache query embeddings by model, dimensions and question text. The same text can come back with a slightly
+  different vector, which can reorder near-tied candidates and miss the rerank, filter and generator caches.
+- An index build reuses the stored collection when it was built with the same `ingest_s1` and embedder. Only chunks
+  whose text changed are embedded; a chunk whose neighbours or section changed gets its new payload and keeps its
+  vectors. Collection settings (vector and HNSW config) are applied only when the collection is created.
 - Cache rerank calls the same way, keyed by model, keep count, question and candidate texts, so every arm and repeat on
   one index build pays for a question's rerank once.
 - Arms that run the same pipeline share answers. A pipeline is the build's `ingest_s1`, the filter setting and the
@@ -103,6 +111,7 @@ Every metric is reported overall and broken down by question category, since S1'
   new arm's route step in front, instead of paying for it again. Duplicate arms then cost nothing, a routed arm pays
   only for answers no other arm has on its route, and arms that share answers are compared on the same samples.
   Results carry no build ID, so move `data/results/` aside before any rebuild, or old answers are skipped or copied.
+  The rerun then replays every cached reply whose input did not change.
 - `run --limit N` runs the first N questions by id as a pilot. A later full run keeps them.
 - Hand-check 30 judge verdicts against the snapshot pages.
 
@@ -147,8 +156,8 @@ Every metric is reported overall and broken down by question category, since S1'
 | Component         | Spec                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 |-------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | Stack             | Python 3.11+, asyncio, LiteLLM, OpenAI SDK (embeddings), Pydantic, Qdrant server (on disk), SQLite / SQLModel, httpx, trafilatura, typer, rich, pandas, Plotly, Jinja2                                                                                                                                                                                                                                                                                                                                                 |
-| Embeddings        | OpenAI `text-embedding-3-large` (3072 dimensions) for chunks and queries. Batched at ingestion; one call per query at run time. Vectors are stored only in Qdrant                                                                                                                                                                                                                                                                                                                                                      |
-| Vector index      | One collection on a local Qdrant server (dense + sparse). Dense vectors, the sparse index, and the HNSW graph stay on disk. Rebuilt from the snapshot whenever `ingest.s1` changes. The build records its `ingest_s1` value                                                                                                                                                                                                                                                                                            |
+| Embeddings        | OpenAI `text-embedding-3-large` (3072 dimensions) for chunks and queries. Batched at ingestion; one call per distinct question at run time, cached. Chunk vectors are stored only in Qdrant                                                                                                                                                                                                                                                                                                                                                      |
+| Vector index      | One collection on a local Qdrant server (dense + sparse). Dense vectors, the sparse index, and the HNSW graph stay on disk. Rebuilt from the snapshot whenever `ingest.s1` changes. The build records its `ingest_s1` value and embedder; a rebuild of the same kind keeps the vectors of unchanged chunks                                                                                                                                                                                                                                                                                            |
 | Extract + chunk   | trafilatura → Markdown. Before extraction, the wiki's hidden JSON copies of each infobox and navbox (`pre.infobox-json`, `pre.navbox-json`) are removed: they repeat the rendered box as near-identical template data and made up about one chunk in seven. Each rendered infobox is rewritten as a two-column table (title, then group headers and label/value rows), because trafilatura drops its divs. Rendered navboxes stay. Split by h1–h3, then 350–500 tokens with ~50 overlap; store url#anchor, section_path, position, prev/next IDs, source role                                                                                                                                                                                                                                                                                                                                        |
 | Dedupe            | In every index build, with no S1. One URL per page (see Corpus). Then one chunk per exact text: the first page in crawl order keeps it, later copies are not stored, and prev/next IDs skip them. This removes the repeated copies of navboxes and of headings with no body. One copy of each stays, and near-duplicates are left to heuristic QC                                                                                                                                                                      |
 | Heuristic QC      | Flags: under 60 tokens, mid-sentence start or end, heading with no body, high link-text ratio, split table, spoiler or ad banner text, navbox lists, near-duplicate. Always on, whether or not ingestion S1 is                                                                                                                                                                                                                                                                                                         |
@@ -329,7 +338,7 @@ s1rag/
   llm/
     client.py             # LiteLLM wrapper: complete, complete_structured, decide; retries; cost + latency
     embed.py              # OpenAI embeddings: batched, retried, cost-tracked
-    cache.py              # SQLite cache of chat calls (sampling, schema) and decision calls (questions), by input hash
+    cache.py              # SQLite cache of chat calls, generator samples, decision calls, reranks and query embeddings
   ingest/
     snapshot.py           # crawl once -> data/snapshot/ (gzip HTML + manifest with source role)
     extract.py  chunk.py  quality.py

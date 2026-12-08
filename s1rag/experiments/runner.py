@@ -207,13 +207,16 @@ def request_judged_answer(
 ) -> TaskResult:
     """Route the question, then copy a saved answer from the same pipeline, or answer and judge it.
 
-    S1 routing calls S1 (cached). Only a question with no saved answer calls the generator and the judge.
+    S1 routing calls S1 (cached). Only a question with no saved answer calls the generator and the judge, and both
+    replay a cached reply when this repeat sent the same messages before.
     """
     generator, route_steps = request_route_steps(question.question, settings, routed.routing)
     donor = donors.get((pipeline_key(routed.arm, build_ingest_s1, generator), question.id, repeat))
     if donor is not None:
         return TaskResult(reused_record(donor, routed.name, route_steps), reused=True)
-    result, trace = answer_with_route(question.question, routed, settings, clients, generator, route_steps)
+    result, trace = answer_with_route(
+        question.question, routed, settings, clients, generator, route_steps, sample=repeat
+    )
     context = [ranked.chunk for ranked in result.sources] if trace.step(ContextStep) is not None else []
     judgment = request_judgment(settings, question, result.text, context)
     record = RunRecord(arm=routed.name, question_id=question.id, repeat=repeat, trace=trace, judgment=judgment)

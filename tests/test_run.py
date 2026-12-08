@@ -2,6 +2,7 @@ import unittest
 from unittest.mock import patch
 
 from s1rag.config import ArmSettings
+from s1rag.llm.cache import QueryEmbedding
 from s1rag.llm.client import Completion, Decision, DecisionAnswers
 from s1rag.llm.embed import EmbeddingUsage
 from s1rag.pipeline.generate import NOT_COVERED
@@ -19,6 +20,7 @@ _CLIENTS = QueryClients(qdrant=object(), embedder=object())
 def _start_patches(test: unittest.TestCase, **returns: object) -> dict:
     """Replace the paid calls in run.py. A name passed here returns that value; the rest must not be called."""
     names = (
+        "embed_query_cached",
         "retrieve_chunks",
         "request_rerank",
         "request_route",
@@ -33,6 +35,11 @@ def _start_patches(test: unittest.TestCase, **returns: object) -> dict:
         calls[name] = patch(f"s1rag.pipeline.run.{name}", **outcome).start()
     test.addCleanup(patch.stopall)
     return calls
+
+
+def _embedding(cached: bool = False) -> QueryEmbedding:
+    usage = EmbeddingUsage(model="text-embedding-3-large", requests=1, tokens=5)
+    return QueryEmbedding(vector=[0.1, 0.2], usage=usage, latency_s=0.25, cached=cached)
 
 
 def _s1_call(cost_usd: float, latency_s: float, cached: bool = False) -> Decision:
@@ -50,10 +57,11 @@ class RouteHookTests(unittest.TestCase):
         self.settings.arms["random_routing"] = ArmSettings(
             name="random_routing", ingest_s1=False, filter=False, routing="random"
         )
-        usage = EmbeddingUsage(model="text-embedding-3-large", requests=1, tokens=5)
+        embedding = _embedding()
         self.calls = _start_patches(
             self,
-            retrieve_chunks=([chunk("a")], usage),
+            embed_query_cached=embedding,
+            retrieve_chunks=[chunk("a")],
             request_rerank=Reranking(reranked("a"), "cohere/rerank-5-pro", 100, 0.00001, 0.3, False),
             request_generation=Completion("Lucia [1].", "gpt-6.2-astra", 900, 40, 0.0088, 3.5),
             read_ingest_s1=False,
@@ -80,7 +88,7 @@ class ClosedBookTests(unittest.TestCase):
     def test_the_generator_answers_without_retrieval(self) -> None:
         self.assertEqual(
             self.calls["request_closed_book"].call_args.args,
-            (self.settings, self.settings.models.gen_large, _QUESTION),
+            (self.settings, self.settings.models.gen_large, _QUESTION, None),
         )
         self.assertEqual(self.result.text, "Lucia is from Liberty City.")
         self.assertEqual((self.result.citations, self.result.sources, self.result.not_covered), ((), (), False))
@@ -99,10 +107,11 @@ class AllS1Tests(unittest.TestCase):
         self.settings = settings_with_fake_keys()
         self.sources = reranked("a", "b", "c", "d")
         probabilities = [0.9, 0.05, 0.7, 0.6]
-        usage = EmbeddingUsage(model="text-embedding-3-large", requests=1, tokens=5)
+        embedding = _embedding()
         self.calls = _start_patches(
             self,
-            retrieve_chunks=([ranked.chunk for ranked in self.sources], usage),
+            embed_query_cached=embedding,
+            retrieve_chunks=[ranked.chunk for ranked in self.sources],
             request_rerank=Reranking(self.sources, "cohere/rerank-5-pro", 1200, 0.00006, 0.3, False),
             request_route=(_SIMPLE, _s1_call(0.000004, 0.2)),
             request_filter=read_filtering(self.sources, probabilities, _s1_call(0.00003, 0.4)),
@@ -169,10 +178,11 @@ class FilterNotCoveredTests(unittest.TestCase):
         settings = settings_with_fake_keys()
         sources = reranked("a", "b", "c", "d")
         probabilities = [0.2, 0.1, 0.05, 0.9]
-        usage = EmbeddingUsage(model="text-embedding-3-large", requests=1, tokens=5)
+        embedding = _embedding()
         calls = _start_patches(
             self,
-            retrieve_chunks=([ranked.chunk for ranked in sources], usage),
+            embed_query_cached=embedding,
+            retrieve_chunks=[ranked.chunk for ranked in sources],
             request_rerank=Reranking(sources, "cohere/rerank-5-pro", 1200, 0.00006, 0.3, False),
             request_filter=read_filtering(sources, probabilities, _s1_call(0.00003, 0.4)),
             read_ingest_s1=False,
@@ -191,12 +201,13 @@ class AnswerTests(unittest.TestCase):
         self.settings = settings_with_fake_keys()
         self.candidates = [chunk("a"), chunk("b"), chunk("c", source_role="distractor")]
         self.kept = [RerankedChunk(self.candidates[2], 0.9), RerankedChunk(self.candidates[0], 0.8)]
-        usage = EmbeddingUsage(model="text-embedding-3-large", requests=1, tokens=5)
+        embedding = _embedding()
         reranking = Reranking(self.kept, "cohere/rerank-5-pro", 1200, 0.00006, 0.3, False)
         completion = Completion("Lucia is a protagonist [2].", "gpt-6.2-astra", 900, 40, 0.0088, 3.5)
         self.calls = _start_patches(
             self,
-            retrieve_chunks=(self.candidates, usage),
+            embed_query_cached=embedding,
+            retrieve_chunks=self.candidates,
             request_rerank=reranking,
             request_generation=completion,
             read_ingest_s1=False,
@@ -212,8 +223,10 @@ class AnswerTests(unittest.TestCase):
 
     def test_each_step_feeds_the_next(self) -> None:
         self.assertEqual(self.calls["request_rerank"].call_args.args, (self.settings, _QUESTION, self.candidates))
-        settings, generator, question, context = self.calls["request_generation"].call_args.args
+        settings, generator, question, context, sample = self.calls["request_generation"].call_args.args
         self.assertEqual(generator, self.settings.models.gen_large)
+        # A live question is not a run's repeat, so the generator is asked afresh.
+        self.assertIsNone(sample)
         self.assertEqual(question, _QUESTION)
         self.assertTrue(context.startswith("[1] https://gta.wiki/w/c\n"))
         self.assertIn("[2] https://gta.wiki/w/a\n", context)

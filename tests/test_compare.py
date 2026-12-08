@@ -33,6 +33,7 @@ def _generate(model: str = "gpt-6.2-astra") -> GenerateStep:
         answer="",
         citations=[],
         not_covered=False,
+        cached=False,
         input_tokens=900,
         output_tokens=20,
         cost_usd=0.008,

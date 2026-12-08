@@ -6,9 +6,10 @@ import re
 from dataclasses import dataclass
 
 from s1rag.config import ModelSpec, Settings
+from s1rag.llm.cache import complete_sampled
 from s1rag.llm.client import Completion, complete
 from s1rag.pipeline.rerank import RerankedChunk
-from s1rag.prompts import load_prompt
+from s1rag.prompts import Prompt, load_prompt
 
 PROMPT_VERSION = "generate_v1"
 CLOSED_BOOK_PROMPT_VERSION = "closed_book_v1"
@@ -28,16 +29,34 @@ class Answer:
     sources: tuple[RerankedChunk, ...]
 
 
-def request_generation(settings: Settings, generator: ModelSpec, question: str, context: str) -> Completion:
-    prompt = load_prompt(PROMPT_VERSION)
-    messages = prompt.messages(question=question, sources=context, not_covered=NOT_COVERED)
-    return complete(settings, generator, messages)
+def request_generation(
+        settings: Settings,
+        generator: ModelSpec,
+        question: str,
+        context: str,
+        sample: int | None,
+) -> Completion:
+    """sample is the run's repeat number, or None for a live question (see request_sample)."""
+    fields = {"question": question, "sources": context, "not_covered": NOT_COVERED}
+    return request_sample(settings, generator, load_prompt(PROMPT_VERSION), fields, sample)
 
 
-def request_closed_book(settings: Settings, generator: ModelSpec, question: str) -> Completion:
+def request_closed_book(settings: Settings, generator: ModelSpec, question: str, sample: int | None) -> Completion:
     """Ask the generator with no sources, to see what it answers without retrieval."""
-    prompt = load_prompt(CLOSED_BOOK_PROMPT_VERSION)
-    return complete(settings, generator, prompt.messages(question=question))
+    return request_sample(settings, generator, load_prompt(CLOSED_BOOK_PROMPT_VERSION), {"question": question}, sample)
+
+
+def request_sample(
+        settings: Settings,
+        generator: ModelSpec,
+        prompt: Prompt,
+        fields: dict[str, str],
+        sample: int | None,
+) -> Completion:
+    """A run's repeat comes from the cache when one was stored; a live question (sample None) is always asked."""
+    if sample is None:
+        return complete(settings, generator, prompt.messages(**fields))
+    return complete_sampled(settings, generator, prompt, fields, sample)
 
 
 def read_answer(text: str, sources: list[RerankedChunk]) -> Answer:

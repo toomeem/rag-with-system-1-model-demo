@@ -45,7 +45,8 @@ def _question(question_id: str, difficulty: str = "easy") -> Question:
 
 def _generate(answer: str = "A.") -> GenerateStep:
     return GenerateStep(
-        model="gpt-6-luna", prompt_version="v", answer=answer, citations=[], not_covered=False, cost_usd=0.01,
+        model="gpt-6-luna", prompt_version="v", answer=answer, citations=[], not_covered=False, cached=False,
+        cost_usd=0.01,
         latency_s=1.0,
     )
 
@@ -68,7 +69,7 @@ def _record(
     )
 
 
-def _fake_answer(question, routed, settings, clients, generator, route_steps):
+def _fake_answer(question, routed, settings, clients, generator, route_steps, sample):
     """Stands in for the paid pipeline: the answer names the generator, so a test can see which one ran."""
     trace = Trace(question=question, arm=routed.name, ingest_s1=False, steps=[*route_steps, _generate(generator)])
     return Answer(text=generator, not_covered=False, citations=(), sources=()), trace
@@ -194,6 +195,10 @@ class RunAndSaveTests(unittest.TestCase):
         self.assertEqual(self.answer.call_count, 2 * repeats - 1)
         self.assertEqual((arm_run.already_run, arm_run.ran, arm_run.reused), (1, 2 * repeats - 1, 0))
         self.assertEqual(len({(r.question_id, r.repeat) for r in saved}), 2 * repeats)
+        # Each repeat is its own cached draw, so the generator must be told which one it is answering.
+        answered = {(call.args[0], call.kwargs["sample"]) for call in self.answer.call_args_list}
+        expected = {(q.question, repeat) for q in questions for repeat in range(repeats)} - {("Question a?", 0)}
+        self.assertEqual(answered, expected)
 
     def test_an_arm_with_the_same_pipeline_copies_instead_of_paying(self) -> None:
         questions = [_question("a")]

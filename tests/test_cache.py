@@ -9,7 +9,9 @@ from s1rag.config import ModelSpec
 from s1rag.llm.cache import (
     CacheKey,
     cache_key,
+    complete_sampled,
     complete_structured_cached,
+    embed_query_cached,
     decision_key,
     input_hash,
     read_cached_completion,
@@ -19,6 +21,7 @@ from s1rag.llm.cache import (
     store_decision,
 )
 from s1rag.llm.client import Choice, Completion, Decision, DecisionAnswers
+from s1rag.llm.embed import EmbeddingUsage
 from s1rag.pipeline.route import request_route
 from s1rag.pipeline.s1_filter import request_filter
 from s1rag.prompts import Prompt
@@ -173,6 +176,60 @@ class CachedCallTests(unittest.TestCase):
         self.assertEqual((first.cached, second.cached), (False, True))
         self.assertEqual((second.cost_usd, second.latency_s), (first.cost_usd, first.latency_s))
         self.assertEqual(second.cost_usd, 0.00001)
+
+
+
+_GENERATE = Prompt(version="generate_v1", system="Answer.", user="{question}")
+
+
+class SampleCacheTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.settings = _settings_with_temporary_cache(self)
+        self.spec = self.settings.models.gen_small
+        self.reply = Completion("Lucia.", "gpt-6-luna", 900, 30, 0.0004, 2.0)
+
+    def test_a_repeat_number_replays_its_own_reply_and_first_cost(self) -> None:
+        fields = {"question": "Who is Lucia?"}
+        with patch("s1rag.llm.cache.complete", return_value=self.reply) as provider:
+            first = complete_sampled(self.settings, self.spec, _GENERATE, fields, 0)
+            again = complete_sampled(self.settings, self.spec, _GENERATE, fields, 0)
+        self.assertEqual(provider.call_count, 1)
+        self.assertFalse(first.cached)
+        self.assertEqual(again, replace(self.reply, cached=True))
+
+    def test_another_repeat_or_other_messages_are_drawn_again(self) -> None:
+        with patch("s1rag.llm.cache.complete", return_value=self.reply) as provider:
+            complete_sampled(self.settings, self.spec, _GENERATE, {"question": "Who is Lucia?"}, 0)
+            complete_sampled(self.settings, self.spec, _GENERATE, {"question": "Who is Lucia?"}, 1)
+            complete_sampled(self.settings, self.spec, _GENERATE, {"question": "Who is Jason?"}, 0)
+            complete_sampled(self.settings, self.settings.models.gen_large, _GENERATE, {"question": "Who is Lucia?"}, 0)
+        self.assertEqual(provider.call_count, 4)
+
+
+class QueryEmbeddingCacheTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.settings = _settings_with_temporary_cache(self)
+        # Not a float32 value, so a lossy round trip would show.
+        self.vector = [0.1, -0.123456789012345]
+        self.usage = EmbeddingUsage(model="text-embedding-3-large", requests=1, tokens=5)
+
+    def test_a_repeat_question_replays_the_exact_vector_and_first_usage(self) -> None:
+        with patch("s1rag.llm.cache.embed_texts", return_value=([self.vector], self.usage)) as provider:
+            first = embed_query_cached(self.settings, object(), "Who is Lucia?")
+            again = embed_query_cached(self.settings, object(), "Who is Lucia?")
+            embed_query_cached(self.settings, object(), "Who is Jason?")
+        self.assertEqual(provider.call_count, 2)
+        self.assertEqual(provider.call_args.args[1], ["Who is Jason?"])
+        self.assertEqual((first.cached, again.cached), (False, True))
+        self.assertEqual(again.vector, self.vector)
+        self.assertEqual((again.usage, again.latency_s), (first.usage, first.latency_s))
+
+    def test_another_embedder_misses(self) -> None:
+        with patch("s1rag.llm.cache.embed_texts", return_value=([self.vector], self.usage)) as provider:
+            embed_query_cached(self.settings, object(), "Who is Lucia?")
+            self.settings.embedder.model = "text-embedding-4"
+            embed_query_cached(self.settings, object(), "Who is Lucia?")
+        self.assertEqual(provider.call_count, 2)
 
 
 if __name__ == "__main__":

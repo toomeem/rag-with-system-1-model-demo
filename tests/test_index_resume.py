@@ -1,14 +1,17 @@
 import unittest
+from dataclasses import replace
 from types import SimpleNamespace
 
 from qdrant_client import models
 
 from s1rag.ingest.chunk import Chunk
 from s1rag.ingest.index import (
-    _chunks_to_embed,
     _collection_count,
     _delete_point_ids,
+    _overwrite_payloads,
     _payload,
+    _sort_stored_chunks,
+    reusable_build,
 )
 
 
@@ -43,6 +46,12 @@ class _Store:
     def count(self, collection_name: str, exact: bool):
         return SimpleNamespace(count=len(self.points))
 
+    def batch_update_points(self, collection_name: str, update_operations: list) -> None:
+        for operation in update_operations:
+            change = operation.overwrite_payload
+            for point_id in change.points:
+                self.points[str(point_id)] = dict(change.payload)
+
 
 class ResumeTests(unittest.TestCase):
     def test_matching_payload_is_skipped_and_changed_text_is_not(self) -> None:
@@ -51,15 +60,44 @@ class ResumeTests(unittest.TestCase):
         stored_changed = _payload(changed)
         stored_changed["text"] = "old text"
         store = _Store({same.id: _payload(same), changed.id: stored_changed})
-        fresh = _chunks_to_embed(store, [same, changed], {same.id, changed.id})
-        self.assertEqual([chunk.id for chunk in fresh], ["changed"])
+        fresh, relinked = _sort_stored_chunks(store, [same, changed], {same.id, changed.id})
+        self.assertEqual(([chunk.id for chunk in fresh], relinked), (["changed"], []))
 
     def test_tuple_section_path_still_matches(self) -> None:
         chunk = _chunk("body", "same")
         payload = _payload(chunk)
         payload["section_path"] = tuple(payload["section_path"])
         store = _Store({chunk.id: payload})
-        self.assertEqual(_chunks_to_embed(store, [chunk], {chunk.id}), [])
+        self.assertEqual(_sort_stored_chunks(store, [chunk], {chunk.id}), ([], []))
+
+    def test_same_text_with_new_neighbours_keeps_its_vectors_and_gets_the_new_payload(self) -> None:
+        chunk = replace(_chunk("body", "same"), next_id="new-neighbour")
+        stored = {**_payload(chunk), "next_id": "old-neighbour"}
+        store = _Store({chunk.id: stored})
+        fresh, relinked = _sort_stored_chunks(store, [chunk], {chunk.id})
+        self.assertEqual((fresh, relinked), ([], [chunk]))
+        _overwrite_payloads(store, relinked)
+        self.assertEqual(store.points[chunk.id]["next_id"], "new-neighbour")
+
+    def test_a_chunk_not_stored_is_embedded(self) -> None:
+        chunk = _chunk("body", "new")
+        self.assertEqual(_sort_stored_chunks(_Store({}), [chunk], set()), ([chunk], []))
+
+
+class ReusableBuildTests(unittest.TestCase):
+    def test_a_finished_or_stopped_build_of_the_same_kind_is_reused(self) -> None:
+        for complete in (True, False):
+            metadata = {"ingest_s1": False, "embedder": "text-embedding-3-large", "complete": complete}
+            with self.subTest(complete=complete):
+                self.assertTrue(reusable_build(metadata, False, "text-embedding-3-large"))
+
+    def test_another_ingest_setting_or_embedder_is_not(self) -> None:
+        metadata = {"ingest_s1": False, "embedder": "text-embedding-3-large", "complete": True}
+        self.assertFalse(reusable_build(metadata, True, "text-embedding-3-large"))
+        self.assertFalse(reusable_build(metadata, False, "text-embedding-4"))
+        # A build from before the embedder was recorded cannot prove its vectors match.
+        self.assertFalse(reusable_build({"ingest_s1": False, "complete": True}, False, "text-embedding-3-large"))
+        self.assertFalse(reusable_build(None, False, "text-embedding-3-large"))
 
     def test_stale_points_are_gone_before_the_count(self) -> None:
         store = _Store({"match": {"text": "kept"}, "stale": {"text": "old"}, "also-stale": {"text": "old"}})

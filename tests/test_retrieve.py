@@ -1,9 +1,7 @@
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
 
 from s1rag.ingest.index import DENSE_VECTOR, SPARSE_VECTOR
-from s1rag.llm.embed import EmbeddingUsage
 from s1rag.pipeline.retrieve import RRF_K, merge_hits, reciprocal_rank_fusion, retrieve_chunks
 from tests.support import settings_with_fake_keys
 
@@ -72,15 +70,11 @@ class _Qdrant:
 
 
 class RetrieveChunksTests(unittest.TestCase):
-    def test_searches_both_vectors_and_reports_the_embedding_usage(self) -> None:
+    def test_searches_both_vectors_and_fuses_them(self) -> None:
         qdrant = _Qdrant()
-        usage = EmbeddingUsage(model="text-embedding-3-large", requests=1, tokens=5)
-        with patch("s1rag.pipeline.retrieve.embed_texts", return_value=([[0.1, 0.2]], usage)) as embed:
-            chunks, reported = retrieve_chunks(qdrant, object(), settings_with_fake_keys(), "Who is Lucia?")
-        self.assertEqual(embed.call_args.args[1], ["Who is Lucia?"])
+        chunks = retrieve_chunks(qdrant, settings_with_fake_keys(), "Who is Lucia?", [0.1, 0.2])
         self.assertEqual(qdrant.searches, [(DENSE_VECTOR, 40), (SPARSE_VECTOR, 40)])
         self.assertEqual(sorted(chunk.id for chunk in chunks), [DENSE_VECTOR, SPARSE_VECTOR])
-        self.assertIs(reported, usage)
 
 
 if __name__ == "__main__":

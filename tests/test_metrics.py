@@ -52,6 +52,7 @@ def _generate(tokens: int = 900, not_covered: bool = False) -> GenerateStep:
         answer="A.",
         citations=[],
         not_covered=not_covered,
+        cached=False,
         input_tokens=tokens,
         cost_usd=0.01,
         latency_s=2.0,
