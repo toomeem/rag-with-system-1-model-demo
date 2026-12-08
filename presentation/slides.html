@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta content="width=device-width, initial-scale=1" name="viewport">
-    <title>System 1 models in RAG: a GTA VI demo</title>
+    <title>Better, cheaper RAG: a GTA VI demo</title>
     <style>
         :root {
             --bg: #0d0f13;
@@ -54,10 +54,6 @@
 
         .slide.active {
             display: flex;
-        }
-
-        .slide.center {
-            justify-content: center;
         }
 
         #footer {
@@ -131,12 +127,6 @@
 
         .kicker.rag {
             color: var(--rag);
-        }
-
-        .sub {
-            font-size: 24px;
-            color: var(--text-2);
-            line-height: 1.4;
         }
 
         .small {
@@ -423,31 +413,6 @@
             margin-right: 6px;
         }
 
-        .quote {
-            font-size: 30px;
-            line-height: 1.4;
-            border-left: 5px solid var(--s1);
-            padding-left: 26px;
-            margin: 10px 0 30px;
-        }
-
-        .agenda {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 6px 40px;
-        }
-
-        .agenda div {
-            font-size: 21px;
-            padding: 8px 0;
-            border-bottom: 1px solid var(--line);
-        }
-
-        .agenda b {
-            color: var(--s1);
-            margin-right: 10px;
-        }
-
         svg text {
             font-family: system-ui, sans-serif;
         }
@@ -557,34 +522,6 @@
 <body>
 <div id="stage">
 
-    <!-- ============ 1. Title ============ -->
-    <section class="slide center">
-        <div class="kicker">Team demo</div>
-        <h1>Small, fast models that make RAG<br>better and cheaper</h1>
-        <p class="sub">Retrieval-augmented generation with <span class="s1">System 1</span> decision models,<br>
-            tested on a knowledge base about <b>Grand Theft Auto VI</b></p>
-        <p class="small" style="margin-top:40px">Presenter <span class="tbd">name</span> · <span class="tbd">date</span>
-        </p>
-    </section>
-
-    <!-- ============ 2. The question ============ -->
-    <section class="slide">
-        <div class="kicker">The question this talk answers</div>
-        <div class="quote">On GTA VI questions that models can't answer from memory, how much quality does a retrieval
-            pipeline with small, cheap helper models keep, and how much cheaper is it, than always using the frontier
-            model?
-        </div>
-        <div class="agenda">
-            <div><b>1</b>Why models need retrieval</div>
-            <div><b>5</b>Adding S1 to the RAG pipeline</div>
-            <div><b>2</b>How RAG works, step by step</div>
-            <div><b>6</b>Results and honest limits</div>
-            <div><b>3</b>Where RAG falls short</div>
-            <div><b>7</b>Live demo and questions</div>
-            <div><b>4</b>System 1 decision models</div>
-        </div>
-    </section>
-
     <!-- ============ 3. Models only know training data ============ -->
     <section class="slide">
         <div class="kicker rag">Part 1 · The problem</div>
@@ -603,10 +540,7 @@
                 <ul>
                     <li>Released <b>Nov 19, 2026</b>, after every current model's training data</li>
                     <li>Pre-release trailers and 2022 leaks <i>are</i> in training data, and often wrong</li>
-                    <li>A messy fan wiki: infoboxes, nav menus, ads, spoiler banners</li>
-                    <li>The same names in several games (Vice City is in the 2002 game too), with pages that cover
-                        several of them at once
-                    </li>
+                    <li>Thousands of exact facts (prices, specs, who's who) that are easy to check</li>
                 </ul>
             </div>
         </div>
@@ -636,38 +570,6 @@
             gpt-6.1-terra <span class="tbd">__%</span></div>
     </section>
 
-    <!-- ============ 5. Three ways ============ -->
-    <section class="slide">
-        <div class="kicker rag">Part 1 · The problem</div>
-        <h2>Three ways to give a model new facts</h2>
-        <table>
-            <tr>
-                <th style="width:22%">Approach</th>
-                <th style="width:30%">How</th>
-                <th>Catch</th>
-            </tr>
-            <tr>
-                <td><b>Fine-tune</b></td>
-                <td>Train the weights on the new documents</td>
-                <td>Slow and costly. Facts blur together. It can't cite a source, and it goes stale after the next wiki
-                    edit.
-                </td>
-            </tr>
-            <tr>
-                <td><b>Long context</b></td>
-                <td>Paste all the documents into the prompt</td>
-                <td>Our wiki is <b>29 million tokens</b>, far bigger than any context window. You pay for every token on
-                    every question.
-                </td>
-            </tr>
-            <tr>
-                <td class="rag">Retrieval (RAG)</td>
-                <td>Search, then paste in only the relevant passages</td>
-                <td>Only as good as what the search finds. <b>That is what this talk is about.</b></td>
-            </tr>
-        </table>
-    </section>
-
     <!-- ============ 6. RAG in one picture ============ -->
     <section class="slide">
         <div class="kicker rag">Part 2 · How RAG works</div>
@@ -695,6 +597,39 @@
         </div>
     </section>
 
+    <!-- ============ 5. Three ways ============ -->
+    <section class="slide">
+        <div class="kicker rag">Part 2 · How RAG works · Why retrieval</div>
+        <h2>Why retrieval, and not the alternatives?</h2>
+        <table>
+            <tr>
+                <th style="width:22%">Approach</th>
+                <th style="width:30%">How</th>
+                <th>Trade-off</th>
+            </tr>
+            <tr>
+                <td><b>Fine-tune</b></td>
+                <td>Train the weights on the new documents</td>
+                <td>Slow and costly. Facts blur together. It can't cite a source, and it goes stale after the next wiki
+                    edit.
+                </td>
+            </tr>
+            <tr>
+                <td><b>Long context</b></td>
+                <td>Paste all the documents into the prompt</td>
+                <td>Our wiki is <b>29 million tokens</b>, far bigger than any context window. You pay for every token on
+                    every question.
+                </td>
+            </tr>
+            <tr>
+                <td class="rag">Retrieval (RAG)</td>
+                <td>Search, then paste in only the relevant passages</td>
+                <td>Build a search index once. Each question pays for only a few passages, the index stays fresh, and
+                    answers cite their sources. <b>The rest of this talk builds on this.</b></td>
+            </tr>
+        </table>
+    </section>
+
     <!-- ============ 7. RAG level 0 ============ -->
     <section class="slide">
         <div class="kicker rag">Part 2 · How RAG works · Level 0</div>
@@ -704,8 +639,8 @@
         <div class="cols" style="margin-top:22px;flex:none">
             <p class="small" style="margin:0"><b>Top:</b> build the index once. <b>Bottom:</b> runs for every
                 question. Questions and chunks go through the same embedding model, so they land in the same space.</p>
-            <p class="small" style="margin:0">Good enough for a demo. It breaks on messy pages and exact names, and
-                it has no way to say “the documents don't cover this.” The next slides fix each step.</p>
+            <p class="small" style="margin:0">Every RAG system has this shape. The next slides look at each step
+                and how real systems do it.</p>
         </div>
     </section>
 
@@ -1484,7 +1419,7 @@ passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
 
     <div id="progress"></div>
     <div id="footer">
-        <span>S1 × RAG · GTA VI demo</span>
+        <span>RAG · GTA VI demo</span>
         <span class="legend-tbd"><span class="tbd">dashed pink</span> = placeholder</span>
         <span id="counter"></span>
     </div>
