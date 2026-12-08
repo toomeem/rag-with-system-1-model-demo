@@ -19,11 +19,11 @@ from urllib.parse import unquote, urlsplit
 import tiktoken
 from pydantic import BaseModel
 
-from s1rag.config import REPO_ROOT, Settings
+from s1rag.config import REPO_ROOT, ModelSpec, Settings
 from s1rag.ingest.dedupe import canonical_pages
 from s1rag.ingest.extract import canonical_url, extract_markdown
 from s1rag.ingest.snapshot import iter_snapshot_pages, normalize_url
-from s1rag.llm.client import Completion, complete_structured
+from s1rag.llm.client import Completion, complete_structured, input_cost_usd
 from s1rag.prompts import load_prompt
 from s1rag.schemas import DraftedQuestion, QuestionCategory
 
@@ -197,6 +197,14 @@ def pages_text(pages: list[SourcePage]) -> str:
 def plan_input_tokens(plans: list[DraftPlan], pages_by_url: dict[str, SourcePage]) -> int:
     """Page tokens the plans would send, without the prompt itself. For a cost estimate before drafting."""
     return sum(pages_by_url[url].tokens for plan in plans for url in plan.urls)
+
+
+def plan_input_cost_usd(plans: list[DraftPlan], pages_by_url: dict[str, SourcePage], spec: ModelSpec) -> float:
+    """Input cost of the plans' pages, priced one call at a time.
+
+    Pricing the summed tokens as one request would cross the long-context tier and roughly double the estimate.
+    """
+    return sum(input_cost_usd(spec, plan_input_tokens([plan], pages_by_url)) for plan in plans)
 
 
 def read_gta_vi_pages() -> list[SourcePage]:

@@ -79,6 +79,7 @@ class RerankStep(StepBase):
     candidate_ids: list[str]
     keep: int
     chunks: list[SourceRecord]
+    cached: bool
 
 
 class FilterStep(StepBase):

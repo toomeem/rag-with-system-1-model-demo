@@ -15,11 +15,12 @@ from s1rag.evals.gen_questions import (
     page_categories,
     page_title,
     plan_drafts,
+    plan_input_cost_usd,
     read_drafts,
     request_draft,
     wiki_links,
 )
-from s1rag.llm.client import Completion
+from s1rag.llm.client import Completion, input_cost_usd
 from s1rag.schemas import DraftedQuestion
 from tests.support import settings_with_fake_keys
 
@@ -170,6 +171,17 @@ class DraftAndSaveTests(unittest.TestCase):
             with self.assertRaises(ExceptionGroup):
                 draft_and_save_questions(settings_with_fake_keys(), plans, pages, workers=1, path=path)
             self.assertEqual(len(read_drafts(path)), 1)
+
+
+class PlanCostTests(unittest.TestCase):
+    def test_each_draft_is_priced_as_its_own_call(self) -> None:
+        spec = settings_with_fake_keys().models.gen_large
+        pages = {page.url: page for page in (_page("A", tokens=200_000), _page("B", tokens=200_000))}
+        plans = [DraftPlan("lookup", (_WIKI + "A",)), DraftPlan("lookup", (_WIKI + "B",))]
+        cost = plan_input_cost_usd(plans, pages, spec)
+        self.assertAlmostEqual(cost, 2 * input_cost_usd(spec, 200_000))
+        # One 400k-token request is past the long-context threshold, which no single draft reaches.
+        self.assertLess(cost, input_cost_usd(spec, 400_000))
 
 
 if __name__ == "__main__":

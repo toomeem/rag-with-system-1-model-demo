@@ -17,6 +17,7 @@ from s1rag.evals.gen_questions import (
     category_quotas,
     draft_and_save_questions,
     plan_drafts,
+    plan_input_cost_usd,
     plan_input_tokens,
     read_gta_vi_pages,
 )
@@ -25,6 +26,8 @@ from s1rag.evals.question_set import read_questions, write_questions
 from s1rag.evals.review import review_drafts_interactively
 from s1rag.experiments.runner import (
     RESULTS_DIR,
+    ArmRun,
+    pilot_questions,
     read_records,
     read_studies,
     results_path,
@@ -35,7 +38,6 @@ from s1rag.experiments.runner import (
 from s1rag.experiments.summary import metrics_table
 from s1rag.ingest.index import rebuild_index
 from s1rag.ingest.snapshot import run_snapshot
-from s1rag.llm.client import input_cost_usd
 from s1rag.pipeline.generate import Answer
 from s1rag.pipeline.route import config_arm
 from s1rag.pipeline.run import answer, open_query_clients
@@ -130,6 +132,9 @@ def run(
         arm: list[str] = typer.Option([], help="An arm by name. Repeatable."),
         workers: int = typer.Option(8, help="Questions in flight at once."),
         unknown_only: bool = typer.Option(False, help="Summarize only questions not known closed book."),
+        limit: int | None = typer.Option(
+            None, min=1, help="Pilot: run only this many questions, the first by id. A later full run keeps them."
+        ),
         yes: bool = typer.Option(False, "--yes", help="Run without asking to confirm."),
 ) -> None:
     """Run arms over the reviewed questions, judge each answer, and save results per arm."""
@@ -138,13 +143,12 @@ def run(
     settings = settings_with_arms(settings, studies.arms)
     arm_names = selected_arms(studies, study, arm)
     questions = _reviewed_questions(settings)
-    _confirm_run(settings, arm_names, questions, yes)
-    for arm_run in run_and_save_arms(settings, arm_names, questions, workers):
-        typer.echo(
-            f"{arm_run.arm}: ran {arm_run.ran}, {arm_run.already_run} already saved. "
-            f"Pipeline ${arm_run.pipeline_cost_usd:.2f}, judge ${arm_run.judge_cost_usd:.2f}."
-        )
-    summarized = [question for question in questions if not (unknown_only and question.known_closed_book)]
+    _confirm_run(settings, arm_names, pilot_questions(questions, limit), yes)
+    for arm_run in run_and_save_arms(settings, arm_names, questions, workers, limit=limit):
+        typer.echo(format_arm_run(arm_run))
+    summarized = [
+        question for question in pilot_questions(questions, limit) if not (unknown_only and question.known_closed_book)
+    ]
     _print_metrics(f"{len(summarized)} questions", arm_names, summarized)
 
 
@@ -177,10 +181,19 @@ def _confirm_run(settings: Settings, arm_names: list[str], questions: list[Quest
     runs = len(arm_names) * len(questions) * settings.runs.repeats
     typer.echo(
         f"Arms: {', '.join(arm_names)}. Up to {runs} runs ({len(questions)} questions x "
-        f"{settings.runs.repeats} repeats per arm); saved runs are skipped. Each run calls paid APIs."
+        f"{settings.runs.repeats} repeats per arm); saved runs are skipped, and a run another arm saved from the "
+        f"same pipeline is copied. Each other run calls paid APIs."
     )
     if not yes and not typer.confirm("Run?"):
         raise typer.Abort()
+
+
+def format_arm_run(arm_run: ArmRun) -> str:
+    return (
+        f"{arm_run.arm}: ran {arm_run.ran}, copied {arm_run.reused} from arms with the same pipeline, "
+        f"{arm_run.already_run} already saved. Spent: pipeline ${arm_run.pipeline_cost_usd:.2f}, "
+        f"judge ${arm_run.judge_cost_usd:.2f}."
+    )
 
 
 def _print_metrics(title: str, arm_names: list[str], questions: list[Question]) -> None:
@@ -200,9 +213,10 @@ def format_plan(
     per_category = ", ".join(f"{category} {counts[category]}/{quota}" for category, quota in quotas.items())
     tokens = plan_input_tokens(plans, pages_by_url)
     spec = settings.models.gen_large
+    cost_usd = plan_input_cost_usd(plans, pages_by_url, spec)
     return (
         f"{page_count} GTA VI pages. Planned {len(plans)} drafts: {per_category}.\n"
-        f"Pages sent to {spec.model}: {tokens} tokens, ${input_cost_usd(spec, tokens):.2f} of input "
+        f"Pages sent to {spec.model}: {tokens} tokens, ${cost_usd:.2f} of input "
         f"before output and reasoning tokens."
     )
 

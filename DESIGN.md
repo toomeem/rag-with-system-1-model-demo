@@ -79,8 +79,9 @@ Every metric is reported overall and broken down by question category, since S1'
 - Every arm reads the same frozen snapshot and question set; the snapshot date appears in the report.
 - Temperature 0, except for a model whose `config.yaml` entry sets its own. OpenAI accepts temperature 0 only with
   reasoning off. S1 is `gpt-6-luna` with `reasoning_effort: none`, so it runs at 0. `gpt-6.1-terra` accepts that same
-  setting. `gpt-6.2-astra` rejects `reasoning_effort` of `none` and accepts only temperature 1. Both generators stay at
-  1 so they are sampled the same way. Model names and prompt versions recorded with every result.
+  setting. To cut cost, `gen_large` is `gpt-6.1-terra` and `gen_small` is `gpt-6-luna`, the same model as S1 but
+  sampled as a generator. Both generators run at temperature 1 so they are sampled the same way. Model names and prompt
+  versions recorded with every result.
 - 3 repeats per arm; report the mean with a 95% bootstrap confidence interval.
 - The judge comes from a different model family than the generators.
 - `gen_small` must be clearly a tier below `gen_large`; if the two score within a few points closed-book and with RAG, pick a weaker `gen_small`.
@@ -89,6 +90,14 @@ Every metric is reported overall and broken down by question category, since S1'
   nothing. It reports the cost and latency recorded on the first call and is marked cached in the trace, so an arm's
   cost and latency do not depend on run order or cache state. Embeddings are not cached: each index build and each run
   re-embeds.
+- Cache rerank calls the same way, keyed by model, keep count, question and candidate texts, so every arm and repeat on
+  one index build pays for a question's rerank once.
+- Arms that run the same pipeline share answers. A pipeline is the build's `ingest_s1`, the filter setting and the
+  generator. When any arm has saved a record for the same pipeline, question and repeat, the runner copies it, with the
+  new arm's route step in front, instead of paying for it again. Duplicate arms then cost nothing, a routed arm pays
+  only for answers no other arm has on its route, and arms that share answers are compared on the same samples.
+  Results carry no build ID, so move `data/results/` aside before any rebuild, or old answers are skipped or copied.
+- `run --limit N` runs the first N questions by id as a pilot. A later full run keeps them.
 - Hand-check 30 judge verdicts against the snapshot pages.
 
 ---

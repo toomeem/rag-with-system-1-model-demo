@@ -11,8 +11,11 @@ from s1rag.experiments.runner import (
     ARMS_PATH,
     RunRecord,
     check_build,
+    donor_records,
     parse_studies,
     pending_tasks,
+    pilot_questions,
+    record_generator,
     read_records,
     read_studies,
     routes_for_repeat,
@@ -21,8 +24,9 @@ from s1rag.experiments.runner import (
     selected_arms,
     settings_with_arms,
 )
+from s1rag.pipeline.generate import Answer
 from s1rag.pipeline.route import AssignedRoute, FixedRoute, S1Route
-from s1rag.pipeline.trace import Trace
+from s1rag.pipeline.trace import AssignedRouteStep, GenerateStep, Trace
 from s1rag.schemas import JudgeVerdict, Question
 from tests.support import settings_with_fake_keys
 
@@ -39,14 +43,39 @@ def _question(question_id: str, difficulty: str = "easy") -> Question:
     )
 
 
-def _record(arm: str, question_id: str, repeat: int, score: str = "correct") -> RunRecord:
+def _generate(answer: str = "A.") -> GenerateStep:
+    return GenerateStep(
+        model="gpt-6-luna", prompt_version="v", answer=answer, citations=[], not_covered=False, cost_usd=0.01,
+        latency_s=1.0,
+    )
+
+
+def _record(
+        arm: str,
+        question_id: str,
+        repeat: int,
+        score: str = "correct",
+        *,
+        ingest_s1: bool | None = None,
+        steps: list | None = None,
+) -> RunRecord:
     return RunRecord(
         arm=arm,
         question_id=question_id,
         repeat=repeat,
-        trace=Trace(question="Q?", arm=arm, ingest_s1=None, steps=[]),
+        trace=Trace(question="Q?", arm=arm, ingest_s1=ingest_s1, steps=[_generate()] if steps is None else steps),
         judgment=Judgment(model="judge", verdict=JudgeVerdict(score=score, reason="r"), chunks=[], cost_usd=0.1),
     )
+
+
+def _fake_answer(question, routed, settings, clients, generator, route_steps):
+    """Stands in for the paid pipeline: the answer names the generator, so a test can see which one ran."""
+    trace = Trace(question=question, arm=routed.name, ingest_s1=False, steps=[*route_steps, _generate(generator)])
+    return Answer(text=generator, not_covered=False, citations=(), sources=()), trace
+
+
+def _fake_judgment(settings, question, answer_text, context):
+    return Judgment(model="judge", verdict=JudgeVerdict(score="correct", reason="r"), chunks=[], cost_usd=0.1)
 
 
 def _study_settings():
@@ -120,24 +149,86 @@ class PendingTasksTests(unittest.TestCase):
         self.assertEqual([(question.id, repeat) for question, repeat in tasks], [("b", 0), ("a", 1)])
 
 
-class RunAndSaveTests(unittest.TestCase):
-    def test_runs_only_missing_repeats_and_appends_them(self) -> None:
+class PilotTests(unittest.TestCase):
+    def test_the_pilot_is_the_first_questions_by_id(self) -> None:
+        questions = [_question("c"), _question("a"), _question("b")]
+        self.assertEqual([q.id for q in pilot_questions(questions, 2)], ["a", "b"])
+        self.assertEqual(pilot_questions(questions, None), questions)
+
+
+class DonorTests(unittest.TestCase):
+    def test_a_record_is_filed_under_its_build_filter_and_route(self) -> None:
         settings = _study_settings()
+        routed = _record("oracle_routing", "a", 0, ingest_s1=False, steps=[
+            AssignedRouteStep(routing="oracle", generator="large", latency_s=0.0), _generate(),
+        ])
+        donors = donor_records(settings.arms, {"oracle_routing": [routed]})
+        self.assertEqual(list(donors), [((True, False, True, "large"), "a", 0)])
+
+    def test_a_routed_record_without_a_route_step_is_rejected(self) -> None:
+        settings = _study_settings()
+        with self.assertRaisesRegex(ValueError, "no route step"):
+            record_generator(_record("s1_router", "a", 0), settings.arms["s1_router"])
+
+
+class RunAndSaveTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.settings = _study_settings()
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.results = Path(directory.name)
+        self.answer = patch.object(runner, "answer_with_route", side_effect=_fake_answer).start()
+        self.judge = patch.object(runner, "request_judgment", side_effect=_fake_judgment).start()
+        patch.object(runner, "read_current_build", return_value=False).start()
+        self.addCleanup(patch.stopall)
+
+    def _run(self, arm: str, questions: list[Question], limit: int | None = None):
+        return run_and_save_arm(self.settings, arm, questions, None, workers=2, results_dir=self.results, limit=limit)
+
+    def test_runs_only_missing_repeats_and_appends_them(self) -> None:
         questions = [_question("a"), _question("b")]
+        runner.append_record(_record("closed_book_small", "a", 0), self.results / "closed_book_small.jsonl")
+        arm_run = self._run("closed_book_small", questions)
+        saved = read_records(self.results / "closed_book_small.jsonl")
+        repeats = self.settings.runs.repeats
+        self.assertEqual(self.answer.call_count, 2 * repeats - 1)
+        self.assertEqual((arm_run.already_run, arm_run.ran, arm_run.reused), (1, 2 * repeats - 1, 0))
+        self.assertEqual(len({(r.question_id, r.repeat) for r in saved}), 2 * repeats)
 
-        def fake(question, repeat, routed, settings_, clients):
-            return _record(routed.name, question.id, repeat)
+    def test_an_arm_with_the_same_pipeline_copies_instead_of_paying(self) -> None:
+        questions = [_question("a")]
+        self._run("rerank_s1_filter", questions)
+        self.answer.reset_mock()
+        arm_run = self._run("always_small", questions)
+        self.answer.assert_not_called()
+        self.assertEqual((arm_run.ran, arm_run.reused, arm_run.pipeline_cost_usd), (0, self.settings.runs.repeats, 0))
+        copied = read_records(self.results / "always_small.jsonl")
+        self.assertEqual({(r.arm, r.trace.arm) for r in copied}, {("always_small", "always_small")})
 
-        with tempfile.TemporaryDirectory() as directory, patch.object(
-                runner, "request_judged_answer", side_effect=fake
-        ) as call:
-            results = Path(directory)
-            runner.append_record(_record("closed_book_small", "a", 0), results / "closed_book_small.jsonl")
-            arm_run = run_and_save_arm(settings, "closed_book_small", questions, None, workers=2, results_dir=results)
-            saved = read_records(results / "closed_book_small.jsonl")
-        self.assertEqual(call.call_count, 2 * settings.runs.repeats - 1)
-        self.assertEqual((arm_run.already_run, arm_run.ran), (1, 2 * settings.runs.repeats - 1))
-        self.assertEqual(len({(r.question_id, r.repeat) for r in saved}), 2 * settings.runs.repeats)
+    def test_a_routed_arm_copies_the_fixed_arm_on_its_route_and_pays_for_the_rest(self) -> None:
+        questions = [_question("a", "easy"), _question("b", "hard")]
+        self._run("always_small", questions)
+        self.answer.reset_mock()
+        arm_run = self._run("oracle_routing", questions)
+        repeats = self.settings.runs.repeats
+        self.assertEqual((arm_run.ran, arm_run.reused), (repeats, repeats))
+        self.assertEqual({call.args[4] for call in self.answer.call_args_list}, {"large"})
+        saved = {r.question_id: r for r in read_records(self.results / "oracle_routing.jsonl") if r.repeat == 0}
+        self.assertEqual([step.name for step in saved["a"].trace.steps], ["route", "generate"])
+        self.assertEqual(saved["a"].trace.steps[0].generator, "small")
+        self.assertEqual(saved["a"].trace.steps[1].answer, "small")
+
+    def test_a_record_from_another_build_is_not_copied(self) -> None:
+        stale = _record("rerank_s1_filter", "a", 0, ingest_s1=True)
+        runner.append_record(stale, self.results / "rerank_s1_filter.jsonl")
+        arm_run = self._run("always_small", [_question("a")])
+        self.assertEqual((arm_run.ran, arm_run.reused), (self.settings.runs.repeats, 0))
+
+    def test_a_pilot_runs_only_the_first_questions_by_id(self) -> None:
+        arm_run = self._run("closed_book_small", [_question("b"), _question("a")], limit=1)
+        saved = read_records(self.results / "closed_book_small.jsonl")
+        self.assertEqual(arm_run.ran, self.settings.runs.repeats)
+        self.assertEqual({r.question_id for r in saved}, {"a"})
 
     def test_an_unconfigured_judge_stops_the_run_before_any_paid_call(self) -> None:
         settings = _study_settings()

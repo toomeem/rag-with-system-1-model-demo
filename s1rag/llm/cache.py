@@ -1,4 +1,7 @@
-"""SQLite cache of LLM calls keyed by the request: provider, model, prompt version, sampling, schema and input."""
+"""SQLite cache of LLM calls keyed by the request: provider, model, prompt version, sampling, schema and input.
+
+Rerank calls are cached in the same file, keyed by model, keep count, query and candidates.
+"""
 
 from __future__ import annotations
 
@@ -92,7 +95,7 @@ def read_cached_completion(path: Path, key: CacheKey) -> Completion | None:
 
 def store_completion(path: Path, key: CacheKey, completion: Completion) -> None:
     """Remember one provider reply, creating the cache if needed. An already stored key keeps its reply."""
-    with _LOCK, _open_creating_table(path) as connection:
+    with _LOCK, _open_creating_tables(path) as connection:
         connection.execute(
             """
             INSERT OR IGNORE INTO completions
@@ -108,6 +111,51 @@ def store_completion(path: Path, key: CacheKey, completion: Completion) -> None:
                 completion.cost_usd,
                 completion.latency_s,
             ),
+        )
+
+
+@dataclass(frozen=True)
+class RerankKey:
+    model: str
+    top_n: int
+    # The query and every candidate text in order, so a different candidate list misses.
+    input_hash: str
+
+
+@dataclass(frozen=True)
+class StoredRerank:
+    body: dict[str, object]
+    latency_s: float
+
+
+def rerank_key(model: str, top_n: int, query: str, documents: list[str]) -> RerankKey:
+    payload = json.dumps({"query": query, "documents": documents}, ensure_ascii=False, separators=(",", ":"))
+    return RerankKey(model=model, top_n=top_n, input_hash=_sha256(payload))
+
+
+def read_cached_rerank(path: Path, key: RerankKey) -> StoredRerank | None:
+    """The stored response body and first-call latency, or None. Never creates the cache file."""
+    if not path.exists():
+        return None
+    with _LOCK, _open_read_only(path) as connection:
+        if not _has_table(connection, "reranks"):
+            return None
+        row = connection.execute(
+            "SELECT body, latency_s FROM reranks WHERE model = ? AND top_n = ? AND input_hash = ?",
+            astuple(key),
+        ).fetchone()
+    if row is None:
+        return None
+    body, latency_s = row
+    return StoredRerank(body=json.loads(body), latency_s=latency_s)
+
+
+def store_rerank(path: Path, key: RerankKey, body: dict[str, object], latency_s: float) -> None:
+    """Remember one rerank response, creating the cache if needed. An already stored key keeps its response."""
+    with _LOCK, _open_creating_tables(path) as connection:
+        connection.execute(
+            "INSERT OR IGNORE INTO reranks (model, top_n, input_hash, body, latency_s) VALUES (?, ?, ?, ?, ?)",
+            (*astuple(key), json.dumps(body, ensure_ascii=False), latency_s),
         )
 
 
@@ -145,8 +193,14 @@ def _open_read_only(path: Path) -> Iterator[sqlite3.Connection]:
         connection.close()
 
 
+def _has_table(connection: sqlite3.Connection, name: str) -> bool:
+    # A cache file written before rerank caching existed has only the completions table.
+    row = connection.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (name,)).fetchone()
+    return row is not None
+
+
 @contextmanager
-def _open_creating_table(path: Path) -> Iterator[sqlite3.Connection]:
+def _open_creating_tables(path: Path) -> Iterator[sqlite3.Connection]:
     path.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(path, timeout=30)
     try:
@@ -167,6 +221,19 @@ def _open_creating_table(path: Path) -> Iterator[sqlite3.Connection]:
                 cost_usd    REAL NOT NULL,
                 latency_s   REAL NOT NULL,
                 PRIMARY KEY (provider, model, prompt_version, temperature, reasoning_effort, schema_hash, input_hash)
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS reranks
+            (
+                model      TEXT    NOT NULL,
+                top_n      INTEGER NOT NULL,
+                input_hash TEXT    NOT NULL,
+                body       TEXT    NOT NULL,
+                latency_s  REAL    NOT NULL,
+                PRIMARY KEY (model, top_n, input_hash)
             )
             """
         )

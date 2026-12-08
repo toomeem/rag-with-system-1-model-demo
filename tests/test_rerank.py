@@ -1,4 +1,6 @@
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import httpx
@@ -24,7 +26,7 @@ def _ok() -> httpx.Response:
 class ReadRerankingTests(unittest.TestCase):
     def test_maps_results_to_candidates_in_api_order(self) -> None:
         candidates = [chunk("a"), chunk("b"), chunk("c")]
-        reranking = read_reranking(_BODY, candidates, "cohere/rerank-5-pro")
+        reranking = read_reranking(_BODY, candidates, "cohere/rerank-5-pro", 0.3, cached=False)
         self.assertEqual([ranked.chunk.id for ranked in reranking.chunks], ["c", "a"])
         self.assertEqual([ranked.relevance for ranked in reranking.chunks], [0.91, 0.4])
         self.assertEqual(reranking.model, "cohere/rerank-5-pro")
@@ -34,12 +36,15 @@ class ReadRerankingTests(unittest.TestCase):
     def test_response_without_cost_raises(self) -> None:
         body = {**_BODY, "usage": {"total_tokens": 1200}}
         with self.assertRaisesRegex(ValidationError, "usage.cost"):
-            read_reranking(body, [chunk("a"), chunk("b"), chunk("c")], "cohere/rerank-5-pro")
+            read_reranking(body, [chunk("a"), chunk("b"), chunk("c")], "cohere/rerank-5-pro", 0.3, cached=False)
 
 
 class RequestRerankTests(unittest.TestCase):
     def setUp(self) -> None:
         self.settings = settings_with_fake_keys()
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.settings.store.llm_cache_path = Path(directory.name) / "cache.sqlite"
         self.candidates = [chunk("a"), chunk("b"), chunk("c")]
 
     def test_posts_every_candidate_and_asks_for_the_keep_count(self) -> None:
@@ -83,6 +88,32 @@ class RequestRerankTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, r"402.*Insufficient credits"):
                 request_rerank(self.settings, "Who is Lucia?", self.candidates)
         post.assert_called_once()
+
+    def test_a_repeated_request_is_served_from_the_cache_with_the_first_call_numbers(self) -> None:
+        with patch("s1rag.pipeline.rerank.httpx.post", return_value=_ok()) as post:
+            first = request_rerank(self.settings, "Who is Lucia?", self.candidates)
+            second = request_rerank(self.settings, "Who is Lucia?", self.candidates)
+        post.assert_called_once()
+        self.assertFalse(first.cached)
+        self.assertTrue(second.cached)
+        self.assertEqual(second.chunks, first.chunks)
+        self.assertEqual((second.cost_usd, second.latency_s), (first.cost_usd, first.latency_s))
+
+    def test_a_different_question_or_candidate_list_misses(self) -> None:
+        with patch("s1rag.pipeline.rerank.httpx.post", side_effect=[_ok(), _ok(), _ok()]) as post:
+            request_rerank(self.settings, "Who is Lucia?", self.candidates)
+            request_rerank(self.settings, "Who is Jason?", self.candidates)
+            request_rerank(self.settings, "Who is Lucia?", [chunk("a"), chunk("b"), chunk("d")])
+        self.assertEqual(post.call_count, 3)
+
+    def test_a_failed_request_is_not_cached(self) -> None:
+        refused = httpx.Response(402, text="no credits")
+        with patch("s1rag.pipeline.rerank.httpx.post", side_effect=[refused, _ok()]) as post:
+            with self.assertRaises(RuntimeError):
+                request_rerank(self.settings, "Who is Lucia?", self.candidates)
+            reranking = request_rerank(self.settings, "Who is Lucia?", self.candidates)
+        self.assertEqual(post.call_count, 2)
+        self.assertFalse(reranking.cached)
 
 
 if __name__ == "__main__":

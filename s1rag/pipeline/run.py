@@ -45,6 +45,7 @@ from s1rag.pipeline.trace import (
     VerdictRecord,
     timed,
 )
+from s1rag.schemas import Generator
 
 
 @dataclass(frozen=True)
@@ -73,8 +74,35 @@ def answer(
     Build routed with config_arm, or with assigned_arm for a random or oracle arm.
     clients may be None only for a closed-book arm, which reads no index.
     """
+    generator, route_steps = request_route_steps(question, settings, routed.routing)
+    return answer_with_route(question, routed, settings, clients, generator, route_steps)
+
+
+def request_route_steps(question: str, settings: Settings, routing: Routing) -> tuple[Generator, list[TraceStep]]:
+    """The generator, and a route step when the arm does not always use the same one. S1 routing calls S1."""
+    match routing:
+        case FixedRoute(generator):
+            return generator, []
+        case AssignedRoute(generator, by):
+            return generator, [AssignedRouteStep(routing=by, generator=generator, latency_s=0.0)]
+        case S1Route():
+            step = _s1_route_step(question, settings)
+            return step.generator, [step]
+        case _:
+            assert_never(routing)
+
+
+def answer_with_route(
+        question: str,
+        routed: RoutedArm,
+        settings: Settings,
+        clients: QueryClients | None,
+        generator_name: Generator,
+        route_steps: list[TraceStep],
+) -> tuple[Answer, Trace]:
+    """answer, for a route already taken by request_route_steps. Calls the paid APIs."""
     arm = routed.arm
-    generator, route_steps = _route_step(question, settings, routed.routing)
+    generator = {"small": settings.models.gen_small, "large": settings.models.gen_large}[generator_name]
     if arm.rag is False:
         result, generate_step = _closed_book_step(question, settings, generator)
         steps, ingest_s1 = [*route_steps, generate_step], None
@@ -106,21 +134,6 @@ def _answer_from_index(
     context, context_step = _context_step(sources)
     result, generate_step = _generate_step(question, settings, generator, context, sources)
     return result, [*steps, context_step, generate_step]
-
-
-def _route_step(question: str, settings: Settings, routing: Routing) -> tuple[ModelSpec, list[TraceStep]]:
-    """The generator, and a route step when the arm does not always use the same one."""
-    generators = {"small": settings.models.gen_small, "large": settings.models.gen_large}
-    match routing:
-        case FixedRoute(generator):
-            return generators[generator], []
-        case AssignedRoute(generator, by):
-            return generators[generator], [AssignedRouteStep(routing=by, generator=generator, latency_s=0.0)]
-        case S1Route():
-            step = _s1_route_step(question, settings)
-            return generators[step.generator], [step]
-        case _:
-            assert_never(routing)
 
 
 def _s1_route_step(question: str, settings: Settings) -> S1RouteStep:
@@ -163,15 +176,17 @@ def _rerank_step(
     settings: Settings,
     candidates: list[RetrievedChunk],
 ) -> tuple[list[RerankedChunk], RerankStep]:
-    reranking, latency_s = timed(lambda: request_rerank(settings, question, candidates))
+    reranking = request_rerank(settings, question, candidates)
     step = RerankStep(
         model=reranking.model,
         candidate_ids=[chunk.id for chunk in candidates],
         keep=settings.reranker.keep,
         chunks=[_source_record(ranked) for ranked in reranking.chunks],
+        cached=reranking.cached,
         input_tokens=reranking.tokens,
         cost_usd=reranking.cost_usd,
-        latency_s=latency_s,
+        # From the call, not a wall clock, so a cached reranking reports the latency it first took.
+        latency_s=reranking.latency_s,
     )
     return reranking.chunks, step
 

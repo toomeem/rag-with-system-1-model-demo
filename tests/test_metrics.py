@@ -83,7 +83,7 @@ def _record(
 
 def _rag_steps(sources: list[SourceRecord], context_ids: list[str]) -> list:
     return [
-        RerankStep(candidate_ids=[], keep=12, chunks=sources, latency_s=0.3),
+        RerankStep(candidate_ids=[], keep=12, chunks=sources, cached=False, latency_s=0.3),
         ContextStep(chunk_ids=context_ids, context="", latency_s=0.0),
         _generate(),
     ]
@@ -110,7 +110,7 @@ class RecordValueTests(unittest.TestCase):
     def test_context_comes_from_the_filter_when_there_is_one(self) -> None:
         verdict = VerdictRecord(**_source("x").model_dump(), relevant=True, reason="r", kept=True, cached=False)
         steps = [
-            RerankStep(candidate_ids=[], keep=12, chunks=[_source("x")], latency_s=0.1),
+            RerankStep(candidate_ids=[], keep=12, chunks=[_source("x")], cached=False, latency_s=0.1),
             FilterStep(prompt_version="filter_v1", covered=True, chunks=[verdict], latency_s=0.1),
             ContextStep(chunk_ids=["x"], context="", latency_s=0.0),
             _generate(),

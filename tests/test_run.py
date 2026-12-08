@@ -49,7 +49,7 @@ class RouteHookTests(unittest.TestCase):
         self.calls = _start_patches(
             self,
             retrieve_chunks=([chunk("a")], usage),
-            request_rerank=Reranking(reranked("a"), "cohere/rerank-5-pro", 100, 0.00001),
+            request_rerank=Reranking(reranked("a"), "cohere/rerank-5-pro", 100, 0.00001, 0.3, False),
             request_generation=Completion("Lucia [1].", "gpt-6.2-astra", 900, 40, 0.0088, 3.5),
             read_ingest_s1=False,
         )
@@ -104,7 +104,7 @@ class AllS1Tests(unittest.TestCase):
         self.calls = _start_patches(
             self,
             retrieve_chunks=([ranked.chunk for ranked in self.sources], usage),
-            request_rerank=Reranking(self.sources, "cohere/rerank-5-pro", 1200, 0.00006),
+            request_rerank=Reranking(self.sources, "cohere/rerank-5-pro", 1200, 0.00006, 0.3, False),
             request_route=(decision, Completion("{}", "gpt-6-luna", 200, 25, 0.00003, 0.5)),
             request_filter=read_filtering(self.sources, verdicts, "gpt-6-luna"),
             request_generation=Completion("Lucia is a protagonist [3].", "gpt-6.1-terra", 700, 30, 0.00085, 2.0),
@@ -176,7 +176,7 @@ class FilterNotCoveredTests(unittest.TestCase):
         calls = _start_patches(
             self,
             retrieve_chunks=([ranked.chunk for ranked in sources], usage),
-            request_rerank=Reranking(sources, "cohere/rerank-5-pro", 1200, 0.00006),
+            request_rerank=Reranking(sources, "cohere/rerank-5-pro", 1200, 0.00006, 0.3, False),
             request_filter=read_filtering(sources, verdicts, "gpt-6-luna"),
             read_ingest_s1=False,
         )
@@ -195,7 +195,7 @@ class AnswerTests(unittest.TestCase):
         self.candidates = [chunk("a"), chunk("b"), chunk("c", source_role="distractor")]
         self.kept = [RerankedChunk(self.candidates[2], 0.9), RerankedChunk(self.candidates[0], 0.8)]
         usage = EmbeddingUsage(model="text-embedding-3-large", requests=1, tokens=5)
-        reranking = Reranking(self.kept, "cohere/rerank-5-pro", 1200, 0.00006)
+        reranking = Reranking(self.kept, "cohere/rerank-5-pro", 1200, 0.00006, 0.3, False)
         completion = Completion("Lucia is a protagonist [2].", "gpt-6.2-astra", 900, 40, 0.0088, 3.5)
         self.calls = _start_patches(
             self,

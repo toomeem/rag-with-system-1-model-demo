@@ -1,4 +1,9 @@
-"""Run arms over the question set: answer, judge, and save one record per question and repeat."""
+"""Run arms over the question set: answer, judge, and save one record per question and repeat.
+
+Arms that run the same pipeline share answers. When any arm has saved a record for the same index build, filter
+setting, generator, question and repeat, the runner copies it instead of paying for it again. Duplicate arms then
+cost nothing, and a routed arm pays only for the questions no fixed arm has answered on its route.
+"""
 
 from __future__ import annotations
 
@@ -16,9 +21,9 @@ from s1rag.evals.judge import Judgment, request_judgment
 from s1rag.experiments.oracle import oracle_route
 from s1rag.ingest.index import read_build_complete, read_ingest_s1
 from s1rag.pipeline.route import RoutedArm, assigned_arm, config_arm, generator_for, random_routes, request_route
-from s1rag.pipeline.run import QueryClients, answer, open_query_clients
-from s1rag.pipeline.trace import ContextStep, Trace
-from s1rag.schemas import Question
+from s1rag.pipeline.run import QueryClients, answer_with_route, open_query_clients, request_route_steps
+from s1rag.pipeline.trace import AssignedRouteStep, ContextStep, S1RouteStep, Trace, TraceStep
+from s1rag.schemas import Generator, Question
 
 ARMS_PATH = Path(__file__).resolve().parent / "arms.yaml"
 RESULTS_DIR = REPO_ROOT / "s1rag" / "data" / "results"
@@ -44,11 +49,25 @@ class Studies:
 
 @dataclass(frozen=True)
 class ArmRun:
+    """What one run of an arm did. Costs cover only the records it paid for, not the ones it copied."""
+
     arm: str
     already_run: int
     ran: int
+    reused: int
     pipeline_cost_usd: float
     judge_cost_usd: float
+
+
+@dataclass(frozen=True)
+class TaskResult:
+    record: RunRecord
+    reused: bool
+
+
+# Everything that decides an answer apart from sampling: reads the index, which build, filter on, generator.
+PipelineKey = tuple[bool, bool | None, bool, Generator]
+Donors = dict[tuple[PipelineKey, str, int], RunRecord]
 
 
 def parse_studies(config_arms: dict[str, ArmSettings], payload: dict) -> Studies:
@@ -128,6 +147,46 @@ def routes_for_repeat(
     return {question.id: routed for question in questions}
 
 
+def pilot_questions(questions: list[Question], limit: int | None) -> list[Question]:
+    """All questions, or the first limit by id. Ids are hashes, so the first few by id mix the categories."""
+    if limit is None:
+        return questions
+    return sorted(questions, key=lambda question: question.id)[:limit]
+
+
+def pipeline_key(arm: ArmSettings, build_ingest_s1: bool | None, generator: Generator) -> PipelineKey:
+    rag = arm.rag is not False
+    return rag, build_ingest_s1 if rag else None, bool(arm.filter), generator
+
+
+def record_generator(record: RunRecord, arm: ArmSettings) -> Generator:
+    """The generator the record's question was routed to: its route step's, or the arm's fixed one."""
+    for step in record.trace.steps:
+        if isinstance(step, (S1RouteStep, AssignedRouteStep)):
+            return step.generator
+    if arm.routing == "small" or arm.routing == "large":
+        return arm.routing
+    raise ValueError(f"a record of arm {arm.name}, which routes by {arm.routing}, has no route step")
+
+
+def donor_records(arms: dict[str, ArmSettings], records_by_arm: dict[str, list[RunRecord]]) -> Donors:
+    """Saved records by the pipeline that made them, the question and the repeat. The first arm listed wins."""
+    donors: Donors = {}
+    for name, records in records_by_arm.items():
+        arm = arms[name]
+        for record in records:
+            key = pipeline_key(arm, record.trace.ingest_s1, record_generator(record, arm))
+            donors.setdefault((key, record.question_id, record.repeat), record)
+    return donors
+
+
+def reused_record(donor: RunRecord, arm_name: str, route_steps: list[TraceStep]) -> RunRecord:
+    """The donor's answer and judgment filed under this arm, with this arm's route step in front."""
+    steps = [*route_steps, *(step for step in donor.trace.steps if step.name != "route")]
+    trace = donor.trace.model_copy(update={"arm": arm_name, "steps": steps})
+    return donor.model_copy(update={"arm": arm_name, "trace": trace})
+
+
 def pending_tasks(questions: list[Question], repeats: int, done: set[tuple[str, int]]) -> list[tuple[Question, int]]:
     return [
         (question, repeat)
@@ -143,12 +202,22 @@ def request_judged_answer(
         routed: RoutedArm,
         settings: Settings,
         clients: QueryClients | None,
-) -> RunRecord:
-    """Answer one question with the arm, then judge the answer and the chunks the generator read."""
-    result, trace = answer(question.question, routed, settings, clients)
+        build_ingest_s1: bool | None,
+        donors: Donors,
+) -> TaskResult:
+    """Route the question, then copy a saved answer from the same pipeline, or answer and judge it.
+
+    S1 routing calls S1 (cached). Only a question with no saved answer calls the generator and the judge.
+    """
+    generator, route_steps = request_route_steps(question.question, settings, routed.routing)
+    donor = donors.get((pipeline_key(routed.arm, build_ingest_s1, generator), question.id, repeat))
+    if donor is not None:
+        return TaskResult(reused_record(donor, routed.name, route_steps), reused=True)
+    result, trace = answer_with_route(question.question, routed, settings, clients, generator, route_steps)
     context = [ranked.chunk for ranked in result.sources] if trace.step(ContextStep) is not None else []
     judgment = request_judgment(settings, question, result.text, context)
-    return RunRecord(arm=routed.name, question_id=question.id, repeat=repeat, trace=trace, judgment=judgment)
+    record = RunRecord(arm=routed.name, question_id=question.id, repeat=repeat, trace=trace, judgment=judgment)
+    return TaskResult(record, reused=False)
 
 
 def results_path(results_dir: Path, arm_name: str) -> Path:
@@ -175,51 +244,69 @@ def run_and_save_arm(
         clients: QueryClients | None,
         workers: int,
         results_dir: Path = RESULTS_DIR,
+        limit: int | None = None,
 ) -> ArmRun:
     """Run every question and repeat the arm's results file lacks, appending each record as it arrives.
 
-    settings must carry arms.yaml's arms (see settings_with_arms). Calls the paid APIs.
+    limit runs only that many questions (see pilot_questions); routes are still drawn over all of them, so a later
+    full run agrees with the pilot. settings must carry arms.yaml's arms (see settings_with_arms). Calls the paid APIs.
     """
     arm = settings.arms[arm_name]
-    check_build(arm, read_current_build(clients))
+    build = read_current_build(clients)
+    check_build(arm, build)
     path = results_path(results_dir, arm_name)
     done = {(record.question_id, record.repeat) for record in read_records(path)}
-    todo = pending_tasks(questions, settings.runs.repeats, done)
-    large_count = request_s1_large_count(settings, questions) if arm.routing == "random" else None
-    routes = {
-        repeat: routes_for_repeat(settings, arm, questions, repeat, large_count)
-        for repeat in {repeat for _question, repeat in todo}
-    }
+    todo = pending_tasks(pilot_questions(questions, limit), settings.runs.repeats, done)
+    routes = _routes_by_repeat(settings, arm, questions, {repeat for _question, repeat in todo})
+    donors = donor_records(settings.arms, read_records_by_arm(list(settings.arms), results_dir))
     with ThreadPoolExecutor(max_workers=workers) as pool:
         futures = [
-            pool.submit(request_judged_answer, question, repeat, routes[repeat][question.id], settings, clients)
+            pool.submit(
+                request_judged_answer, question, repeat, routes[repeat][question.id], settings, clients, build, donors
+            )
             for question, repeat in todo
         ]
-        records = _save_as_completed(futures, path)
+        results = _save_as_completed(futures, path)
+    paid = [result.record for result in results if not result.reused]
     return ArmRun(
         arm=arm_name,
         already_run=len(done),
-        ran=len(records),
-        pipeline_cost_usd=sum(record.trace.cost_usd for record in records),
-        judge_cost_usd=sum(record.judgment.cost_usd for record in records),
+        ran=len(paid),
+        reused=len(results) - len(paid),
+        pipeline_cost_usd=sum(record.trace.cost_usd for record in paid),
+        judge_cost_usd=sum(record.judgment.cost_usd for record in paid),
     )
 
 
-def _save_as_completed(futures: list, path: Path) -> list[RunRecord]:
+def read_records_by_arm(arm_names: list[str], results_dir: Path) -> dict[str, list[RunRecord]]:
+    return {name: read_records(results_path(results_dir, name)) for name in arm_names}
+
+
+def _routes_by_repeat(
+        settings: Settings,
+        arm: ArmSettings,
+        questions: list[Question],
+        repeats: set[int],
+) -> dict[int, dict[str, RoutedArm]]:
+    large_count = request_s1_large_count(settings, questions) if arm.routing == "random" and repeats else None
+    return {repeat: routes_for_repeat(settings, arm, questions, repeat, large_count) for repeat in repeats}
+
+
+def _save_as_completed(futures: list, path: Path) -> list[TaskResult]:
     """Append each record as it arrives. A failure is raised only after the others are saved, as they are paid for."""
-    records: list[RunRecord] = []
+    results: list[TaskResult] = []
     errors: list[Exception] = []
     for future in as_completed(futures):
         try:
-            record = future.result()
+            result = future.result()
         except Exception as error:  # noqa: BLE001 - see the docstring
             errors.append(error)
             continue
-        append_record(record, path)
-        records.append(record)
+        append_record(result.record, path)
+        results.append(result)
     if errors:
         raise ExceptionGroup(f"{len(errors)} of {len(futures)} runs failed; a rerun retries only those", errors)
-    return records
+    return results
 
 
 def run_and_save_arms(
@@ -228,10 +315,13 @@ def run_and_save_arms(
         questions: list[Question],
         workers: int,
         results_dir: Path = RESULTS_DIR,
+        limit: int | None = None,
 ) -> list[ArmRun]:
     """Run each arm in turn. The index is opened only when an arm reads it. Calls the paid APIs."""
     # A missing judge key would otherwise surface only after the paid answer it was meant to grade.
     settings.api_key(settings.models.judge.provider)
     needs_index = any(settings.arms[name].rag is not False for name in arm_names)
     with open_query_clients(settings) if needs_index else nullcontext(None) as clients:
-        return [run_and_save_arm(settings, name, questions, clients, workers, results_dir) for name in arm_names]
+        return [
+            run_and_save_arm(settings, name, questions, clients, workers, results_dir, limit) for name in arm_names
+        ]

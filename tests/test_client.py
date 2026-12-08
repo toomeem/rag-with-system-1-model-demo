@@ -12,9 +12,9 @@ from tests.support import settings_with_fake_keys
 _MESSAGES = [{"role": "user", "content": "hello"}]
 
 
-def _response(content: str | None) -> litellm.ModelResponse:
+def _response(content: str | None, model: str = "gpt-6.2-astra") -> litellm.ModelResponse:
     return litellm.ModelResponse(
-        model="gpt-6.2-astra",
+        model=model,
         choices=[{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": content}}],
         usage={"prompt_tokens": 1000, "completion_tokens": 100, "total_tokens": 1100},
     )
@@ -60,14 +60,15 @@ class CompleteTests(unittest.TestCase):
 
     def test_reports_text_tokens_and_list_price_cost(self) -> None:
         settings = settings_with_fake_keys()
-        with patch("s1rag.llm.client.litellm.completion", return_value=_response("hi")):
+        reply = _response("hi", model=settings.models.gen_large.model)
+        with patch("s1rag.llm.client.litellm.completion", return_value=reply):
             completion = complete(settings, settings.models.gen_large, _MESSAGES)
         self.assertEqual(completion.text, "hi")
-        self.assertEqual(completion.model, "gpt-6.2-astra")
+        self.assertEqual(completion.model, "gpt-6.1-terra")
         self.assertEqual(completion.input_tokens, 1000)
         self.assertEqual(completion.output_tokens, 100)
-        # 1,000 input tokens at $8 per million plus 100 output tokens at $40 per million.
-        self.assertAlmostEqual(completion.cost_usd, 0.012)
+        # 1,000 input tokens at $1 per million plus 100 output tokens at $5 per million.
+        self.assertAlmostEqual(completion.cost_usd, 0.0015)
         self.assertGreaterEqual(completion.latency_s, 0.0)
 
     def test_empty_reply_raises(self) -> None:
