@@ -17,8 +17,8 @@ from s1rag.config import ModelSpec, Settings
 _Schema = TypeVar("_Schema", bound=BaseModel)
 # A yes/no answer from S1 counts as yes at this probability or above. One threshold for every task, not tuned.
 YES_PROBABILITY = 0.5
-# The most questions one decision call takes.
-MAX_DECISION_QUESTIONS = 128
+# The most questions one decision call takes. The API refuses a call with more.
+MAX_DECISION_QUESTIONS = 16
 _RETRY_BASE_S = 1.0
 # The decisions call has no provider SDK under it to retry these, so decide retries them itself.
 _TRANSIENT_ERRORS = (

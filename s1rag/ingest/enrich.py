@@ -44,7 +44,11 @@ def label_batches(chunks: list[Chunk]) -> list[list[Chunk]]:
 
 
 def request_game_labels(settings: Settings, chunks: list[Chunk]) -> tuple[list[GameLabel], list[Decision]]:
-    """Ask S1 which game each chunk of one page is about: one choice question per chunk. Calls are cached."""
+    """Ask S1 which game each chunk of one page is about: one choice question per chunk. Calls are cached.
+
+    A call sees only its own batch of chunks, so a later batch of a long page has the address and the section
+    paths to go on, not the page's opening.
+    """
     prompt = load_decision_prompt(PROMPT_VERSION)
     (template,) = prompt.questions
     labels: list[GameLabel] = []

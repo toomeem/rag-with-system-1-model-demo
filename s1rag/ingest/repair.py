@@ -1,4 +1,4 @@
-"""S1 chunk repair: one decision call per flagged chunk, and the code that acts on its answers.
+"""S1 chunk repair: S1 judges each flagged chunk, and code acts on its answers.
 
 S1 answers questions; it writes no text. Every repair here joins, cuts or removes text the page already had.
 """
@@ -20,7 +20,7 @@ from s1rag.ingest.chunk import (
 )
 from s1rag.ingest.quality import SHORT_TOKENS, is_prose
 from s1rag.llm.cache import decide_cached
-from s1rag.llm.client import MAX_DECISION_QUESTIONS, YES_PROBABILITY, Decision, DecisionAnswers
+from s1rag.llm.client import MAX_DECISION_QUESTIONS, YES_PROBABILITY, Choice, Decision
 from s1rag.prompts import load_decision_prompt
 from s1rag.schemas import ChunkVerdict, QcFlag, RepairAction
 
@@ -29,9 +29,9 @@ PROMPT_VERSION = "repair_v1"
 CLEAN_MIN_KEPT = 0.85
 # Joining is for fragments. Two full windows stay apart, or a join would undo the chunker's size limit.
 MERGE_MAX_TOKENS = MAX_TOKENS * 3 // 2
-# Of a call's questions, one asks for the action; the rest are shared between cut marks and lines.
+# The most cut marks and lines S1 is asked about in one chunk, which bounds the calls a long chunk can take.
 MAX_CUT_QUESTIONS = 27
-MAX_LINE_QUESTIONS = MAX_DECISION_QUESTIONS - 1 - MAX_CUT_QUESTIONS
+MAX_LINE_QUESTIONS = 100
 # How much of each neighbour S1 sees, in characters.
 NEIGHBOUR_CHARS = 300
 # An overlap shorter than this could be chance, such as a table's pipe at the end of one row and the start of the next.
@@ -143,17 +143,36 @@ def request_chunk_verdict(
         chunk: Chunk,
         before: Chunk | None,
         after: Chunk | None,
-) -> tuple[ChunkVerdict, Decision]:
-    """Ask S1 what to do with one flagged chunk. It sees the chunk and the nearest edge of each neighbour."""
+) -> tuple[ChunkVerdict, list[Decision]]:
+    """Ask S1 what to do with one flagged chunk. It sees the chunk and the nearest edge of each neighbour.
+
+    The first call asks for the action and as many lines and cut marks as it has room for. The ones left over are
+    asked in further calls, and only when the action S1 picked needs them.
+    """
     prompt = load_decision_prompt(PROMPT_VERSION)
     action, split, chrome = prompt.questions
     passage, lines, cuts = numbered_passage(chunk.text)
-    questions = [
-        action.question(),
-        *(split.question(number=str(number)) for number in range(1, cuts + 1)),
-        *(chrome.question(number=str(number)) for number in range(1, lines + 1)),
-    ]
-    fields = {
+    # Lines go first: most flagged chunks carry a line of site chrome, so clean is the action that most needs answers.
+    line_questions = [chrome.question(number=str(number)) for number in range(1, lines + 1)]
+    cut_questions = [split.question(number=str(number)) for number in range(1, cuts + 1)]
+    room = MAX_DECISION_QUESTIONS - 1
+    fields = _passage_fields(chunk, before, after, passage)
+
+    def decide(questions: list[dict[str, object]]) -> Decision:
+        return decide_cached(settings, settings.models.s1, prompt, fields, questions)
+
+    first = decide([action.question(), *[*line_questions, *cut_questions][:room]])
+    pick = first.answers.choices["action"]
+    unasked = unasked_for_action(pick, line_questions[room:], cut_questions[max(0, room - lines):])
+    step = MAX_DECISION_QUESTIONS
+    later = [decide(unasked[start: start + step]) for start in range(0, len(unasked), step)]
+    decisions = [first, *later]
+    predicates = {name: yes for decision in decisions for name, yes in decision.answers.predicates.items()}
+    return read_chunk_verdict(pick, predicates, lines, cuts), decisions
+
+
+def _passage_fields(chunk: Chunk, before: Chunk | None, after: Chunk | None, passage: str) -> dict[str, str]:
+    return {
         "url": chunk.url,
         "section": SECTION_SEPARATOR.join(chunk.section_path) or "(none)",
         "flags": "; ".join(_FLAG_MEANINGS[flag] for flag in chunk.qc_flags),
@@ -161,21 +180,33 @@ def request_chunk_verdict(
         "passage": passage,
         "after": after.text[:NEIGHBOUR_CHARS] if after else "(none: this is the last passage of the page)",
     }
-    decision = decide_cached(settings, settings.models.s1, prompt, fields, questions)
-    return read_chunk_verdict(decision.answers, lines, cuts), decision
 
 
-def read_chunk_verdict(answers: DecisionAnswers, lines: int, cuts: int) -> ChunkVerdict:
+def unasked_for_action(
+        pick: Choice,
+        line_questions: list[dict[str, object]],
+        cut_questions: list[dict[str, object]],
+) -> list[dict[str, object]]:
+    """The questions the first call had no room for that code needs to act on S1's pick: lines to clean, marks to split.
+
+    None for any other action, and none when the pick has no majority, since code then leaves the chunk as it is.
+    """
+    if pick.probabilities.get(pick.choice, 0.0) < YES_PROBABILITY:
+        return []
+    return {"clean": line_questions, "split": cut_questions}.get(pick.choice, [])
+
+
+def read_chunk_verdict(pick: Choice, predicates: Mapping[str, float], lines: int, cuts: int) -> ChunkVerdict:
     """S1's pick and the questions it answered yes to. A pick outside the actions fails validation."""
-    action = answers.choices["action"]
 
     def yes(name: str, count: int) -> list[int]:
-        return [n for n in range(1, count + 1) if answers.predicates[f"{name}_{n}"] >= YES_PROBABILITY]
+        # A question the picked action did not need may never have been asked, and is then not a yes.
+        return [n for n in range(1, count + 1) if predicates.get(f"{name}_{n}", 0.0) >= YES_PROBABILITY]
 
     return ChunkVerdict.model_validate(
         {
-            "action": action.choice,
-            "action_probabilities": action.probabilities,
+            "action": pick.choice,
+            "action_probabilities": pick.probabilities,
             "split_after_sentence": yes("split_after", cuts),
             "chrome_lines": yes("chrome_line", lines),
         }
@@ -331,6 +362,6 @@ def request_page_repair(settings: Settings, chunks: list[Chunk]) -> tuple[Repair
             continue
         before = chunks[index - 1] if index else None
         after = chunks[index + 1] if index + 1 < len(chunks) else None
-        verdicts[chunk.id], decision = request_chunk_verdict(settings, chunk, before, after)
-        decisions.append(decision)
+        verdicts[chunk.id], calls = request_chunk_verdict(settings, chunk, before, after)
+        decisions += calls
     return repair_page(chunks, verdicts), decisions

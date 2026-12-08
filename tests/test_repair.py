@@ -61,11 +61,10 @@ class NumberedPassageTests(unittest.TestCase):
     def test_a_table_cell_or_a_list_item_is_not_cut_between_its_sentences(self) -> None:
         self.assertEqual(cut_points("| Brakes | Stops the car. Works well. |\n- It is red. It is fast."), [])
 
-    def test_no_more_questions_than_one_call_takes(self) -> None:
+    def test_a_long_chunk_is_asked_about_a_limited_number_of_lines_and_marks(self) -> None:
         text = "\n\n".join(f"Line {number}." for number in range(200))
         rendered, lines, cuts = numbered_passage(text)
         self.assertEqual((lines, cuts), (MAX_LINE_QUESTIONS, MAX_CUT_QUESTIONS))
-        self.assertEqual(1 + lines + cuts, MAX_DECISION_QUESTIONS)
         self.assertIn(f"{MAX_LINE_QUESTIONS}| Line {MAX_LINE_QUESTIONS - 1}.", rendered.splitlines())
         self.assertEqual(rendered.splitlines()[-1], "Line 199.")
 
@@ -186,13 +185,26 @@ class RepairPageTests(unittest.TestCase):
         self.assertEqual(page.repairs[0].chunk, chunk)
 
 
+def _decision(action: str | None = None, probability: float = 0.8, **predicates: float) -> Decision:
+    choices = {"action": Choice(choice=action, probabilities={action: probability})} if action else {}
+    return Decision(DecisionAnswers(choices=choices, predicates=predicates), "nace-ai/drex-max", 400, 0, 0.00002, 0.3)
+
+
+def _asked(decide) -> list[list[str]]:
+    return [[question["name"] for question in call.args[4]] for call in decide.call_args_list]
+
+
+# 20 lines and 19 cut marks: more than one call has room for.
+LONG = "\n\n".join(f"Line {number}." for number in range(20))
+
+
 class RequestVerdictTests(unittest.TestCase):
-    def test_s1_is_asked_for_the_action_each_cut_and_each_line(self) -> None:
+    def test_s1_is_asked_for_the_action_each_line_and_each_cut(self) -> None:
         answers = DecisionAnswers(
             choices={"action": Choice(choice="clean", probabilities={"clean": 0.8, "ok": 0.2})},
             predicates={
-                **{f"split_after_{number}": yes for number, yes in enumerate((0.1, 0.5, 0.2), 1)},
                 **{f"chrome_line_{number}": yes for number, yes in enumerate((0, 0.97, 0.1, 0.2, 0.4), 1)},
+                **{f"split_after_{number}": yes for number, yes in enumerate((0.1, 0.5, 0.2), 1)},
             },
         )
         decision = Decision(answers, "nace-ai/drex-max", 400, 0, 0.00002, 0.3)
@@ -207,7 +219,7 @@ class RequestVerdictTests(unittest.TestCase):
         self.assertEqual((fields["before"], fields["section"]), ("x" * 300, "Vice Beach › History"))
         self.assertIn("last passage", fields["after"])
         self.assertEqual(fields["passage"], numbered_passage(PASSAGE)[0])
-        self.assertIs(returned, decision)
+        self.assertEqual(returned, [decision])
         self.assertEqual(
             verdict,
             ChunkVerdict(
@@ -218,10 +230,35 @@ class RequestVerdictTests(unittest.TestCase):
             ),
         )
 
+    def test_a_clean_asks_about_the_lines_the_first_call_had_no_room_for(self) -> None:
+        replies = [_decision("clean", chrome_line_2=0.9), _decision(chrome_line_18=0.7, chrome_line_20=0.2)]
+        with patch.object(repair, "decide_cached", side_effect=replies) as decide:
+            verdict, decisions = request_chunk_verdict(settings_with_fake_keys(), _chunk("a", LONG), None, None)
+        first, second = _asked(decide)
+        self.assertEqual(first, ["action", *(f"chrome_line_{number}" for number in range(1, 16))])
+        self.assertEqual(second, [f"chrome_line_{number}" for number in range(16, 21)])
+        self.assertLessEqual(max(len(first), len(second)), MAX_DECISION_QUESTIONS)
+        self.assertEqual((verdict.chrome_lines, verdict.split_after_sentence), ([2, 18], []))
+        self.assertEqual(decisions, replies)
+
+    def test_a_split_asks_about_every_mark_in_as_many_calls_as_they_need(self) -> None:
+        replies = [_decision("split"), _decision(split_after_4=0.9), _decision(split_after_19=0.6)]
+        with patch.object(repair, "decide_cached", side_effect=replies) as decide:
+            verdict, decisions = request_chunk_verdict(settings_with_fake_keys(), _chunk("a", LONG), None, None)
+        _first, second, third = _asked(decide)
+        self.assertEqual(second, [f"split_after_{number}" for number in range(1, 17)])
+        self.assertEqual(third, [f"split_after_{number}" for number in range(17, 20)])
+        self.assertEqual((verdict.split_after_sentence, len(decisions)), ([4, 19], 3))
+
+    def test_the_leftover_questions_are_not_asked_when_code_would_not_act_on_them(self) -> None:
+        for reply in (_decision("ok"), _decision("merge_next"), _decision("drop"), _decision("clean", 0.4)):
+            with patch.object(repair, "decide_cached", return_value=reply) as decide:
+                request_chunk_verdict(settings_with_fake_keys(), _chunk("a", LONG), None, None)
+            self.assertEqual(decide.call_count, 1)
+
     def test_a_pick_outside_the_actions_is_an_error(self) -> None:
-        answers = DecisionAnswers(choices={"action": Choice(choice="rewrite", probabilities={"rewrite": 1.0})})
         with self.assertRaises(ValueError):
-            read_chunk_verdict(answers, lines=0, cuts=0)
+            read_chunk_verdict(Choice(choice="rewrite", probabilities={"rewrite": 1.0}), {}, lines=0, cuts=0)
 
     def test_only_flagged_chunks_are_sent_and_each_sees_its_neighbours(self) -> None:
         chunks = [_chunk("a", "## History"), _chunk("b", PIER, ()), _chunk("c", "## Gallery")]
@@ -229,7 +266,7 @@ class RequestVerdictTests(unittest.TestCase):
 
         def verdict_for(settings, chunk, before, after):
             seen.append((chunk.id, before and before.id, after and after.id))
-            return _verdict("drop"), Decision(DecisionAnswers(), "nace-ai/drex-max", 1, 0, 0.5, 0.1)
+            return _verdict("drop"), [Decision(DecisionAnswers(), "nace-ai/drex-max", 1, 0, 0.5, 0.1)]
 
         with patch.object(repair, "request_chunk_verdict", side_effect=verdict_for):
             page, decisions = repair.request_page_repair(settings_with_fake_keys(), chunks)
