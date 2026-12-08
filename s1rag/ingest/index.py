@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import hashlib
+import multiprocessing
 import re
+from collections import deque
+from collections.abc import Iterator
+from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from openai import OpenAI
 from qdrant_client import QdrantClient, models
 
 from s1rag.config import Settings, load_settings
@@ -24,6 +27,8 @@ SPARSE_VECTOR = "sparse"
 
 _TERM = re.compile(r"\w+")
 _DELETE_BATCH = 256
+# Pages per extraction window: enough to keep every worker busy, few enough to bound the chunks held in memory.
+_EXTRACT_WINDOW = 2000
 
 
 @dataclass(frozen=True)
@@ -259,41 +264,71 @@ def _write_pages(
     roles: dict[str, str | None],
     stored: set[str],
 ) -> tuple[_Stats, set[str]]:
+    """Extract pages in worker processes and embed in threads, while this thread dedupes and writes to Qdrant."""
     stats = _Stats()
     pending: list[Chunk] = []
     emitted = _Emitted()
     batch_size = settings.embedder.batch_size
-    client = open_embedding_client(settings)
-    total = len(pages)
-    for number, (url, path) in enumerate(pages, start=1):
-        _queue_page(qdrant, url, path, roles, pending, stats, stored, emitted)
-        _drain_batches(qdrant, client, settings, pending, stats, batch_size)
-        if number % 200 == 0:
-            print(
-                f"read {number}/{total} pages; new {stats.chunks}, "
-                f"already stored {stats.skipped_existing} ({stats.relinked} with new links)",
-                flush=True,
-            )
-    _drain_batches(qdrant, client, settings, pending, stats, batch_size, flush=True)
+    work = [(url, path, roles.get(url)) for url, path in pages]
+    # spawn, not fork: a forked worker would copy this process's open clients and threads.
+    extractors = ProcessPoolExecutor(mp_context=multiprocessing.get_context("spawn"))
+    with extractors, _EmbeddingQueue(qdrant, settings, stats) as embeddings:
+        for number, page_chunks in enumerate(_extracted_pages(extractors, work), start=1):
+            _queue_page(qdrant, page_chunks, pending, stats, stored, emitted)
+            while len(pending) >= batch_size:
+                embeddings.submit(pending[:batch_size])
+                del pending[:batch_size]
+            if number % 200 == 0:
+                print(
+                    f"read {number}/{len(work)} pages; new {stats.chunks}, "
+                    f"already stored {stats.skipped_existing} ({stats.relinked} with new links)",
+                    flush=True,
+                )
+        if pending:
+            embeddings.submit(pending)
     return stats, emitted.ids
+
+
+def read_page_chunks(page: tuple[str, Path, str | None]) -> list[Chunk] | None:
+    """A saved page's chunks, or None when it has no text. Reads the file; runs in a worker process."""
+    url, path, role = page
+    markdown = extract_markdown(path.read_bytes(), url)
+    if markdown is None or not markdown.strip():
+        return None
+    return chunk_markdown(markdown, url, role)
+
+
+def _extracted_pages(
+        pool: ProcessPoolExecutor,
+        work: list[tuple[str, Path, str | None]],
+) -> Iterator[list[Chunk] | None]:
+    """Each page's chunks in crawl order, which first_copies needs so a resumed build keeps the same copy of a text.
+
+    The next window is extracted while this one is consumed; extracting all pages ahead would hold every chunk in
+    memory while the embedder catches up.
+    """
+    ahead: Iterator[list[Chunk] | None] | None = None
+    for start in range(0, len(work), _EXTRACT_WINDOW):
+        window = pool.map(read_page_chunks, work[start: start + _EXTRACT_WINDOW], chunksize=16)
+        if ahead is not None:
+            yield from ahead
+        ahead = window
+    if ahead is not None:
+        yield from ahead
 
 
 def _queue_page(
     qdrant: QdrantClient,
-    url: str,
-    path: Path,
-    roles: dict[str, str | None],
+    page_chunks: list[Chunk] | None,
     pending: list[Chunk],
     stats: _Stats,
     stored: set[str],
     emitted: _Emitted,
 ) -> None:
-    markdown = extract_markdown(path.read_bytes(), url)
-    if markdown is None or not markdown.strip():
+    if page_chunks is None:
         stats.skipped_pages += 1
         return
     stats.pages += 1
-    page_chunks = chunk_markdown(markdown, url, roles.get(url))
     # The first page to carry a text keeps it; a resumed build walks the same order.
     chunks = first_copies(page_chunks, emitted.texts)
     stats.repeated_chunks += len(page_chunks) - len(chunks)
@@ -378,41 +413,55 @@ def _collection_count(client: QdrantClient) -> int:
     return int(counted.count)
 
 
-def _drain_batches(
-        qdrant: QdrantClient,
-        client: OpenAI,
-        settings: Settings,
-        pending: list[Chunk],
-        stats: _Stats,
-        batch_size: int,
-        *,
-        flush: bool = False,
-) -> None:
-    while len(pending) >= batch_size or (flush and pending):
-        batch = pending[:batch_size]
-        del pending[:batch_size]
-        _embed_and_upsert(qdrant, client, settings, batch, stats)
+class _EmbeddingQueue:
+    """Embedding requests in flight in threads. Each batch is upserted on the caller's thread when it returns.
 
+    One request at a time left the build waiting on the network for most of an hour; the Qdrant client stays on one
+    thread.
+    """
 
-def _embed_and_upsert(
-        qdrant: QdrantClient,
-        client: OpenAI,
-        settings: Settings,
-        chunks: list[Chunk],
-        stats: _Stats,
-) -> None:
-    vectors, usage = embed_texts(
-        client,
-        [chunk.text for chunk in chunks],
-        model=settings.embedder.model,
-        batch_size=len(chunks),
-        max_retries=settings.models.defaults.max_retries,
-    )
-    upsert_chunks(qdrant, chunks, vectors)
-    stats.chunks += len(chunks)
-    stats.tokens += usage.tokens
-    print(
-        f"upserted {stats.chunks} chunks from {stats.pages} pages "
-        f"({stats.tokens} tokens, ${embedding_cost_usd(stats.tokens):.4f})",
-        flush=True,
-    )
+    def __init__(self, qdrant: QdrantClient, settings: Settings, stats: _Stats) -> None:
+        self._qdrant = qdrant
+        self._settings = settings
+        self._stats = stats
+        self._client = open_embedding_client(settings)
+        self._pool = ThreadPoolExecutor(max_workers=settings.embedder.in_flight)
+        self._running: deque[tuple[list[Chunk], Future]] = deque()
+
+    def __enter__(self) -> _EmbeddingQueue:
+        return self
+
+    def __exit__(self, error_type: object, error: object, traceback: object) -> None:
+        try:
+            if error_type is None:
+                while self._running:
+                    self._upsert_oldest()
+        finally:
+            self._pool.shutdown(cancel_futures=True)
+
+    def submit(self, chunks: list[Chunk]) -> None:
+        """Send a batch, first upserting the oldest when as many as in_flight are out."""
+        while len(self._running) >= self._settings.embedder.in_flight:
+            self._upsert_oldest()
+        future = self._pool.submit(
+            embed_texts,
+            self._client,
+            [chunk.text for chunk in chunks],
+            model=self._settings.embedder.model,
+            batch_size=len(chunks),
+            max_retries=self._settings.models.defaults.max_retries,
+        )
+        self._running.append((chunks, future))
+
+    def _upsert_oldest(self) -> None:
+        chunks, future = self._running.popleft()
+        vectors, usage = future.result()
+        upsert_chunks(self._qdrant, chunks, vectors)
+        stats = self._stats
+        stats.chunks += len(chunks)
+        stats.tokens += usage.tokens
+        print(
+            f"upserted {stats.chunks} chunks from {stats.pages} pages "
+            f"({stats.tokens} tokens, ${embedding_cost_usd(stats.tokens):.4f})",
+            flush=True,
+        )

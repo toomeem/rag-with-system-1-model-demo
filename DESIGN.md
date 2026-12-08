@@ -104,6 +104,9 @@ Every metric is reported overall and broken down by question category, since S1'
 - An index build reuses the stored collection when it was built with the same `ingest_s1` and embedder. Only chunks
   whose text changed are embedded; a chunk whose neighbours or section changed gets its new payload and keeps its
   vectors. Collection settings (vector and HNSW config) are applied only when the collection is created.
+- An index build extracts pages in worker processes, in crawl order, and keeps `embedder.in_flight` embedding
+  batches in flight while one thread dedupes and writes to Qdrant. Run serially, it waited on the network for most
+  of an hour.
 - Cache rerank calls the same way, keyed by model, keep count, question and candidate texts, so every arm and repeat on
   one index build pays for a question's rerank once.
 - Arms that run the same pipeline share answers. A pipeline is the build's `ingest_s1`, the filter setting and the
@@ -291,7 +294,7 @@ models:
   judge:     { provider: <other-provider>, model: <frontier-model> }   # different family from the generators
   defaults:  { temperature: 0, timeout_s: 30, max_retries: 2 }   # a model entry may set its own temperature
 
-embedder: { provider: openai, model: text-embedding-3-large, batch_size: 256 }
+embedder: { provider: openai, model: text-embedding-3-large, batch_size: 256, in_flight: 4 }
 reranker: { provider: openrouter, model: <rerank-model>, keep: 12 }   # OpenRouter's rerank API
 retrieval: { dense_k: 40, sparse_k: 40 }
 

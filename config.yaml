@@ -7,7 +7,7 @@ models:
   judge: { provider: <other-provider>, model: <frontier-model> }
   defaults: { temperature: 0, timeout_s: 30, max_retries: 2 }
 
-embedder: { provider: openai, model: text-embedding-3-large, batch_size: 256 }
+embedder: { provider: openai, model: text-embedding-3-large, batch_size: 256, in_flight: 4 }
 reranker: { provider: openrouter, model: cohere/rerank-5-pro, keep: 12 }
 retrieval: { dense_k: 40, sparse_k: 40 }
 

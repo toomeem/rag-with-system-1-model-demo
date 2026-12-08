@@ -1,3 +1,4 @@
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -43,6 +44,21 @@ class RequestJudgmentTests(unittest.TestCase):
         self.assertEqual(judgment.score, 0.5)
         self.assertEqual([(c.id, c.relevant) for c in judgment.chunks], [("a", True), ("b", False)])
         self.assertAlmostEqual(judgment.cost_usd, 0.014)
+
+    def test_the_answer_is_graded_while_the_chunks_are(self) -> None:
+        chunks_started = threading.Event()
+
+        def fake(settings_, spec, prompt, fields, schema):
+            if prompt.version == judge.CHUNK_PROMPT_VERSION:
+                chunks_started.set()
+                return JudgeChunkVerdict(relevant=True, reason="r"), _completion(0.002)
+            # Called one after the other, the answer's call would time out before any chunk call began.
+            self.assertTrue(chunks_started.wait(5))
+            return JudgeVerdict(score="correct", reason="Yes."), _completion(0.01)
+
+        with patch.object(judge, "complete_structured_cached", side_effect=fake):
+            judgment = request_judgment(settings_with_fake_keys(), _QUESTION, "About 120 [1].", [chunk("a")])
+        self.assertEqual(judgment.score, 1.0)
 
     def test_no_context_means_no_chunk_calls(self) -> None:
         reply = (JudgeVerdict(score="incorrect", reason="Made up."), _completion(0.01))

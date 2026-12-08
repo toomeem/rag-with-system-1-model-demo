@@ -51,6 +51,8 @@ class EmbedderSettings(BaseModel):
     provider: str
     model: str
     batch_size: int
+    # Batches an index build has in flight at once; the token-rate limit decides how many are worth sending.
+    in_flight: int = Field(ge=1)
 
 
 class RerankerSettings(BaseModel):

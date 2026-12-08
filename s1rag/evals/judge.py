@@ -48,8 +48,11 @@ def request_judgment(
         context_chunks: list[RetrievedChunk],
 ) -> Judgment:
     """Grade the answer and every context chunk. Calls are cached, so a repeated chunk or answer is free."""
-    verdict, completion = request_answer_verdict(settings, question, answer_text)
-    chunk_replies = request_chunk_verdicts(settings, question.question, context_chunks)
+    # The verdicts do not depend on each other, so a run waits for the slowest call rather than the answer's plus it.
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        answer_call = pool.submit(request_answer_verdict, settings, question, answer_text)
+        chunk_replies = request_chunk_verdicts(settings, question.question, context_chunks)
+        verdict, completion = answer_call.result()
     return Judgment(
         model=completion.model,
         verdict=verdict,

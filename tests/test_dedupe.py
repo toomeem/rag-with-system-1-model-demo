@@ -103,7 +103,8 @@ class BuildDedupeTests(unittest.TestCase):
             path = Path(folder) / "page.html"
             path.write_bytes(b"")
             for url in pages:
-                index._queue_page(None, url, path, {}, pending, stats, set(), emitted)
+                page_chunks = index.read_page_chunks((url, path, None))
+                index._queue_page(None, page_chunks, pending, stats, set(), emitted)
         self.assertEqual([chunk.text for chunk in pending].count(NAVBOX), 1)
         self.assertEqual(stats.repeated_chunks, 1)
         self.assertEqual(emitted.ids, {chunk.id for chunk in pending})
