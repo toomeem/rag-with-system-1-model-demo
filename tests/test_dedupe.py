@@ -6,7 +6,7 @@ from unittest import mock
 from s1rag.ingest import index
 from s1rag.ingest.chunk import chunk_markdown
 from s1rag.ingest.dedupe import canonical_pages, first_copies, text_key
-from s1rag.ingest.extract import canonical_url
+from s1rag.ingest.extract import ExtractedPage, canonical_url
 
 WIKI = "https://gta.wiki/w/"
 NAVBOX = "## Navigation\n\nVehicles in GTA VI"
@@ -98,19 +98,31 @@ class BuildDedupeTests(unittest.TestCase):
         }
         stats, emitted, pending = index._Stats(), index._Emitted(), []
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(
-                index, "extract_markdown", lambda html, url: pages[url]
+                index, "extract_page", lambda html, url: ExtractedPage(pages[url], frozenset())
         ):
             path = Path(folder) / "page.html"
             path.write_bytes(b"")
-            for url in pages:
-                page_chunks = index.read_page_chunks((url, path, None))
-                index._queue_page(None, page_chunks, pending, stats, set(), emitted)
+            extracted = (index.read_page_chunks((url, path, None)) for url in pages)
+            for chunks in index._dedupe_and_record_pages(extracted, stats, emitted):
+                index._queue_chunks(None, chunks, pending, stats, set(), emitted)
         self.assertEqual([chunk.text for chunk in pending].count(NAVBOX), 1)
         self.assertEqual(stats.repeated_chunks, 1)
         self.assertEqual(emitted.ids, {chunk.id for chunk in pending})
         lucia = [chunk for chunk in pending if chunk.url.startswith(WIKI + "Lucia")]
         self.assertEqual([chunk.position for chunk in lucia], [0, 2])
         self.assertEqual(lucia[0].next_id, lucia[1].id)
+
+    def test_a_near_copy_on_a_later_page_is_stored_with_the_flag(self) -> None:
+        body = " ".join(f"word{number}" for number in range(100))
+        pages = [
+            chunk_markdown(f"# Bones\n\n{body}.", WIKI + "Bones", None),
+            chunk_markdown(f"# Bones\n\n{body}!", WIKI + "Bones_(dog)", None),
+        ]
+        stats, emitted, pending = index._Stats(), index._Emitted(), []
+        for chunks in index._dedupe_and_record_pages(iter(pages), stats, emitted):
+            index._queue_chunks(None, chunks, pending, stats, set(), emitted)
+        self.assertEqual([chunk.qc_flags for chunk in pending], [(), ("near_duplicate",)])
+        self.assertEqual(index._payload(pending[1])["qc_flags"], ["near_duplicate"])
 
 
 if __name__ == "__main__":

@@ -9,6 +9,7 @@ from rich.console import Console
 
 from s1rag.config import Settings, load_settings
 from s1rag.demo.compare import comparison_table, request_comparison
+from s1rag.demo.show_chunk import chunk_view, helped_questions, page_listing, read_stored_chunks
 from s1rag.evals.contamination import CLOSED_BOOK_ARMS, known_closed_book_ids, mark_known_closed_book
 from s1rag.evals.gen_questions import (
     DRAFTS_PATH,
@@ -36,7 +37,9 @@ from s1rag.experiments.runner import (
     settings_with_arms,
 )
 from s1rag.experiments.summary import metrics_table
-from s1rag.ingest.index import rebuild_index
+from s1rag.ingest.index import IndexBuild, read_build_complete, read_ingest_s1, rebuild_index
+from s1rag.ingest.lineage import read_page_repairs, read_repair
+from s1rag.ingest.qdrant_server import open_qdrant
 from s1rag.ingest.snapshot import run_snapshot
 from s1rag.pipeline.generate import Answer
 from s1rag.pipeline.route import config_arm
@@ -67,15 +70,8 @@ def snapshot() -> None:
 
 @app.command("ingest")
 def ingest() -> None:
-    """Extract, chunk, embed, and index the frozen snapshot."""
-    build = rebuild_index()
-    typer.echo(
-        f"Indexed {build.chunks} chunks from {build.pages} pages "
-        f"({build.skipped_pages} pages had no text). "
-        f"Left out {build.alias_pages} second copies of a page and {build.repeated_chunks} repeated chunks. "
-        f"Embeddings: {build.embedding_tokens} tokens, ${build.cost_usd:.4f}. "
-        f"ingest_s1={build.ingest_s1}"
-    )
+    """Extract, chunk, embed, and index the frozen snapshot. With ingest.s1 on, S1 repairs and enriches chunks."""
+    typer.echo(format_build(rebuild_index()))
 
 
 @app.command("ask")
@@ -173,6 +169,30 @@ def contamination(
     _print_metrics("Closed book, all questions", arm_names, questions)
 
 
+@app.command("show-chunk")
+def show_chunk(
+        target: str = typer.Argument(help="A chunk id, or a page URL to list the chunks S1 judged on that page."),
+) -> None:
+    """A chunk before and after S1 repair, with S1's answers and the golden questions it now helps answer."""
+    settings = load_settings()
+    if target.startswith(("http://", "https://")):
+        typer.echo(page_listing(read_page_repairs(settings.store.lineage_path, target)))
+        return
+    repair = read_repair(settings.store.lineage_path, target)
+    if repair is None:
+        raise typer.BadParameter(f"chunk_lineage has no chunk {target}; S1 judges only the chunks QC flagged")
+    qdrant = open_qdrant(settings)
+    try:
+        if not (read_build_complete(qdrant) and read_ingest_s1(qdrant)):
+            raise typer.BadParameter("the current index build was made without ingestion S1, so it has no repairs")
+        after = read_stored_chunks(qdrant, repair.result_ids)
+    finally:
+        qdrant.close()
+    records = (record for path in sorted(RESULTS_DIR.glob("*.jsonl")) for record in read_records(path))
+    helped = helped_questions(repair.result_ids, records, read_questions(settings.runs.questions))
+    typer.echo(chunk_view(repair, after, helped))
+
+
 def _reviewed_questions(settings: Settings) -> list[Question]:
     questions = read_questions(settings.runs.questions)
     if not questions:
@@ -189,6 +209,18 @@ def _confirm_run(settings: Settings, arm_names: list[str], questions: list[Quest
     )
     if not yes and not typer.confirm("Run?"):
         raise typer.Abort()
+
+
+def format_build(build: IndexBuild) -> str:
+    lines = [
+        f"Indexed {build.chunks} chunks from {build.pages} pages ({build.skipped_pages} pages had no text). "
+        f"Left out {build.alias_pages} second copies of a page and {build.repeated_chunks} repeated chunks. "
+        f"Embeddings: {build.embedding_tokens} tokens, ${build.cost_usd:.4f}. ingest_s1={build.ingest_s1}"
+    ]
+    if build.ingest_s1:
+        # A rebuild replays stored S1 answers, so this is what the calls cost when first made, not this build's bill.
+        lines.append(f"S1 repair and enrich: {build.s1_calls} calls, ${build.s1_cost_usd:.2f} at first-call cost.")
+    return "\n".join(lines)
 
 
 def format_arm_run(arm_run: ArmRun) -> str:

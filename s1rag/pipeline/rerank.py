@@ -9,6 +9,7 @@ import httpx
 from pydantic import BaseModel, NonNegativeInt
 
 from s1rag.config import Settings
+from s1rag.ingest.chunk import indexed_text
 from s1rag.llm.cache import read_cached_rerank, rerank_key, store_rerank
 from s1rag.pipeline.retrieve import RetrievedChunk
 from s1rag.pipeline.trace import timed
@@ -45,7 +46,8 @@ def request_rerank(settings: Settings, question: str, candidates: list[Retrieved
     so every arm and repeat on one index build pays for a question's rerank once.
     """
     model, keep = settings.reranker.model, settings.reranker.keep
-    documents = [chunk.text for chunk in candidates]
+    # As embedded: under its header when the build gave it one.
+    documents = [indexed_text(chunk.header, chunk.text) for chunk in candidates]
     key = rerank_key(model, keep, question, documents)
     path = settings.store.llm_cache_path
     stored = read_cached_rerank(path, key)

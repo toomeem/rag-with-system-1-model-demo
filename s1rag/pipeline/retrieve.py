@@ -25,6 +25,8 @@ class RetrievedChunk:
     prev_id: str | None
     next_id: str | None
     source_role: str | None
+    # S1 enrich's line naming the game and section. None on a build without ingestion S1.
+    header: str | None = None
 
 
 class _Point(Protocol):
@@ -109,6 +111,7 @@ def _chunk_from_point(point: _Point, score: float) -> RetrievedChunk:
         prev_id=_optional_str(payload.get("prev_id")),
         next_id=_optional_str(payload.get("next_id")),
         source_role=_optional_str(payload.get("source_role")),
+        header=_optional_str(payload.get("header")),
     )
 
 

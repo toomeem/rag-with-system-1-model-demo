@@ -1,0 +1,16 @@
+input: |-
+  Passages from one page of a Grand Theft Auto wiki are below, numbered. The wiki covers every game in the series. A page often names its game only once, in its title, its infobox or a section heading, so use the whole page to decide which game each passage is about.
+
+  Page: {url}
+
+  Passages:
+  {passages}
+questions:
+  - type: choice
+    name: game_{number}
+    instructions: Which game is passage [{number}] about?
+    choices:
+      gta_vi: Grand Theft Auto VI, whether or not it mentions other games too.
+      gta_vice_city: "Grand Theft Auto: Vice City, the 2002 game."
+      other_gta: Another game in the series, or several games other than Grand Theft Auto VI.
+      none: No game in particular, such as a real person, the series as a whole or the wiki itself.

@@ -14,4 +14,6 @@ s1rag/data/snapshot/crawl_queue.tmp
 s1rag/data/snapshot/queues/
 s1rag/data/llm_cache.sqlite
 s1rag/data/llm_cache.sqlite-journal
+s1rag/data/chunk_lineage.sqlite
+s1rag/data/chunk_lineage.sqlite-journal
 /HANDOFF.md

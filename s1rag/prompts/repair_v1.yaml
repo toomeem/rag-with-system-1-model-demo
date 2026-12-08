@@ -1,0 +1,32 @@
+input: |-
+  One passage from a page of a Grand Theft Auto wiki is below. The page was cut into passages for a search index, and some cuts fell in the wrong place or kept parts of the site that are not content. Decide what should be done with this passage so that a reader who finds it alone can use it.
+
+  Page: {url}
+  Section: {section}
+  A checker noticed: {flags}.
+
+  The end of the passage before it:
+  {before}
+
+  The passage. Each line starts with its number. A mark such as [cut 2] shows a place where the passage could be cut in two.
+  {passage}
+
+  The start of the passage after it:
+  {after}
+questions:
+  - type: choice
+    name: action
+    instructions: What should be done with the passage?
+    choices:
+      ok: Keep it as it is. It can be read alone and it is content.
+      merge_prev: Join it to the passage before it. It starts partway through that passage's sentence, list or table, or is too little to stand alone and belongs with it.
+      merge_next: Join it to the passage after it. It stops partway through a sentence, list or table that the next passage finishes, or is a heading whose text is in the next passage.
+      split: Cut it into separate passages. It covers subjects that have nothing to do with each other.
+      clean: Remove its lines of site chrome and keep the rest. It is content with navigation links, edit links, an ad or a spoiler banner mixed in.
+      drop: Remove it. Nothing in it is content, such as a heading with nothing under it, a navigation box or a copy of another page's passage.
+  - type: predicate
+    name: split_after_{number}
+    instructions: Does a different subject start at the mark [cut {number}]?
+  - type: predicate
+    name: chrome_line_{number}
+    instructions: Is line {number} site chrome (a navigation link, an edit link, an ad or a spoiler banner) and not content?

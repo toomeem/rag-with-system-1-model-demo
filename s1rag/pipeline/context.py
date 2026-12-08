@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
+from s1rag.ingest.chunk import SECTION_SEPARATOR
 from s1rag.pipeline.retrieve import RetrievedChunk
-
-SECTION_SEPARATOR = " › "
 
 
 def build_context(chunks: list[RetrievedChunk]) -> str:

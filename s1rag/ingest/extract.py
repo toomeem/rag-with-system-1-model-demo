@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from html import unescape
 
 import trafilatura
@@ -33,14 +34,36 @@ _CELL_BREAKS = ("br", "li", "p")
 _BREAK_MARK = ""
 
 
-def extract_markdown(html: bytes, url: str | None = None) -> str | None:
-    """Main-content Markdown for one saved page, or None if nothing was extracted."""
+@dataclass(frozen=True)
+class ExtractedPage:
+    markdown: str
+    # The Markdown keeps no links, and heuristic QC measures how much of a chunk is link text.
+    link_texts: frozenset[str]
+
+
+def extract_page(html: bytes, url: str | None = None) -> ExtractedPage | None:
+    """Main-content Markdown and the page's link texts, or None if nothing was extracted."""
     tree = trafilatura.load_html(html)
     if tree is None:
         return None
     _remove_data_dumps(tree)
+    # Read before the infoboxes are rewritten as tables, which keeps their text and drops their links.
+    links = link_texts(tree)
     _replace_infoboxes_with_tables(tree)
-    return trafilatura.extract(tree, url=url, output_format="markdown")
+    markdown = trafilatura.extract(tree, url=url, output_format="markdown")
+    return None if markdown is None else ExtractedPage(markdown, links)
+
+
+def extract_markdown(html: bytes, url: str | None = None) -> str | None:
+    """Main-content Markdown for one saved page, or None if nothing was extracted."""
+    page = extract_page(html, url)
+    return None if page is None else page.markdown
+
+
+def link_texts(tree: HtmlElement) -> frozenset[str]:
+    """The text of every link, with runs of whitespace as one space."""
+    texts = (" ".join(link.text_content().split()) for link in tree.iter("a"))
+    return frozenset(text for text in texts if text)
 
 
 def _remove_data_dumps(tree: HtmlElement) -> None:

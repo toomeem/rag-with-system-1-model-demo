@@ -103,11 +103,13 @@ Every metric is reported overall and broken down by question category, since S1'
 - Cache query embeddings by model, dimensions and question text. The same text can come back with a slightly
   different vector, which can reorder near-tied candidates and miss the rerank, filter and generator caches.
 - An index build reuses the stored collection when it was built with the same `ingest_s1` and embedder. Only chunks
-  whose text changed are embedded; a chunk whose neighbours or section changed gets its new payload and keeps its
-  vectors. Collection settings (vector and HNSW config) are applied only when the collection is created.
+  whose text or header changed are embedded; a chunk whose neighbours, section or QC flags changed gets its new payload
+  and keeps its vectors. Collection settings (vector and HNSW config) are applied only when the collection is created.
 - An index build extracts pages in worker processes, in crawl order, and keeps `embedder.in_flight` embedding
   batches in flight while one thread dedupes and writes to Qdrant. Run serially, it waited on the network for most
   of an hour.
+- With `ingest.s1` on, `ingest.s1_in_flight` pages are with S1 at once, each page's calls one after another, and pages
+  leave S1 in crawl order. A build that fails keeps the cached S1 answers and the `chunk_lineage` of the build before.
 - Cache rerank calls the same way, keyed by model, keep count, question and candidate texts, so every arm and repeat on
   one index build pays for a question's rerank once.
 - Arms that run the same pipeline share answers. A pipeline is the build's `ingest_s1`, the filter setting and the
@@ -164,9 +166,9 @@ Every metric is reported overall and broken down by question category, since S1'
 | Vector index      | One collection on a local Qdrant server (dense + sparse). Dense vectors, the sparse index, and the HNSW graph stay on disk. Rebuilt from the snapshot whenever `ingest.s1` changes. The build records its `ingest_s1` value and embedder; a rebuild of the same kind keeps the vectors of unchanged chunks                                                                                                                                                                                                                                                                                            |
 | Extract + chunk   | trafilatura → Markdown. Before extraction, the wiki's hidden JSON copies of each infobox and navbox (`pre.infobox-json`, `pre.navbox-json`) are removed: they repeat the rendered box as near-identical template data and made up about one chunk in seven. Each rendered infobox is rewritten as a two-column table (title, then group headers and label/value rows), because trafilatura drops its divs. Rendered navboxes stay. Split by h1–h3, then 350–500 tokens with ~50 overlap; store url#anchor, section_path, position, prev/next IDs, source role                                                                                                                                                                                                                                                                                                                                        |
 | Dedupe            | In every index build, with no S1. One URL per page (see Corpus). Then one chunk per exact text: the first page in crawl order keeps it, later copies are not stored, and prev/next IDs skip them. This removes the repeated copies of navboxes and of headings with no body. One copy of each stays, and near-duplicates are left to heuristic QC                                                                                                                                                                      |
-| Heuristic QC      | Flags: under 60 tokens, mid-sentence start or end, heading with no body, high link-text ratio, split table, spoiler or ad banner text, navbox lists, near-duplicate. Always on, whether or not ingestion S1 is                                                                                                                                                                                                                                                                                                         |
-| S1 repair         | One decision call per flagged chunk → `ChunkVerdict`. It asks one choice question for the action, a yes/no question per sentence boundary ("split here?") and a yes/no question per line ("site chrome: navigation, ad or spoiler banner?"). Code acts on the questions the chosen action needs: merge and split as before; `clean` removes the chrome lines and is accepted only if it keeps at least 85% of the original tokens. Removing lines can't add numbers or names. Every action recorded in `chunk_lineage` |
-| S1 enrich         | One-line contextual header per chunk naming the game and the page section (e.g. "GTA VI › Vehicles › Sports"), used for embedding and reranking. One decision call per page, with the page's chunks as input and one choice question per chunk: which game is it about (GTA VI, GTA: Vice City, another GTA game, none in particular). Code builds the header from that label, the page title and the section path. A page with more than 128 chunks takes more than one call                                          |
+| Heuristic QC      | Flags, stored with each chunk as `qc_flags`: `short` (under 60 tokens), `mid_sentence` (starts in lower case or with closing punctuation, or its last line is running text of 8 or more words with no closing punctuation), `heading_only` (a heading with no body), `link_heavy` (half or more of its text is cells or list items that are a link and nothing else; the Markdown keeps no links, so extraction also returns the page's link texts), `split_table` (a table runs on from or into a neighbour), `banner` (a line of site chrome: the wiki's edit and skip links and its footer, or a spoiler or ad banner), `navbox` (the Navigation section, or rows that are mostly lists of links), `near_duplicate` (a 64-bit simhash within 3 bits of an earlier chunk's, in crawl order). A flag changes nothing by itself. Always on, whether or not ingestion S1 is. On a 3,000-page sample 90% of chunks are flagged, 43% of them only for the edit link |
+| S1 repair         | One decision call per flagged chunk → `ChunkVerdict`. S1 sees the chunk with its lines numbered and a `[cut n]` mark after each sentence of running text and at each blank line, the flags, and 300 characters of each neighbour. It asks one choice question for the action, a yes/no question per mark ("does a different subject start here?") and a yes/no question per line ("site chrome: navigation, an edit link, an ad or a spoiler banner?"). A call takes 128 questions, so at most 27 marks and 100 lines are asked about. Code acts on the questions the chosen action needs, and only when the action has a probability of 0.5 or above. `merge_prev` and `merge_next` join neighbours, writing the chunker's overlap once, unless the result would pass 750 tokens; the joined chunk keeps the earlier id. `split` cuts at the marks answered yes unless a piece would be under 60 tokens; later pieces get new ids. `clean` removes the chrome lines and is accepted only if it keeps at least 85% of the original tokens. `drop` removes the chunk. A refused action leaves the chunk as it is. Removing, joining and cutting can't add numbers or names. Every verdict, the action taken and the reason for a refusal are recorded in `chunk_lineage`, a SQLite table that each build with `ingest.s1` on replaces |
+| S1 enrich         | One-line contextual header per chunk naming the game and the page section (e.g. "GTA VI › Vehicles › Sports"), stored as `header` and put above the text for both vectors and for reranking; the generator, the filter and the judge read the chunk without it. One decision call per page, after repair, with the page's chunks as input and one choice question per chunk: which game is it about (GTA VI, GTA: Vice City, another GTA game, none in particular). Code builds the header from that label and the section path, which starts with the page title; "none" leaves the game out. A page with more than 128 chunks, or more than 8,000 tokens of chunk text, takes more than one call: the S1 model's input limit is not published |
 | Retrieve + rerank | Dense 40 (OpenAI query embedding) + sparse 40, merged with reciprocal rank fusion → hosted rerank → top 12                                                                                                                                                                                                                                                                                                                                                                                                             |
 | S1 filter         | One decision call per question, with the question and the 12 numbered chunks as input and one yes/no question per chunk → a `RelevanceVerdict` each. The instructions say the question is about GTA VI unless it says otherwise. Keep the relevant chunks, topped up to 3 by probability; fewer than 2 relevant chunks means "not covered", and the generator is not called                                                                                                                                            |
 | S1 router         | One decision call with two choice questions → `RouteDecision`. Simple or moderate goes to `gen_small`; complex goes to `gen_large`. Random routing hashes the question with a seed, so a rerun sends each question the same way. Oracle routing uses the reviewer's easy/hard label. The caller passes either choice in                                                                                                                                                                                                |
@@ -262,9 +264,11 @@ Query-time S1 comes first; questions, evals and ingestion S1 come later, each wi
 
 ### show-chunk
 
-- A wiki chunk before and after S1 repair, with S1's action probabilities and the lines or boundaries it answered yes
-  to, read from `chunk_lineage`.
-- Shows which golden questions it now helps answer.
+- `s1rag show-chunk <chunk id>`: a wiki chunk before and after S1 repair, with S1's action probabilities and the lines
+  or cut marks it answered yes to, read from `chunk_lineage`. The text after, with its header, is read from the index.
+- Shows which golden questions it now helps answer: those for which the judge marked the chunk relevant in a saved run
+  on a build with ingestion S1.
+- `s1rag show-chunk <page URL>` lists the chunks S1 judged on that page, with their ids and what was done.
 
 ### Presentation flow
 
@@ -316,11 +320,13 @@ crawl:
 
 ingest:
   s1: false          # S1 repair + contextual headers; rebuild the index after changing
+  s1_in_flight: 32   # pages with S1 at once during a build
 
 store:
   qdrant_url: http://127.0.0.1:6333
   qdrant_path: s1rag/store/qdrant-server/storage   # server storage, not an embedded client path
   llm_cache_path: s1rag/data/llm_cache.sqlite      # LLM call cache
+  lineage_path: s1rag/data/chunk_lineage.sqlite    # what S1 repair did to each flagged chunk
 
 arms:                # each arm declares the index build it needs; the runner refuses
                      # to run an arm whose ingest_s1 doesn't match the current build
@@ -348,6 +354,7 @@ s1rag/
     extract.py  chunk.py  quality.py
     dedupe.py             # one URL per page; one chunk per exact text
     repair.py  enrich.py  # S1 steps, run when ingest.s1 is on
+    lineage.py            # chunk_lineage: each flagged chunk's verdict and what was done
     index.py              # (re)builds the single Qdrant collection; records ingest_s1 on the build
   pipeline/
     retrieve.py  rerank.py  s1_filter.py  route.py  context.py  generate.py

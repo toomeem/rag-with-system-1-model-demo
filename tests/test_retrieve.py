@@ -53,6 +53,11 @@ class RetrieveTests(unittest.TestCase):
         self.assertEqual(merged[0].text, "dense text")
         self.assertEqual(merged[0].source_role, "primary")
 
+    def test_the_header_is_read_when_the_build_stored_one(self) -> None:
+        enriched = _hit("a", "text")
+        enriched.payload["header"] = "GTA VI › Page"
+        self.assertEqual([chunk.header for chunk in merge_hits([enriched, _hit("b", "text")], [])], ["GTA VI › Page", None])
+
     def test_missing_text_raises(self) -> None:
         with self.assertRaises(RuntimeError):
             merge_hits([_Hit("bare", url="https://gta.wiki/w/bare")], [])

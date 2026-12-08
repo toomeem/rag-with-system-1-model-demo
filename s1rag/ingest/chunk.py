@@ -9,11 +9,15 @@ from urllib.parse import quote
 
 import tiktoken
 
+from s1rag.schemas import QcFlag
+
 # text-embedding-3-large uses cl100k_base, so window sizes match what we embed.
 _ENCODING_NAME = "cl100k_base"
 MIN_TOKENS = 350
 MAX_TOKENS = 500
 OVERLAP_TOKENS = 50
+# Between the parts of a section path wherever a model or a person reads one.
+SECTION_SEPARATOR = " › "
 
 _HEADING = re.compile(r"^(#{1,3})[ \t]+(.+?)\s*$")
 
@@ -28,6 +32,25 @@ class Chunk:
     prev_id: str | None
     next_id: str | None
     source_role: str | None
+    # Set by heuristic QC (ingest/quality.py), which runs after chunking.
+    qc_flags: tuple[QcFlag, ...] = ()
+    # One line naming the game and section, set by S1 enrich. None in a build without ingestion S1.
+    header: str | None = None
+
+    @property
+    def indexed_text(self) -> str:
+        """What both vectors are made from."""
+        return indexed_text(self.header, self.text)
+
+
+def indexed_text(header: str | None, text: str) -> str:
+    """The text as it is embedded and reranked: under its header when it has one."""
+    return text if header is None else f"{header}\n{text}"
+
+
+def token_count(text: str) -> int:
+    """Tokens as the embedder counts them."""
+    return len(tiktoken.get_encoding(_ENCODING_NAME).encode_ordinary(text))
 
 
 @dataclass(frozen=True)
@@ -174,6 +197,11 @@ def _chunk_url(page_url: str, anchor: str | None) -> str:
 
 def _chunk_id(page_url: str, position: int) -> str:
     return str(uuid.uuid5(uuid.NAMESPACE_URL, f"{page_url}\n{position}"))
+
+
+def split_chunk_id(chunk_id: str, piece: int) -> str:
+    """The id of a later piece of a chunk S1 repair split. The first piece keeps the chunk's id."""
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"{chunk_id}\n{piece}"))
 
 
 def link_neighbors(chunks: list[Chunk]) -> list[Chunk]:

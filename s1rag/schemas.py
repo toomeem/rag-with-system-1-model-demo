@@ -14,10 +14,34 @@ class RouteDecision(BaseModel):
     task_type: Literal["lookup", "compare", "multi_step", "table", "other"]
 
 
+# What heuristic QC found wrong with a chunk, in the order the design lists the flags.
+QcFlag = Literal[
+    "short", "mid_sentence", "heading_only", "link_heavy", "split_table", "banner", "navbox", "near_duplicate"
+]
+
+
+RepairAction = Literal["ok", "merge_prev", "merge_next", "split", "clean", "drop"]
+
+
 class ChunkVerdict(BaseModel):
-    action: Literal["ok", "merge_prev", "merge_next", "split", "clean", "drop"]
+    """S1's answers about one flagged chunk. Code decides what to do with them (ingest/repair.py)."""
+
+    action: RepairAction
+    action_probabilities: dict[str, float]
+    # Sentence boundaries answered yes, numbered from 1. Used when the action is split.
     split_after_sentence: list[int] = []
-    reason: str
+    # Lines answered yes, numbered from 1 over the non-blank lines. Removed when the action is clean.
+    chrome_lines: list[int] = []
+
+
+Game = Literal["gta_vi", "gta_vice_city", "other_gta", "none"]
+
+
+class GameLabel(BaseModel):
+    """S1 enrich's answer for one chunk: the game it is about."""
+
+    game: Game
+    probabilities: dict[str, float]
 
 
 class RelevanceVerdict(BaseModel):

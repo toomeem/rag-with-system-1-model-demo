@@ -87,6 +87,8 @@ class CrawlSettings(BaseModel):
 
 class IngestSettings(BaseModel):
     s1: bool
+    # Pages whose S1 calls a build has in flight at once. A page's calls go out one after another.
+    s1_in_flight: int = Field(ge=1)
 
 
 class StoreSettings(BaseModel):
@@ -97,8 +99,10 @@ class StoreSettings(BaseModel):
     )
     qdrant_url: str | None = None
     llm_cache_path: Path = Field(default=Path("s1rag/data/llm_cache.sqlite"), validate_default=True)
+    # What S1 repair did to each flagged chunk, written by a build with ingest.s1 on.
+    lineage_path: Path = Field(default=Path("s1rag/data/chunk_lineage.sqlite"), validate_default=True)
 
-    @field_validator("qdrant_path", "llm_cache_path", mode="after")
+    @field_validator("qdrant_path", "llm_cache_path", "lineage_path", mode="after")
     @classmethod
     def resolve_repo_paths(cls, path: Path) -> Path:
         return _resolve_repo_path(path)

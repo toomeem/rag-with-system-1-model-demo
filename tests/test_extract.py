@@ -2,7 +2,7 @@ import unittest
 
 import lxml.html
 
-from s1rag.ingest.extract import cell_text, extract_markdown, infobox_rows
+from s1rag.ingest.extract import cell_text, extract_markdown, extract_page, infobox_rows
 
 _INFOBOX = """
 <div class="infobox-root navigation-not-searchable gtawiki-theme-VI">
@@ -85,6 +85,13 @@ class ExtractMarkdownTests(unittest.TestCase):
         self.assertIn("| Opening times | Daytime; Weekends only |", markdown)
         self.assertNotIn("| Map |", markdown)
         self.assertIn("Lucia and Jason meet there at night", markdown)
+
+    def test_link_texts_include_a_link_inside_the_infobox(self) -> None:
+        html = _PAGE.replace("</h1>", '</h1><p>See <a href="/w/Leonida">the  state\nof Leonida</a>.</p>')
+        page = extract_page(html.encode("utf-8"), "https://gta.wiki/w/Vice_Beach_Pier")
+        assert page is not None
+        self.assertEqual(page.link_texts, {"Vice Beach", "the state of Leonida"})
+        self.assertIn("| Location | Vice Beach, Vice City |", page.markdown)
 
 
 if __name__ == "__main__":

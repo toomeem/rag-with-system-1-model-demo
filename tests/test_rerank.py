@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -61,6 +62,13 @@ class RequestRerankTests(unittest.TestCase):
             headers={"Authorization": "Bearer openrouter-test-key"},
             timeout=30,
         )
+
+    def test_a_chunk_with_a_header_is_reranked_under_it(self) -> None:
+        candidates = [replace(chunk("a"), header="GTA VI › a"), chunk("b"), chunk("c")]
+        with patch("s1rag.pipeline.rerank.httpx.post", return_value=_ok()) as post:
+            reranking = request_rerank(self.settings, "Who is Lucia?", candidates)
+        self.assertEqual(post.call_args.kwargs["json"]["documents"], ["GTA VI › a\ntext of a", "text of b", "text of c"])
+        self.assertEqual(reranking.chunks[1].chunk.text, "text of a")
 
     def test_retries_a_busy_server_then_succeeds(self) -> None:
         responses = [httpx.Response(503, text="busy"), _ok()]
