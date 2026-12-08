@@ -21,6 +21,7 @@ USD_PER_MILLION_TOKENS = 0.13
 # One embedding batch. Wait when the token window cannot fit another.
 _BATCH_TOKEN_HEADROOM = 100_000
 _RATE_LIMIT_ATTEMPTS = 12
+_REQUEST_TIMEOUT_S = 60.0
 _DURATION = re.compile(r"(\d+(?:\.\d+)?)(ms|s|m|h)")
 
 
@@ -40,8 +41,9 @@ def embedding_cost_usd(tokens: int) -> float:
 
 
 def open_embedding_client(settings: Settings) -> OpenAI:
-    # Retries live in embed_texts. The SDK default timeout covers a 256-text batch.
-    return openai.OpenAI(api_key=settings.api_key("openai"), max_retries=0)
+    # Retries live in embed_texts. A 256-text batch answers in a few seconds; under the SDK default of 10 minutes a
+    # request the server never answered held an index build for the whole 10 minutes, three times in one build.
+    return openai.OpenAI(api_key=settings.api_key("openai"), max_retries=0, timeout=_REQUEST_TIMEOUT_S)
 
 
 def embed_texts(
