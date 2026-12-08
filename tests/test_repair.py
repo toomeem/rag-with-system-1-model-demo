@@ -120,19 +120,6 @@ class ChunkOutcomeTests(unittest.TestCase):
         self.assertIn("under 85%", refused.note)
         self.assertEqual(chunk_outcome(_chunk("a", text), _verdict("clean")).note, "S1 named no line to remove")
 
-    def test_lines_the_banner_check_recognises_do_not_count_toward_the_85_percent(self) -> None:
-        short = f"## History\n\n{EDIT}\nJump to navigation"
-        cleaned = chunk_outcome(_chunk("a", short), _verdict("clean", chrome=(2, 3)))
-        self.assertEqual((cleaned.applied, cleaned.texts), ("clean", ("## History",)))
-        # The text under the heading is not a line the banner check knows, so removing it is still held to the limit.
-        refused = chunk_outcome(_chunk("a", f"{short}\n{PIER}\n{RACES}"), _verdict("clean", chrome=(2, 3, 5)))
-        self.assertEqual(refused.applied, "ok")
-        self.assertIn("under 85%", refused.note)
-
-    def test_clean_is_refused_when_it_would_remove_every_line(self) -> None:
-        text = f"{EDIT}\nJump to navigation"
-        refused = chunk_outcome(_chunk("a", text), _verdict("clean", chrome=(1, 2)))
-        self.assertEqual((refused.applied, refused.texts, refused.note), ("ok", (text,), "clean would remove every line"))
 
     def test_split_is_refused_when_a_piece_would_be_short(self) -> None:
         text = f"{PIER.strip()}\n\n{RACES.strip()}"
@@ -193,9 +180,9 @@ class RepairPageTests(unittest.TestCase):
         self.assertEqual(page.repairs[0].result_ids, ("a", split_chunk_id("a", 1)))
 
     def test_a_cleaned_chunk_keeps_its_id_flags_and_place(self) -> None:
-        chunk = _chunk("a", f"## History\n\n{EDIT}\n{PIER}", ("banner",))
+        chunk = _chunk("a", f"## History\n\n{EDIT}\n{PIER}", ("mid_sentence",))
         page = repair_page([chunk], {"a": _verdict("clean", chrome=(2,))})
-        self.assertEqual(page.chunks, [_chunk("a", f"## History\n\n{PIER.strip()}", ("banner",))])
+        self.assertEqual(page.chunks, [_chunk("a", f"## History\n\n{PIER.strip()}", ("mid_sentence",))])
         self.assertEqual(page.repairs[0].chunk, chunk)
 
 
@@ -222,14 +209,14 @@ class RequestVerdictTests(unittest.TestCase):
             },
         )
         decision = Decision(answers, "nace-ai/drex-max", 400, 0, 0.00002, 0.3)
-        chunk = _chunk("b", PASSAGE, ("short", "banner"))
+        chunk = _chunk("b", PASSAGE, ("short", "split_table"))
         with patch.object(repair, "decide_cached", return_value=decision) as decide:
             verdict, returned = request_chunk_verdict(settings_with_fake_keys(), chunk, _chunk("a", "x" * 400), None)
         _settings, _spec, prompt, fields, questions = decide.call_args.args
         self.assertEqual(prompt.version, "repair_v1")
         self.assertEqual([question["name"] for question in questions], ["action", *answers.predicates])
         self.assertEqual(len(questions[0]["choices"]), 6)
-        self.assertEqual(fields["flags"], "it is very short; it has a line of site chrome")
+        self.assertEqual(fields["flags"], "it is very short; a table runs on from the passage before it or into the passage after it")
         self.assertEqual((fields["before"], fields["section"]), ("x" * 300, "Vice Beach › History"))
         self.assertIn("last passage", fields["after"])
         self.assertEqual(fields["passage"], numbered_passage(PASSAGE)[0])

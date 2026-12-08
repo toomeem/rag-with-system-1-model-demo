@@ -7,6 +7,7 @@ from s1rag.ingest.quality import (
     flag_chunks,
     flag_near_duplicates,
     is_banner_line,
+    without_banner_lines,
     is_near_duplicate,
     link_text_ratio,
     simhash,
@@ -48,20 +49,26 @@ class TextFlagTests(unittest.TestCase):
             with self.subTest(last=last):
                 self.assertEqual(_flags(f"{PROSE}\n{last}"), set())
 
-    def test_headings_with_only_the_edit_link_under_them_are_heading_only(self) -> None:
-        flags = _flags("## Gallery\n\n\\[edit | edit source\\]\n### Images\n\n\\[edit | edit source\\]")
-        self.assertEqual(flags, {"short", "heading_only", "banner"})
+    def test_headings_with_nothing_under_them_are_heading_only(self) -> None:
+        self.assertEqual(_flags("## Gallery\n\n### Images"), {"short", "heading_only"})
 
     def test_the_wiki_chrome_lines_are_banners_and_a_sentence_about_spoilers_on_a_car_is_not(self) -> None:
         for line in (
             "\\[edit | edit source\\]", "\\[edit source\\]", "Jump to navigation", "\t\tJump to search",
             'Retrieved from "https://gta.wiki/w/Rigged_to_Blow?oldid=1808564"', "Advertisement",
             "Warning: this article contains spoilers for the ending.",
+            "**Spoiler Warning**: *Plot details, ending details, or both are in the text which follows.*",
         ):
             with self.subTest(line=line):
                 self.assertTrue(is_banner_line(line))
         self.assertFalse(is_banner_line("| Spoilers |  | Stock Spoiler | $6,000 |"))
-        self.assertEqual(_flags(f"## History\n\n\\[edit | edit source\\]\n{PROSE}"), {"banner"})
+
+    def test_a_long_line_of_discussion_about_spoilers_is_not_a_banner(self) -> None:
+        line = (
+            "My feelings on this subject are mixed; we *do* have a spoiler warning on the front page, specifically "
+            "for this reason, since we strive to document all details of the story."
+        )
+        self.assertFalse(is_banner_line(line))
 
     def test_the_navigation_section_and_rows_of_link_lists_are_navboxes(self) -> None:
         row = "| Group {n} | Mission {n} \\| Job {n} \\| Race {n} \\| Heist {n} and its finale |"
@@ -78,6 +85,20 @@ class TextFlagTests(unittest.TestCase):
     def test_a_heading_the_contents_list_links_to_is_not_link_text(self) -> None:
         self.assertEqual(link_text_ratio(["## Trivia", "The pier is 300 metres long."], {"Trivia"}), 0.0)
         self.assertEqual(link_text_ratio(["| Location | Vice Beach; Leonida |"], {"Vice Beach"}), 10 / 25)
+
+
+class BannerRemovalTests(unittest.TestCase):
+    def test_chrome_lines_are_removed_and_a_chunk_of_only_chrome_is_left_out(self) -> None:
+        chunks = [
+            Chunk("a", f"## History\n\n\\[edit | edit source\\]\n{PROSE}", URL, ("Vice Beach",), 0, None, "b", "primary"),
+            Chunk("b", "Jump to navigation\n\nJump to search", URL, ("Vice Beach",), 1, "a", "c", "primary"),
+            Chunk("c", f"{PROSE.strip()}\n\n\n\\[edit source\\]\n\nThe end.", URL, ("Vice Beach",), 2, "b", None, "primary"),
+        ]
+        kept = without_banner_lines(chunks)
+        self.assertEqual([chunk.id for chunk in kept], ["a", "c"])
+        self.assertEqual(kept[0].text, f"## History\n\n{PROSE.strip()}")
+        self.assertEqual(kept[1].text, f"{PROSE.strip()}\n\nThe end.")
+        self.assertEqual((kept[0].next_id, kept[1].prev_id), ("c", "a"))
 
 
 class SplitTableTests(unittest.TestCase):

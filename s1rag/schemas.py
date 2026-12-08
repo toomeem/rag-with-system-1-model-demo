@@ -16,7 +16,7 @@ class RouteDecision(BaseModel):
 
 # What heuristic QC found wrong with a chunk, in the order the design lists the flags.
 QcFlag = Literal[
-    "short", "mid_sentence", "heading_only", "link_heavy", "split_table", "banner", "navbox", "near_duplicate"
+    "short", "mid_sentence", "heading_only", "link_heavy", "split_table", "navbox", "near_duplicate"
 ]
 
 

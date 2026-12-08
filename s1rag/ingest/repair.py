@@ -18,15 +18,14 @@ from s1rag.ingest.chunk import (
     split_chunk_id,
     token_count,
 )
-from s1rag.ingest.quality import SHORT_TOKENS, is_banner_line, is_prose
+from s1rag.ingest.quality import SHORT_TOKENS, is_prose
 from s1rag.llm.cache import decide_cached
 from s1rag.llm.client import MAX_DECISION_QUESTIONS, YES_PROBABILITY, Choice, Decision
 from s1rag.prompts import load_decision_prompt
 from s1rag.schemas import ChunkVerdict, QcFlag, RepairAction
 
 PROMPT_VERSION = "repair_v1"
-# A clean that removes more than this share of the tokens is not trusted to have removed only chrome. Lines the QC
-# banner check recognises are not counted: they are chrome whoever names them.
+# A clean that removes more than this share of the tokens is not trusted to have removed only chrome.
 CLEAN_MIN_KEPT = 0.85
 # Joining is for fragments. Two full windows stay apart, or a join would undo the chunker's size limit.
 MERGE_MAX_TOKENS = MAX_TOKENS * 3 // 2
@@ -48,7 +47,6 @@ _FLAG_MEANINGS: dict[QcFlag, str] = {
     "heading_only": "it is a heading with nothing under it",
     "link_heavy": "it is mostly links",
     "split_table": "a table runs on from the passage before it or into the passage after it",
-    "banner": "it has a line of site chrome",
     "navbox": "it looks like a navigation box",
     "near_duplicate": "another page has a passage nearly the same",
 }
@@ -262,21 +260,10 @@ def _clean_outcome(text: str, chrome_lines: list[int]) -> _Outcome:
     if not chrome_lines:
         return _Outcome("ok", "S1 named no line to remove", (text,))
     cleaned = clean_text(text, chrome_lines)
-    if not cleaned:
-        return _Outcome("ok", "clean would remove every line", (text,))
-    # Without this, an edit link is over 15% of a short chunk and the chunks that most need a clean never get one.
-    without_known_chrome = clean_text(text, known_chrome_lines(text, chrome_lines))
-    kept = token_count(cleaned) / token_count(without_known_chrome)
+    kept = token_count(cleaned) / token_count(text)
     if kept < CLEAN_MIN_KEPT:
-        note = f"clean would keep {kept:.0%} of the tokens outside known chrome, under {CLEAN_MIN_KEPT:.0%}"
-        return _Outcome("ok", note, (text,))
+        return _Outcome("ok", f"clean would keep {kept:.0%} of the tokens, under {CLEAN_MIN_KEPT:.0%}", (text,))
     return _Outcome("clean", "", (cleaned,))
-
-
-def known_chrome_lines(text: str, chrome_lines: list[int]) -> list[int]:
-    """The numbered lines that the QC banner check also recognises as site chrome."""
-    numbered = enumerate((line for line in text.splitlines() if line.strip()), start=1)
-    return [number for number, line in numbered if number in chrome_lines and is_banner_line(line)]
 
 
 def _split_outcome(text: str, split_after_sentence: list[int]) -> _Outcome:

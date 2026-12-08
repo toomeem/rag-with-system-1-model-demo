@@ -12,7 +12,7 @@ URL = "https://gta.wiki/w/Vice_Beach"
 
 def _repair(name: str, position: int, result_ids: tuple[str, ...], url: str = URL) -> Repair:
     chunk = Chunk(name, f"text of {name}", f"{url}#History", ("Vice Beach", "History"), position, None, "next", None,
-                  ("short", "banner"))
+                  ("short", "mid_sentence"))
     verdict = ChunkVerdict(action="clean", action_probabilities={"clean": 0.7, "ok": 0.3}, chrome_lines=[2])
     return Repair(chunk, verdict, "ok", "clean would keep 70% of the tokens, under 85%", result_ids)
 

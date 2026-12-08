@@ -21,7 +21,7 @@ from s1rag.ingest.enrich import request_enriched_chunks
 from s1rag.ingest.extract import canonical_url, extract_page
 from s1rag.ingest.lineage import open_new_lineage, store_repairs
 from s1rag.ingest.qdrant_server import open_qdrant
-from s1rag.ingest.quality import Bands, flag_chunks, flag_near_duplicates
+from s1rag.ingest.quality import Bands, flag_chunks, flag_near_duplicates, without_banner_lines
 from s1rag.ingest.repair import Repair, request_page_repair
 from s1rag.ingest.snapshot import iter_snapshot_pages, roles_by_url
 from s1rag.llm.embed import DENSE_DIMENSIONS, embed_texts, embedding_cost_usd, open_embedding_client
@@ -319,7 +319,8 @@ def read_page_chunks(page: tuple[str, Path, str | None]) -> list[Chunk] | None:
     extracted = extract_page(path.read_bytes(), url)
     if extracted is None or not extracted.markdown.strip():
         return None
-    return flag_chunks(chunk_markdown(extracted.markdown, url, role), extracted.link_texts)
+    chunks = without_banner_lines(chunk_markdown(extracted.markdown, url, role))
+    return flag_chunks(chunks, extracted.link_texts)
 
 
 def _extracted_pages(

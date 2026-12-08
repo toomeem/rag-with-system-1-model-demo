@@ -1,4 +1,4 @@
-"""Heuristic QC: flags that say what may be wrong with a chunk.
+"""Heuristic QC: remove the lines of site chrome a pattern recognises, then flag what may still be wrong.
 
 A flag changes nothing by itself. It is stored with the chunk in every build, and with ingest.s1 on, S1 repair
 judges the flagged chunks. Thresholds were set in one pass over a 3,000-page sample and are not tuned further.
@@ -14,7 +14,7 @@ from typing import get_args
 
 import numpy as np
 
-from s1rag.ingest.chunk import Chunk, token_count
+from s1rag.ingest.chunk import Chunk, link_neighbors, token_count
 from s1rag.schemas import QcFlag
 
 SHORT_TOKENS = 60
@@ -29,16 +29,20 @@ _SIMHASH_BANDS = 4
 _BAND_BITS = 64 // _SIMHASH_BANDS
 
 _FLAG_ORDER: tuple[QcFlag, ...] = get_args(QcFlag)
-# The wiki's own page furniture, and the banners the design names. Each pattern is a whole line.
+# The wiki's own page furniture, and the ad banner. Each pattern is a whole line.
 _BANNER = re.compile(
     r"\\?\[edit(?: \| edit source| source)?\\?\]"
     r"|jump to (?:navigation|search)"
     r'|retrieved from ".*"'
-    r"|advertisement"
-    r"|.*\b(?:contains?|warning)\b.*\bspoilers?\b.*"
-    r"|.*\bspoilers?\b.*\b(?:warning|ahead|follow)\b.*",
+    r"|advertisement",
     re.IGNORECASE,
 )
+_SPOILER_BANNER = re.compile(
+    r".*\b(?:contains?|warning)\b.*\bspoilers?\b.*|.*\bspoilers?\b.*\b(?:warning|ahead|follow)\b.*",
+    re.IGNORECASE,
+)
+# The wiki's spoiler banners run to about 15 words. Longer lines that match are talk-page discussion about spoilers.
+_SPOILER_BANNER_MAX_WORDS = 20
 _HEADING = re.compile(r"#{1,6}\s")
 _LIST_ITEM = re.compile(r"(?:[-*+]|\d+\.)\s")
 _NAVBOX_SEPARATOR = r" \| "
@@ -51,9 +55,23 @@ _SENTENCE_START = re.compile(r"[a-z,;:)\]]")
 # A sentence ends on its punctuation, then any closing quote, bracket, emphasis or footnote marker.
 _SENTENCE_END = re.compile(r"[.!?:…](?:[\"'”’)\]*_]|<sup>.*?</sup>|\\?\[[^\]]*\\?\])*$")
 _WORD = re.compile(r"\w+")
+_BLANK_RUN = re.compile(r"\n[ \t]*(?:\n[ \t]*)+\n")
 
 # Band number and band value -> the simhashes filed under it.
 Bands = dict[tuple[int, int], list[int]]
+
+
+def without_banner_lines(chunks: list[Chunk]) -> list[Chunk]:
+    """One page's chunks without their lines of site chrome, relinked. A chunk that was only chrome is left out.
+
+    Ids are kept: they follow the chunk's place on the page, not its text.
+    """
+    kept: list[Chunk] = []
+    for chunk in chunks:
+        text = _BLANK_RUN.sub("\n\n", "\n".join(line for line in chunk.text.splitlines() if not is_banner_line(line)))
+        if text.strip():
+            kept.append(replace(chunk, text=text.strip()))
+    return link_neighbors(kept)
 
 
 def flag_chunks(chunks: list[Chunk], link_texts: Set[str]) -> list[Chunk]:
@@ -79,21 +97,22 @@ def ordered_flags(flags: Set[QcFlag]) -> tuple[QcFlag, ...]:
 def text_flags(text: str, section_path: tuple[str, ...], link_texts: Set[str]) -> set[QcFlag]:
     """The flags that depend on the chunk alone."""
     lines = [line.strip() for line in text.splitlines() if line.strip()]
-    body = [line for line in lines if not is_banner_line(line)]
     checks: dict[QcFlag, bool] = {
         "short": token_count(text) < SHORT_TOKENS,
-        "mid_sentence": starts_mid_sentence(body) or ends_mid_sentence(body),
-        "heading_only": all(_HEADING.match(line) for line in body),
-        "link_heavy": link_text_ratio(body, link_texts) >= LINK_HEAVY_RATIO,
-        "banner": len(body) < len(lines),
-        "navbox": is_navbox(body, section_path),
+        "mid_sentence": starts_mid_sentence(lines) or ends_mid_sentence(lines),
+        "heading_only": all(_HEADING.match(line) for line in lines),
+        "link_heavy": link_text_ratio(lines, link_texts) >= LINK_HEAVY_RATIO,
+        "navbox": is_navbox(lines, section_path),
     }
     return {flag for flag, raised in checks.items() if raised}
 
 
 def is_banner_line(line: str) -> bool:
     """Site chrome: the wiki's edit and skip links, its footer, and spoiler or ad banners."""
-    return _BANNER.fullmatch(line.strip()) is not None
+    line = line.strip()
+    if _BANNER.fullmatch(line):
+        return True
+    return len(line.split()) <= _SPOILER_BANNER_MAX_WORDS and _SPOILER_BANNER.fullmatch(line) is not None
 
 
 def is_prose(line: str) -> bool:

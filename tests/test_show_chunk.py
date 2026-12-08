@@ -15,7 +15,7 @@ TEXT = f"## Design\n\n{EDIT}\nThe Sultan RS is a sports car. It has four seats."
 
 def _repair(applied: str = "clean", note: str = "", result_ids: tuple[str, ...] = ("c-1",)) -> Repair:
     chunk = Chunk("c-1", TEXT, "https://gta.wiki/w/Sultan_RS#Design", ("Sultan RS", "Design"), 3, None, None,
-                  "primary", ("short", "banner"))
+                  "primary", ("short", "mid_sentence"))
     verdict = ChunkVerdict(
         action="clean", action_probabilities={"ok": 0.2, "clean": 0.7, "drop": 0.1}, split_after_sentence=[2],
         chrome_lines=[2],
@@ -47,7 +47,7 @@ class ChunkViewTests(unittest.TestCase):
         self.assertEqual(
             view.split("\n\n"),
             [
-                "https://gta.wiki/w/Sultan_RS#Design\nSultan RS › Design\nChunk c-1. QC flags: short, banner.",
+                "https://gta.wiki/w/Sultan_RS#Design\nSultan RS › Design\nChunk c-1. QC flags: short, mid_sentence.",
                 "S1 picked clean: clean 0.70, ok 0.20, drop 0.10\nDone: clean.\n"
                 "Lines S1 called site chrome: 2.\nCut marks S1 said start a new subject: 2.",
                 "Before, with the line numbers and cut marks S1 saw:\n1| ## Design\n[cut 1]\n"
@@ -69,7 +69,7 @@ class ChunkViewTests(unittest.TestCase):
         listing = page_listing([_repair(), _repair("ok", "S1 named no line to remove")])
         self.assertEqual(
             listing.splitlines(),
-            ["c-1  clean      short, banner", "c-1  ok         short, banner  (clean refused: S1 named no line to remove)"],
+            ["c-1  clean      short, mid_sentence", "c-1  ok         short, mid_sentence  (clean refused: S1 named no line to remove)"],
         )
         self.assertEqual(page_listing([]), "chunk_lineage has no judged chunk for that page.")
 
