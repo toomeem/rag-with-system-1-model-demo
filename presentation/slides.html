@@ -570,18 +570,18 @@
     <!-- ============ 2. The question ============ -->
     <section class="slide">
         <div class="kicker">The question this talk answers</div>
-        <div class="quote">On GTA VI questions that models can't answer from memory, how much quality does a pipeline
-            with
-            small <span class="s1">S1</span> helpers keep, and how much cheaper is it, than always using the frontier
+        <div class="quote">On GTA VI questions that models can't answer from memory, how much quality does a retrieval
+            pipeline with small, cheap helper models keep, and how much cheaper is it, than always using the frontier
             model?
         </div>
         <div class="agenda">
             <div><b>1</b>Why models need retrieval</div>
-            <div><b>4</b>Where S1 fits in our pipeline</div>
+            <div><b>5</b>Adding S1 to the RAG pipeline</div>
             <div><b>2</b>How RAG works, step by step</div>
-            <div><b>5</b>Results and honest limits</div>
-            <div><b>3</b>System 1 decision models</div>
-            <div><b>6</b>Live demo and questions</div>
+            <div><b>6</b>Results and honest limits</div>
+            <div><b>3</b>Where RAG falls short</div>
+            <div><b>7</b>Live demo and questions</div>
+            <div><b>4</b>System 1 decision models</div>
         </div>
     </section>
 
@@ -604,7 +604,8 @@
                     <li>Released <b>Nov 19, 2026</b>, after every current model's training data</li>
                     <li>Pre-release trailers and 2022 leaks <i>are</i> in training data, and often wrong</li>
                     <li>A messy fan wiki: infoboxes, nav menus, ads, spoiler banners</li>
-                    <li>The same names in several games (Vice City is in the 2002 game too), so retrieval pulls in <b>distractors</b>
+                    <li>The same names in several games (Vice City is in the 2002 game too), with pages that cover
+                        several of them at once
                     </li>
                 </ul>
             </div>
@@ -863,36 +864,53 @@ One. It has a single air duct, down from two [1].</pre>
 
     <!-- ============ 12. Where RAG goes wrong ============ -->
     <section class="slide">
-        <div class="kicker rag">Part 2 · The catch</div>
-        <h2>Where level 1 still goes wrong</h2>
-        <div class="cols c3">
-            <div class="card">
-                <h3 class="badc">1. Bad chunks</h3>
-                <p>Menus and ads, tables cut in half, headings with nothing under them. A bad chunk in means a bad
-                    answer out.</p>
-                <p class="small">Real web pages and documents are full of this.</p>
-            </div>
-            <div class="card">
-                <h3 class="badc">2. Distractors</h3>
-                <p>The right words about the wrong thing. The Buffalo page has a “Design” section for <b>three</b>
-                    games, and all of them mention the front bumper.</p>
-                <p class="small">Elsewhere the wrong thing might be the old product version, another region's policy,
-                    or last year's numbers.</p>
-            </div>
-            <div class="card">
-                <h3 class="badc">3. One size fits all</h3>
-                <p>Every question goes to the same model. The frontier model is wasted on “Who makes the Rumpo?”, and
-                    the cheap model fails on multi-hop questions.</p>
-            </div>
-        </div>
-        <div class="callout">Each of these is a <b>quick judgment call</b>, the kind of job a <span
-                class="s1">System 1</span> model is built for.
+        <div class="kicker badc">Part 3 · Where RAG falls short</div>
+        <h2>Even a good RAG pipeline has weak spots</h2>
+        <table>
+            <tr>
+                <th style="width:22%">Shortcoming</th>
+                <th style="width:42%">What goes wrong</th>
+                <th>Example</th>
+            </tr>
+            <tr>
+                <td class="badc">1. Bad chunks</td>
+                <td>Menus, ads, tables cut in half, and headings with nothing under them get indexed as if they were
+                    content. A bad chunk in means a bad answer out.
+                </td>
+                <td>A gallery section that is only image captions</td>
+            </tr>
+            <tr>
+                <td class="badc">2. Missing context</td>
+                <td>A chunk often doesn't say what it is about. The page title or the product name is somewhere else,
+                    so the chunk alone is ambiguous.
+                </td>
+                <td>“The front bumper has one air duct.” Which car? Which game?</td>
+            </tr>
+            <tr>
+                <td class="badc">3. Distractors</td>
+                <td>Search returns the right words about the wrong thing, and the writer mixes them into the
+                    answer.
+                </td>
+                <td>The Buffalo page has a “Design” section for <b>three</b> games. Elsewhere: an old product version,
+                    another region's policy.
+                </td>
+            </tr>
+            <tr>
+                <td class="badc">4. One model for every question</td>
+                <td>The frontier model is wasted on easy lookups, and the cheap model fails on hard, multi-step
+                    questions.
+                </td>
+                <td>“Who makes the Rumpo?” vs. a question that joins three pages</td>
+            </tr>
+        </table>
+        <div class="callout">Each fix is a <b>quick judgment call</b> about a piece of text. Asking the frontier model
+            every time would cost more than the answer itself.
         </div>
     </section>
 
     <!-- ============ 13. System 1 vs 2 ============ -->
     <section class="slide">
-        <div class="kicker">Part 3 · System 1 models</div>
+        <div class="kicker">Part 4 · System 1 models</div>
         <h2>System 1 and System 2</h2>
         <p class="muted" style="margin-top:-8px">From Daniel Kahneman, <i>Thinking, Fast and Slow</i></p>
         <div class="cols">
@@ -922,7 +940,7 @@ One. It has a single air duct, down from two [1].</pre>
 
     <!-- ============ 14. Decision model ============ -->
     <section class="slide">
-        <div class="kicker">Part 3 · System 1 models</div>
+        <div class="kicker">Part 4 · System 1 models</div>
         <h2>A decision model answers questions. It doesn't write.</h2>
         <div class="cols">
             <div>
@@ -956,7 +974,7 @@ passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
 
     <!-- ============ 15. Why not just ask an LLM ============ -->
     <section class="slide">
-        <div class="kicker">Part 3 · System 1 models</div>
+        <div class="kicker">Part 4 · System 1 models</div>
         <h2>Why not just ask the big LLM to judge?</h2>
         <table>
             <tr>
@@ -996,7 +1014,7 @@ passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
 
     <!-- ============ 16. RAG level 2 ============ -->
     <section class="slide">
-        <div class="kicker">Part 4 · Our pipeline · Level 2</div>
+        <div class="kicker">Part 5 · Adding S1 to RAG · Level 2</div>
         <h2>Level 2: S1 makes the small judgment calls</h2>
         <svg aria-label="Level 2 RAG adds S1 repair and S1 enrich at build time, and S1 route and S1 filter at question time, with a small or large LLM chosen per question." class="rag-diagram" data-rag-level="level2"
              role="img"></svg>
@@ -1017,7 +1035,7 @@ passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
 
     <!-- ============ S1 repair ============ -->
     <section class="slide">
-        <div class="kicker">Part 4 · S1 job 1</div>
+        <div class="kicker">Part 5 · S1 job 1</div>
         <h2>S1 repair: decide what to do with a suspicious chunk</h2>
         <div class="cols">
             <div>
@@ -1057,7 +1075,7 @@ passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
 
     <!-- ============ S1 enrich ============ -->
     <section class="slide">
-        <div class="kicker">Part 4 · S1 job 1, continued</div>
+        <div class="kicker">Part 5 · S1 job 1, continued</div>
         <h2>S1 enrich: label what each chunk is about</h2>
         <div class="cols wide-left" style="flex:none">
             <ul class="small" style="font-size:19px">
@@ -1113,7 +1131,7 @@ passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
 
     <!-- ============ 21. S1 filter ============ -->
     <section class="slide">
-        <div class="kicker">Part 4 · S1 job 2</div>
+        <div class="kicker">Part 5 · S1 job 2</div>
         <h2>S1 filter: drop distractors before the generator sees them</h2>
         <p style="margin:-6px 0 14px">“How many air ducts are on the Bravado Buffalo's front bumper in GTA VI?”</p>
         <table style="font-size:15px">
@@ -1164,7 +1182,7 @@ passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
 
     <!-- ============ 22. S1 router ============ -->
     <section class="slide">
-        <div class="kicker">Part 4 · S1 job 3</div>
+        <div class="kicker">Part 5 · S1 job 3</div>
         <h2>S1 router: cheap model or frontier model?</h2>
         <div class="flow" style="margin-bottom:20px">
             <div class="step s1">S1: how hard is it?<br><span class="small">simple · moderate · complex</span></div>
@@ -1208,7 +1226,7 @@ passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
 
     <!-- ============ 23. How we measure ============ -->
     <section class="slide">
-        <div class="kicker">Part 5 · Results</div>
+        <div class="kicker">Part 6 · Results</div>
         <h2>How we measure</h2>
         <div class="cols">
             <div>
@@ -1237,7 +1255,7 @@ passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
 
     <!-- ============ 24. Studies ============ -->
     <section class="slide">
-        <div class="kicker">Part 5 · Results</div>
+        <div class="kicker">Part 6 · Results</div>
         <h2>Experiments change one thing at a time</h2>
         <table style="font-size:16px">
             <tr>
@@ -1275,7 +1293,7 @@ passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
 
     <!-- ============ 25. Closed book vs RAG ============ -->
     <section class="slide">
-        <div class="kicker">Part 5 · Results</div>
+        <div class="kicker">Part 6 · Results</div>
         <h2>Without retrieval, the models fail</h2>
         <svg aria-label="Accuracy by configuration. Values pending." role="img" viewBox="0 0 1136 400" width="100%">
             <text fill="#a3a8b3" font-size="15" x="0" y="20">Answer accuracy on questions not known closed book
@@ -1312,7 +1330,7 @@ passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
 
     <!-- ============ 26. Headline ============ -->
     <section class="slide">
-        <div class="kicker">Part 5 · Results</div>
+        <div class="kicker">Part 6 · Results</div>
         <h2>Headline: quality kept, cost saved</h2>
         <div class="cols wide-right">
             <div style="display:flex;flex-direction:column;gap:14px">
@@ -1357,7 +1375,7 @@ passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
 
     <!-- ============ 27. Per-study ============ -->
     <section class="slide">
-        <div class="kicker">Part 5 · Results</div>
+        <div class="kicker">Part 6 · Results</div>
         <h2>What each S1 job did on its own</h2>
         <div class="cols c3">
             <div class="card s1-edge">
@@ -1390,7 +1408,7 @@ passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
 
     <!-- ============ 28. Limits ============ -->
     <section class="slide">
-        <div class="kicker">Part 5 · Results</div>
+        <div class="kicker">Part 6 · Results</div>
         <h2>Honest limits</h2>
         <div class="cols">
             <ul>
@@ -1414,7 +1432,7 @@ passage_3  yes 0.12   no <span class="hl">0.88</span></pre>
 
     <!-- ============ 29. Live demo ============ -->
     <section class="slide">
-        <div class="kicker">Part 6</div>
+        <div class="kicker">Part 7 · Demo</div>
         <h2>Live demo <span class="tag-demo">DEMO</span></h2>
         <div class="cols wide-left">
             <div>
