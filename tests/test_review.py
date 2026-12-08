@@ -108,5 +108,19 @@ class ReviewLoopTests(unittest.TestCase):
             )
 
 
+class ActionPromptTests(unittest.TestCase):
+    def test_the_keys_in_brackets_are_printed(self) -> None:
+        shown = []
+
+        def read_input(console, prompt, password, stream=None) -> str:
+            shown.append(prompt.plain)
+            return "q"
+
+        with patch.object(review.Prompt, "get_input", side_effect=read_input):
+            action = review._ask_action_showing_pages(_draft("a"), Console(file=StringIO()))
+        self.assertEqual(action, "quit")
+        self.assertEqual(shown, ["[a]ccept [e]dit answer [r]eject [v]iew pages [q]uit [a/e/r/v/q]: "])
+
+
 if __name__ == "__main__":
     unittest.main()

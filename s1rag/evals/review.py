@@ -120,7 +120,8 @@ def _draft_panel(draft: QuestionDraft, accepted: list[Question], pending: int) -
 def _ask_action_showing_pages(draft: QuestionDraft, console: Console) -> Action:
     """Ask until the reviewer decides. Viewing the snapshot pages prints them and asks again."""
     while True:
-        key = Prompt.ask("[a]ccept [e]dit answer [r]eject [v]iew pages [q]uit", choices=list(_ACTION_KEYS))
+        # Text, not str: rich would read [a] as markup and print "ccept".
+        key = Prompt.ask(Text("[a]ccept [e]dit answer [r]eject [v]iew pages [q]uit"), choices=list(_ACTION_KEYS))
         action = _ACTION_KEYS[key]
         if action != "view":
             return action
