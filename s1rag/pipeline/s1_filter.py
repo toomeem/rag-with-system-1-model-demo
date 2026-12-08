@@ -15,8 +15,10 @@ from s1rag.schemas import RelevanceVerdict
 PROMPT_VERSION = "filter_v2"
 # The generator is never left with less context than this, however much S1 rejects.
 MIN_KEPT = 3
-# Below this many relevant chunks the pipeline answers "not covered" without the generator.
-MIN_RELEVANT = 2
+# Below this many relevant chunks the pipeline answers "not covered" without the generator. At 2 it refused questions
+# whose answer is in one chunk: the judge found exactly one relevant chunk for 30 of 150 questions on the build
+# without ingestion S1, and the baseline answered 26 of those.
+MIN_RELEVANT = 1
 
 
 @dataclass(frozen=True)

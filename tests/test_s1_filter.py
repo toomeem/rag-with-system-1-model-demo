@@ -55,8 +55,13 @@ class ReadFilteringTests(unittest.TestCase):
     def test_two_relevant_chunks_are_enough_to_answer_from(self) -> None:
         self.assertTrue(read_filtering(reranked("a", "b", "c"), [0.9, 0.2, 0.6], _decision()).covered)
 
-    def test_one_relevant_chunk_means_not_covered(self) -> None:
+    def test_one_relevant_chunk_is_enough_to_answer_from(self) -> None:
         filtering = read_filtering(reranked("a", "b", "c"), [0.2, 0.9, 0.49], _decision())
+        self.assertTrue(filtering.covered)
+        self.assertEqual(len(filtering.kept), 3)
+
+    def test_no_relevant_chunk_means_not_covered(self) -> None:
+        filtering = read_filtering(reranked("a", "b", "c"), [0.2, 0.4, 0.49], _decision())
         self.assertFalse(filtering.covered)
         self.assertEqual(len(filtering.kept), 3)
 

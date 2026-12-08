@@ -174,10 +174,10 @@ class CachedS1RouteTests(unittest.TestCase):
 
 
 class FilterNotCoveredTests(unittest.TestCase):
-    def test_too_few_relevant_chunks_answers_not_covered_without_the_generator(self) -> None:
+    def test_no_relevant_chunk_answers_not_covered_without_the_generator(self) -> None:
         settings = settings_with_fake_keys()
         sources = reranked("a", "b", "c", "d")
-        probabilities = [0.2, 0.1, 0.05, 0.9]
+        probabilities = [0.2, 0.1, 0.05, 0.4]
         embedding = _embedding()
         calls = _start_patches(
             self,
