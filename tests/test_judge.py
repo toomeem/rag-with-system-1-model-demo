@@ -4,7 +4,7 @@ from unittest.mock import patch
 from s1rag.evals import judge
 from s1rag.evals.judge import request_judgment
 from s1rag.llm.client import Completion
-from s1rag.schemas import JudgeVerdict, Question, RelevanceVerdict
+from s1rag.schemas import JudgeChunkVerdict, JudgeVerdict, Question
 from tests.support import chunk, settings_with_fake_keys
 
 _QUESTION = Question(
@@ -33,7 +33,7 @@ class RequestJudgmentTests(unittest.TestCase):
             self.assertEqual(spec, settings.models.judge)
             if prompt.version == judge.CHUNK_PROMPT_VERSION:
                 relevant = fields["passage"].startswith("https://gta.wiki/w/a")
-                return RelevanceVerdict(relevant=relevant, reason="r"), _completion(0.002)
+                return JudgeChunkVerdict(relevant=relevant, reason="r"), _completion(0.002)
             self.assertEqual(fields["reference_answer"], "120 mph.")
             self.assertEqual(fields["answer"], "About 120 [1].")
             return replies[prompt.version]

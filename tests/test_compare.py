@@ -40,7 +40,7 @@ def _generate(model: str = "gpt-6.2-astra") -> GenerateStep:
     )
 
 
-def _verdict(url: str, *, relevant: bool, kept: bool, reason: str, cached: bool = False) -> VerdictRecord:
+def _verdict(url: str, *, relevant: bool, kept: bool, probability: float) -> VerdictRecord:
     return VerdictRecord(
         id=url,
         url=url,
@@ -48,27 +48,35 @@ def _verdict(url: str, *, relevant: bool, kept: bool, reason: str, cached: bool 
         source_role="primary",
         relevance=0.5,
         relevant=relevant,
-        reason=reason,
+        probability=probability,
         kept=kept,
-        cached=cached,
     )
 
 
 def _s1_route(cached: bool = False) -> S1RouteStep:
     return S1RouteStep(
-        model="gpt-6-luna",
+        model="nace-ai/drex-max",
         generator="small",
-        decision=RouteDecision(complexity="simple", task_type="lookup", reason="One fact."),
-        prompt_version="route_v1",
+        decision=RouteDecision(
+            complexity="simple",
+            complexity_probabilities={"simple": 0.82, "moderate": 0.15, "complex": 0.03},
+            task_type="lookup",
+        ),
+        prompt_version="route_v2",
         cached=cached,
         cost_usd=0.00003,
         latency_s=0.4,
     )
 
 
-def _filter(covered: bool, *verdicts: VerdictRecord) -> FilterStep:
+def _filter(covered: bool, *verdicts: VerdictRecord, cached: bool = False) -> FilterStep:
     return FilterStep(
-        model="gpt-6-luna", prompt_version="filter_v1", covered=covered, chunks=list(verdicts), latency_s=0.5
+        model="nace-ai/drex-max",
+        prompt_version="filter_v2",
+        covered=covered,
+        chunks=list(verdicts),
+        cached=cached,
+        latency_s=0.5,
     )
 
 
@@ -103,7 +111,7 @@ class PanelTextTests(unittest.TestCase):
             text,
         )
 
-    def test_all_s1_shows_the_route_and_why_chunks_were_dropped(self) -> None:
+    def test_all_s1_shows_the_route_and_how_sure_s1_was_about_each_chunk(self) -> None:
         kept = (
             _ranked("wanted", "https://gta.wiki/w/Wanted_Level_in_GTA_VI"),
             _ranked("lucia", "https://gta.wiki/w/Lucia"),
@@ -112,16 +120,16 @@ class PanelTextTests(unittest.TestCase):
         route = _s1_route()
         filtered = _filter(
             True,
-            _verdict(kept[0].chunk.url, relevant=True, kept=True, reason="About GTA VI."),
-            _verdict("https://gta.wiki/w/Wanted_Level_in_GTA_V", relevant=False, kept=False, reason="About GTA V."),
-            _verdict(kept[1].chunk.url, relevant=False, kept=True, reason="A different subject."),
+            _verdict(kept[0].chunk.url, relevant=True, kept=True, probability=0.93),
+            _verdict("https://gta.wiki/w/Wanted_Level_in_GTA_V", relevant=False, kept=False, probability=0.04),
+            _verdict(kept[1].chunk.url, relevant=False, kept=True, probability=0.31),
         )
         text = panel_text(Panel("All S1", "all_s1", answer, _trace(route, filtered, _generate("gpt-6.1-terra"))))
-        self.assertIn("Route: gen_small. S1 called it simple, lookup: One fact.", text)
+        self.assertIn("Route: gen_small. S1 called it simple (p=0.82), lookup", text)
         self.assertIn("S1 kept 2 of 3 chunks", text)
-        self.assertIn("*  [1] Wanted_Level_in_GTA_VI: About GTA VI.", text)
-        self.assertIn("[2] Lucia: not relevant, kept so the generator has 3 chunks. A different subject.", text)
-        self.assertIn("S1 dropped 1:\n       Wanted_Level_in_GTA_V: About GTA V.", text)
+        self.assertIn("*  [1] Wanted_Level_in_GTA_VI: p=0.93", text)
+        self.assertIn("[2] Lucia: p=0.31, not relevant, kept so the generator has 3 chunks", text)
+        self.assertIn("S1 dropped 1:\n       Wanted_Level_in_GTA_V: p=0.04", text)
 
     def test_an_assigned_route_names_who_picked_it(self) -> None:
         route = AssignedRouteStep(routing="random", generator="large", latency_s=0.0)
@@ -132,15 +140,15 @@ class PanelTextTests(unittest.TestCase):
         answer = Answer(NOT_COVERED, True, (), ())
         filtered = _filter(
             False,
-            _verdict("https://gta.wiki/w/Vice_City", relevant=False, kept=True, reason="About Vice City."),
-            _verdict("https://gta.wiki/w/Lucia", relevant=True, kept=True, reason="Names Lucia."),
+            _verdict("https://gta.wiki/w/Vice_City", relevant=False, kept=True, probability=0.12),
+            _verdict("https://gta.wiki/w/Lucia", relevant=True, kept=True, probability=0.88),
         )
         text = panel_text(Panel("All S1", "all_s1", answer, _trace(filtered)))
         self.assertIn(NOT_COVERED, text)
         self.assertIn(
             "S1 found 1 of 2 chunks relevant:\n"
-            "       Vice_City: not relevant. About Vice City.\n"
-            "       Lucia: relevant. Names Lucia.",
+            "       Vice_City: not relevant, p=0.12\n"
+            "       Lucia: relevant, p=0.88",
             text,
         )
         self.assertNotIn("kept", text)
@@ -150,8 +158,9 @@ class PanelTextTests(unittest.TestCase):
         route = _s1_route(cached=True)
         filtered = _filter(
             True,
-            _verdict("https://gta.wiki/w/a", relevant=True, kept=True, reason="On topic.", cached=True),
-            _verdict("https://gta.wiki/w/b", relevant=True, kept=True, reason="On topic."),
+            _verdict("https://gta.wiki/w/a", relevant=True, kept=True, probability=0.9),
+            _verdict("https://gta.wiki/w/b", relevant=True, kept=True, probability=0.8),
+            cached=True,
         )
         text = panel_text(
             Panel("All S1", "all_s1", Answer("Six.", False, (), ()), _trace(route, filtered, _generate())))

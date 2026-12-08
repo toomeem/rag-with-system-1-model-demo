@@ -1,6 +1,11 @@
 # S1 Models in RAG: GTA VI Demo Design
 
-A local Python project that measures what small, fast system 1 (S1) models add to a RAG pipeline, using a knowledge base about Grand Theft Auto VI. S1 is used in three places: repairing bad chunks during ingestion, filtering retrieved chunks, and routing each question to a cheap or an expensive generator. Each use has an on/off switch. The same questions run through every configuration, and the result is a report plus a live side-by-side demo for the team.
+A local Python project that measures what small, fast system 1 (S1) models add to a RAG pipeline, using a knowledge base
+about Grand Theft Auto VI. S1 is used in three places: repairing bad chunks during ingestion, filtering retrieved
+chunks, and routing each question to a cheap or an expensive generator. Each use has an on/off switch. The S1 model is a
+decision model: it does not write text, it answers yes/no and multiple-choice questions about an input with a
+probability for each answer. Code turns those answers into actions. The same questions run through every configuration,
+and the result is a report plus a live side-by-side demo for the team.
 
 > **The headline the demo is built to answer:** On questions about GTA VI that the models can't answer from memory, how much quality does the all-S1 pipeline keep or gain compared with a strong always-large pipeline, and how much cheaper is it per question? Also: can a cheap model with S1 helpers match the frontier model?
 
@@ -77,19 +82,20 @@ Every metric is reported overall and broken down by question category, since S1'
 
 ### Run rules
 - Every arm reads the same frozen snapshot and question set; the snapshot date appears in the report.
-- Temperature 0, except for a model whose `config.yaml` entry sets its own. OpenAI accepts temperature 0 only with
-  reasoning off. S1 is `gpt-6-luna` with `reasoning_effort: none`, so it runs at 0. `gpt-6.1-terra` accepts that same
-  setting. To cut cost, `gen_large` is `gpt-6.1-terra` and `gen_small` is `gpt-6-luna`, the same model as S1 but
-  sampled as a generator. Both generators run at temperature 1 so they are sampled the same way. Model names and prompt
-  versions recorded with every result.
+- S1 is Nace's `drex-max`, called through OpenRouter's decisions API with the OpenRouter key. It takes no temperature
+  and returns probabilities; the cache makes a repeat return the first call's answers. Its cost is the one OpenRouter
+  reports for the call. A yes/no answer counts as yes at probability 0.5 or above.
+- To cut cost, `gen_large` is `gpt-6.1-terra` and `gen_small` is `gpt-6-luna`. Both generators run at temperature 1
+  so they are sampled the same way. The judge runs at temperature 0, except for a model whose `config.yaml` entry sets
+  its own. Model names and prompt versions recorded with every result.
 - 3 repeats per arm; report the mean with a 95% bootstrap confidence interval.
 - The judge comes from a different model family than the generators.
 - `gen_small` must be clearly a tier below `gen_large`; if the two score within a few points closed-book and with RAG, pick a weaker `gen_small`.
-- Cache S1, judge and ingestion LLM calls, keyed by provider, model, prompt version, temperature, reasoning effort,
-  response schema and input. A repeat returns the stored completion without calling the provider, so re-running spends
-  nothing. It reports the cost and latency recorded on the first call and is marked cached in the trace, so an arm's
-  cost and latency do not depend on run order or cache state. Embeddings are not cached: each index build and each run
-  re-embeds.
+- Cache S1, judge and ingestion calls. A chat call is keyed by provider, model, prompt version, temperature, reasoning
+  effort, response schema and input; a decision call by provider, model, prompt version, questions and input. A repeat
+  returns the stored reply without calling the provider, so re-running spends nothing. It reports the cost and latency
+  recorded on the first call and is marked cached in the trace, so an arm's cost and latency do not depend on run order
+  or cache state. Embeddings are not cached: each index build and each run re-embeds.
 - Cache rerank calls the same way, keyed by model, keep count, question and candidate texts, so every arm and repeat on
   one index build pays for a question's rerank once.
 - Arms that run the same pipeline share answers. A pipeline is the build's `ingest_s1`, the filter setting and the
@@ -138,38 +144,46 @@ Every metric is reported overall and broken down by question category, since S1'
 
 ## Components
 
-| Component | Spec |
-|---|---|
-| Stack | Python 3.11+, asyncio, LiteLLM, OpenAI SDK (embeddings), Pydantic, Qdrant server (on disk), SQLite / SQLModel, httpx, trafilatura, typer, rich, pandas, Plotly, Jinja2 |
-| Embeddings | OpenAI `text-embedding-3-large` (3072 dimensions) for chunks and queries. Batched at ingestion; one call per query at run time. Vectors are stored only in Qdrant |
-| Vector index | One collection on a local Qdrant server (dense + sparse). Dense vectors, the sparse index, and the HNSW graph stay on disk. Rebuilt from the snapshot whenever `ingest.s1` changes. The build records its `ingest_s1` value |
-| Extract + chunk | trafilatura → Markdown, keeping infoboxes as tables; split by h1–h3, then 350–500 tokens with ~50 overlap; store url#anchor, section_path, position, prev/next IDs, source role |
-| Dedupe | In every index build, with no S1. One URL per page (see Corpus). Then one chunk per exact text: the first page in crawl order keeps it, later copies are not stored, and prev/next IDs skip them. This removes the repeated copies of navboxes and of headings with no body. One copy of each stays, and near-duplicates are left to heuristic QC |
-| Heuristic QC | Flags: under 60 tokens, mid-sentence start or end, heading with no body, high link-text ratio, split table, spoiler or ad banner text, navbox lists, near-duplicate. Always on, whether or not ingestion S1 is |
-| S1 repair | Flagged chunks → `ChunkVerdict`. Merge and split happen in code; `clean` is accepted only if it keeps at least 85% of the original tokens and adds no new numbers or names; every action recorded in `chunk_lineage` |
-| S1 enrich | One-line contextual header per chunk naming the game and the page section (e.g. "GTA VI › Vehicles › Sports"), used for embedding and reranking |
-| Retrieve + rerank | Dense 40 (OpenAI query embedding) + sparse 40, merged with reciprocal rank fusion → hosted rerank → top 12 |
-| S1 filter | Parallel `RelevanceVerdict` per chunk; the prompt tells S1 the question is about GTA VI unless it says otherwise; keep at least 3; fewer than 2 relevant chunks means "not covered", and the generator is not called |
-| S1 router | `RouteDecision` → simple or moderate goes to `gen_small`; complex goes to `gen_large`. Random routing hashes the question with a seed, so a rerun sends each question the same way. Oracle routing uses the reviewer's easy/hard label. The caller passes either choice in |
-| Generate | Numbered sources, [n] citations required, explicit "not covered" answer when the context lacks it |
-| Trace | Every step logs its inputs, outputs, model, tokens, cost and latency. Traces feed the report and the live demo |
+| Component         | Spec                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+|-------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Stack             | Python 3.11+, asyncio, LiteLLM, OpenAI SDK (embeddings), Pydantic, Qdrant server (on disk), SQLite / SQLModel, httpx, trafilatura, typer, rich, pandas, Plotly, Jinja2                                                                                                                                                                                                                                                                                                                                                 |
+| Embeddings        | OpenAI `text-embedding-3-large` (3072 dimensions) for chunks and queries. Batched at ingestion; one call per query at run time. Vectors are stored only in Qdrant                                                                                                                                                                                                                                                                                                                                                      |
+| Vector index      | One collection on a local Qdrant server (dense + sparse). Dense vectors, the sparse index, and the HNSW graph stay on disk. Rebuilt from the snapshot whenever `ingest.s1` changes. The build records its `ingest_s1` value                                                                                                                                                                                                                                                                                            |
+| Extract + chunk   | trafilatura → Markdown, keeping infoboxes as tables; split by h1–h3, then 350–500 tokens with ~50 overlap; store url#anchor, section_path, position, prev/next IDs, source role                                                                                                                                                                                                                                                                                                                                        |
+| Dedupe            | In every index build, with no S1. One URL per page (see Corpus). Then one chunk per exact text: the first page in crawl order keeps it, later copies are not stored, and prev/next IDs skip them. This removes the repeated copies of navboxes and of headings with no body. One copy of each stays, and near-duplicates are left to heuristic QC                                                                                                                                                                      |
+| Heuristic QC      | Flags: under 60 tokens, mid-sentence start or end, heading with no body, high link-text ratio, split table, spoiler or ad banner text, navbox lists, near-duplicate. Always on, whether or not ingestion S1 is                                                                                                                                                                                                                                                                                                         |
+| S1 repair         | One decision call per flagged chunk → `ChunkVerdict`. It asks one choice question for the action, a yes/no question per sentence boundary ("split here?") and a yes/no question per line ("site chrome: navigation, ad or spoiler banner?"). Code acts on the questions the chosen action needs: merge and split as before; `clean` removes the chrome lines and is accepted only if it keeps at least 85% of the original tokens. Removing lines can't add numbers or names. Every action recorded in `chunk_lineage` |
+| S1 enrich         | One-line contextual header per chunk naming the game and the page section (e.g. "GTA VI › Vehicles › Sports"), used for embedding and reranking. One decision call per page, with the page's chunks as input and one choice question per chunk: which game is it about (GTA VI, GTA: Vice City, another GTA game, none in particular). Code builds the header from that label, the page title and the section path. A page with more than 128 chunks takes more than one call                                          |
+| Retrieve + rerank | Dense 40 (OpenAI query embedding) + sparse 40, merged with reciprocal rank fusion → hosted rerank → top 12                                                                                                                                                                                                                                                                                                                                                                                                             |
+| S1 filter         | One decision call per question, with the question and the 12 numbered chunks as input and one yes/no question per chunk → a `RelevanceVerdict` each. The instructions say the question is about GTA VI unless it says otherwise. Keep the relevant chunks, topped up to 3 by probability; fewer than 2 relevant chunks means "not covered", and the generator is not called                                                                                                                                            |
+| S1 router         | One decision call with two choice questions → `RouteDecision`. Simple or moderate goes to `gen_small`; complex goes to `gen_large`. Random routing hashes the question with a seed, so a rerun sends each question the same way. Oracle routing uses the reviewer's easy/hard label. The caller passes either choice in                                                                                                                                                                                                |
+| Generate          | Numbered sources, [n] citations required, explicit "not covered" answer when the context lacks it                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Trace             | Every step logs its inputs, outputs, model, tokens, cost and latency. Traces feed the report and the live demo                                                                                                                                                                                                                                                                                                                                                                                                         |
 
 ### Schemas
+
+S1 returns probabilities, not reasons. Each verdict keeps the probabilities it was decided from, so the trace, `compare`
+and `show-chunk` can show how sure S1 was.
 
 ```python
 class RouteDecision(BaseModel):
     complexity: Literal["simple", "moderate", "complex"]
+    complexity_probabilities: dict[str, float]
     task_type: Literal["lookup", "compare", "multi_step", "table", "other"]
-    reason: str
 
 class ChunkVerdict(BaseModel):
     action: Literal["ok", "merge_prev", "merge_next", "split", "clean", "drop"]
-    split_after_sentence: list[int] = []
-    reason: str
+    action_probabilities: dict[str, float]
+    split_after_sentence: list[int] = []   # sentence boundaries answered yes; used when action is split
+    chrome_lines: list[int] = []           # lines answered yes; removed when action is clean
 
 class RelevanceVerdict(BaseModel):
     relevant: bool
-    reason: str
+    probability: float
+
+class GameLabel(BaseModel):              # S1 enrich, one per chunk
+    game: Literal["gta_vi", "gta_vice_city", "other_gta", "none"]
+    probabilities: dict[str, float]
 
 class Question(BaseModel):          # data/questions.jsonl
     id: str
@@ -183,6 +197,10 @@ class Question(BaseModel):          # data/questions.jsonl
 
 class JudgeVerdict(BaseModel):
     score: Literal["correct", "partial", "incorrect"]
+    reason: str
+
+class JudgeChunkVerdict(BaseModel):    # the judge's call on one context chunk, for context precision
+    relevant: bool
     reason: str
 ```
 
@@ -203,6 +221,7 @@ Query-time S1 comes first; questions, evals and ingestion S1 come later, each wi
 
 ### Scope caps (to avoid open-ended tuning)
 - **Prompts:** one version per S1 task. Change a prompt only to fix an outright failure, not to squeeze out points.
+- **S1 thresholds:** yes at probability 0.5 or above, the same for every task. Not tuned.
 - **Questions:** draft ~250, stop at 150 accepted. Edit a draft only when its reference answer is wrong; otherwise accept or reject.
 - **Extraction:** trafilatura defaults; no per-site parsers.
 - **Heuristic QC:** the listed flags, one pass of threshold setting.
@@ -223,12 +242,15 @@ Query-time S1 comes first; questions, evals and ingestion S1 come later, each wi
 
 ### compare (live)
 - `s1rag compare "question"` shows three panels: closed book, baseline, all S1.
-- Shows the route chosen and why, chunks kept and dropped with reasons, the answers, cost and latency.
+- Shows the route chosen and S1's probabilities for it, chunks kept and dropped with S1's probability that each is
+  relevant, the answers, cost and latency.
 - Runs on whichever index build is current; for the presentation, use the build with ingestion S1 on.
 - Pre-pick 3–4 spoiler-free questions known to show a clear difference; also allow live questions.
 
 ### show-chunk
-- A wiki chunk before and after S1 repair, with S1's reason, read from `chunk_lineage`.
+
+- A wiki chunk before and after S1 repair, with S1's action probabilities and the lines or boundaries it answered yes
+  to, read from `chunk_lineage`.
 - Shows which golden questions it now helps answer.
 
 ### Presentation flow
@@ -254,7 +276,7 @@ A checkout does not include the binary. `s1rag/store/*` is gitignored. Download 
 
 ```yaml
 models:
-  s1:        { provider: openai, model: gpt-6-luna, reasoning_effort: "none" }   # reasoning off, so temperature 0
+  s1:        { provider: openrouter, model: nace-ai/drex-max }   # decision model, through OpenRouter's decisions API
   gen_small: { provider: <provider>, model: <mid-model> }        # clearly a tier below gen_large
   gen_large: { provider: <provider>, model: <frontier-model> }
   judge:     { provider: <other-provider>, model: <frontier-model> }   # different family from the generators
@@ -305,9 +327,9 @@ runs: { repeats: 3, questions: data/questions.jsonl }
 s1rag/
   config.py               # pydantic-settings; config.yaml + env secrets
   llm/
-    client.py             # LiteLLM wrapper: complete, complete_structured; retries; cost + latency
+    client.py             # LiteLLM wrapper: complete, complete_structured, decide; retries; cost + latency
     embed.py              # OpenAI embeddings: batched, retried, cost-tracked
-    cache.py              # SQLite cache of LLM calls by (provider, model, prompt_version, sampling, schema, input hash)
+    cache.py              # SQLite cache of chat calls (sampling, schema) and decision calls (questions), by input hash
   ingest/
     snapshot.py           # crawl once -> data/snapshot/ (gzip HTML + manifest with source role)
     extract.py  chunk.py  quality.py

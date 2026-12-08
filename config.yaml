@@ -1,6 +1,6 @@
 models:
-  # OpenAI accepts temperature 0 only with reasoning off. S1 turns it off.
-  s1: { provider: openai, model: gpt-6-luna, reasoning_effort: "none" }
+  # A decision model, through OpenRouter's decisions API: it answers yes/no and choice questions with probabilities.
+  s1: { provider: openrouter, model: nace-ai/drex-max }
   # Both generators run at temperature 1 so they are sampled the same way.
   gen_small: { provider: openai, model: gpt-6-luna, temperature: 1 }
   gen_large: { provider: openai, model: gpt-6.1-terra, temperature: 1 }

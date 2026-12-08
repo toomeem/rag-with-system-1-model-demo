@@ -71,9 +71,10 @@ def _route_line(trace: Trace) -> str:
     s1_step, assigned_step = trace.step(S1RouteStep), trace.step(AssignedRouteStep)
     if s1_step is not None:
         decision = s1_step.decision
+        sureness = decision.complexity_probabilities.get(decision.complexity, 0.0)
         return (
             f"Route: gen_{s1_step.generator}. "
-            f"S1 called it {decision.complexity}, {decision.task_type}: {decision.reason}"
+            f"S1 called it {decision.complexity} (p={sureness:.2f}), {decision.task_type}"
         )
     if assigned_step is not None:
         return f"Route: gen_{assigned_step.generator} ({assigned_step.routing})"
@@ -92,10 +93,10 @@ def _chunk_lines(result: Answer, filter_step: FilterStep | None) -> str:
     dropped = [verdict for verdict in filter_step.chunks if not verdict.kept]
     lines = [f"S1 kept {len(kept)} of {len(filter_step.chunks)} chunks (* cited):"]
     for number, verdict in enumerate(kept, 1):
-        lines.append(f"{_source_line(number, verdict.url, result)}: {_kept_reason(verdict)}")
+        lines.append(f"{_source_line(number, verdict.url, result)}: {_kept_label(verdict)}")
     if dropped:
         lines.append(f"S1 dropped {len(dropped)}:")
-    lines += [f"       {_short_url(verdict.url)}: {verdict.reason}" for verdict in dropped]
+    lines += [f"       {_short_url(verdict.url)}: p={verdict.probability:.2f}" for verdict in dropped]
     return "\n".join(lines)
 
 
@@ -105,7 +106,7 @@ def _not_covered_lines(verdicts: list[VerdictRecord]) -> str:
     lines = [f"S1 found {relevant} of {len(verdicts)} chunks relevant:"]
     for verdict in verdicts:
         label = "relevant" if verdict.relevant else "not relevant"
-        lines.append(f"       {_short_url(verdict.url)}: {label}. {verdict.reason}")
+        lines.append(f"       {_short_url(verdict.url)}: {label}, p={verdict.probability:.2f}")
     return "\n".join(lines)
 
 
@@ -113,10 +114,10 @@ def _source_line(number: int, url: str, result: Answer) -> str:
     return f"{'*' if number in result.citations else ' '} {f'[{number}]':>4} {_short_url(url)}"
 
 
-def _kept_reason(verdict: VerdictRecord) -> str:
+def _kept_label(verdict: VerdictRecord) -> str:
     if verdict.relevant:
-        return verdict.reason
-    return f"not relevant, kept so the generator has {MIN_KEPT} chunks. {verdict.reason}"
+        return f"p={verdict.probability:.2f}"
+    return f"p={verdict.probability:.2f}, not relevant, kept so the generator has {MIN_KEPT} chunks"
 
 
 def _short_url(url: str) -> str:
@@ -141,5 +142,5 @@ def _cost_line(trace: Trace) -> str:
 def _cached_s1_calls(trace: Trace) -> int:
     route_step, filter_step = trace.step(S1RouteStep), trace.step(FilterStep)
     routed = int(route_step is not None and route_step.cached)
-    filtered = 0 if filter_step is None else sum(verdict.cached for verdict in filter_step.chunks)
+    filtered = int(filter_step is not None and filter_step.cached)
     return routed + filtered

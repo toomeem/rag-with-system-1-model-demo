@@ -108,10 +108,10 @@ class RecordValueTests(unittest.TestCase):
         self.assertIsNone(distractor_rate(_record(ingest_s1=None), _question()))
 
     def test_context_comes_from_the_filter_when_there_is_one(self) -> None:
-        verdict = VerdictRecord(**_source("x").model_dump(), relevant=True, reason="r", kept=True, cached=False)
+        verdict = VerdictRecord(**_source("x").model_dump(), relevant=True, probability=0.9, kept=True)
         steps = [
             RerankStep(candidate_ids=[], keep=12, chunks=[_source("x")], cached=False, latency_s=0.1),
-            FilterStep(prompt_version="filter_v1", covered=True, chunks=[verdict], latency_s=0.1),
+            FilterStep(prompt_version="filter_v2", covered=True, chunks=[verdict], cached=False, latency_s=0.1),
             ContextStep(chunk_ids=["x"], context="", latency_s=0.0),
             _generate(),
         ]
@@ -121,7 +121,8 @@ class RecordValueTests(unittest.TestCase):
         unanswerable = _question(category="unanswerable")
         said_so = _record(steps=[_generate(not_covered=True)])
         answered = _record(steps=[_generate()])
-        filtered = _record(steps=[FilterStep(prompt_version="filter_v1", covered=False, chunks=[], latency_s=0.1)])
+        filtered = _record(
+            steps=[FilterStep(prompt_version="filter_v2", covered=False, chunks=[], cached=False, latency_s=0.1)])
         self.assertEqual([unanswerable_handled(r, unanswerable) for r in (said_so, answered, filtered)], [1, 0, 1])
         self.assertIsNone(unanswerable_handled(said_so, _question()))
         self.assertIsNone(unanswerable_handled(_record(ingest_s1=None), unanswerable))

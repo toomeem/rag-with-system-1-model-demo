@@ -1,17 +1,31 @@
-"""LiteLLM wrapper: complete, complete_structured; retries; tokens, cost and latency of each call."""
+"""LiteLLM wrapper: complete, complete_structured, decide; retries; tokens, cost and latency of each call."""
 
 from __future__ import annotations
 
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, TypeVar
 
 import litellm
+from litellm.litellm_core_utils.core_helpers import RESPONSE_COST_HEADER
+from litellm.types.decisions import OpenAIChoiceAnswer, OpenAIDecisionResponse, OpenAIPredicateAnswer
 from pydantic import BaseModel
 
 from s1rag.config import ModelSpec, Settings
 
 _Schema = TypeVar("_Schema", bound=BaseModel)
+# A yes/no answer from S1 counts as yes at this probability or above. One threshold for every task, not tuned.
+YES_PROBABILITY = 0.5
+_RETRY_BASE_S = 1.0
+# The decisions call has no provider SDK under it to retry these, so decide retries them itself.
+_TRANSIENT_ERRORS = (
+    litellm.RateLimitError,
+    litellm.InternalServerError,
+    litellm.ServiceUnavailableError,
+    litellm.APIConnectionError,
+    litellm.Timeout,
+)
 
 
 @dataclass(frozen=True)
@@ -23,6 +37,32 @@ class Completion:
     cost_usd: float
     latency_s: float
     # True when the reply was replayed from the cache. Cost and latency are then the first call's.
+    cached: bool = False
+
+
+class Choice(BaseModel):
+    choice: str
+    probabilities: dict[str, float]
+
+
+class DecisionAnswers(BaseModel):
+    """A decision model's answers, by question name."""
+
+    # Yes/no questions: the probability the answer is yes.
+    predicates: dict[str, float] = {}
+    # Choice questions: the option picked and the probability of each option.
+    choices: dict[str, Choice] = {}
+
+
+@dataclass(frozen=True)
+class Decision:
+    answers: DecisionAnswers
+    model: str
+    input_tokens: int
+    output_tokens: int
+    cost_usd: float
+    latency_s: float
+    # True when the answers were replayed from the cache. Cost and latency are then the first call's.
     cached: bool = False
 
 
@@ -95,3 +135,79 @@ def _request_completion(
         cost_usd=litellm.completion_cost(completion_response=response),
         latency_s=latency_s,
     )
+
+
+def decide(
+        settings: Settings,
+        spec: ModelSpec,
+        input_text: str,
+        questions: list[dict[str, object]],
+) -> Decision:
+    """One call to a decision model, which answers each question about the text. Latency includes any retries."""
+    started = time.perf_counter()
+    response = _request_decision(settings, spec, input_text, questions)
+    latency_s = time.perf_counter() - started
+    return Decision(
+        answers=read_decision_answers(response),
+        model=spec.model,
+        input_tokens=response.usage.input_tokens,
+        output_tokens=response.usage.output_tokens,
+        cost_usd=reported_cost_usd(response),
+        latency_s=latency_s,
+    )
+
+
+def read_decision_answers(response: OpenAIDecisionResponse) -> DecisionAnswers:
+    """The answers by question name. A refusal, or a kind of answer S1 is never asked for, raises."""
+    answers = DecisionAnswers()
+    for answer in response.answers:
+        if answer.name is None:
+            raise RuntimeError(f"{response.model} returned an answer without its question's name")
+        if isinstance(answer, OpenAIPredicateAnswer):
+            answers.predicates[answer.name] = answer.probability
+        elif isinstance(answer, OpenAIChoiceAnswer):
+            probabilities = {str(option.value): option.probability for option in answer.probabilities}
+            answers.choices[answer.name] = Choice(choice=str(answer.choice), probabilities=probabilities)
+        else:
+            raise RuntimeError(f"{response.model} gave a {answer.type} answer to {answer.name}")
+    return answers
+
+
+def reported_cost_usd(response: OpenAIDecisionResponse) -> float:
+    """The cost the provider reported for the call.
+
+    LiteLLM's price table has no entry for a decision model served through OpenRouter, so this is the only price.
+    """
+    headers = response.hidden_params.get("additional_headers") or {}
+    cost = headers.get(RESPONSE_COST_HEADER) if isinstance(headers, Mapping) else None
+    if not isinstance(cost, (int, float)):
+        raise RuntimeError(f"{response.model}: the provider reported no cost for the call")
+    return float(cost)
+
+
+def _request_decision(
+        settings: Settings,
+        spec: ModelSpec,
+        input_text: str,
+        questions: list[dict[str, object]],
+) -> OpenAIDecisionResponse:
+    defaults = settings.models.defaults
+    attempt = 0
+    while True:
+        try:
+            response = litellm.decisions(
+                model=f"{spec.provider}/{spec.model}",
+                input=input_text,
+                questions=questions,
+                api_key=settings.api_key(spec.provider),
+                timeout=defaults.timeout_s,
+            )
+        except _TRANSIENT_ERRORS:
+            if attempt >= defaults.max_retries:
+                raise
+        else:
+            if not isinstance(response, OpenAIDecisionResponse):
+                raise RuntimeError(f"{spec.model} answered in the System One format, not the one asked for")
+            return response
+        time.sleep(_RETRY_BASE_S * 2 ** attempt)
+        attempt += 1

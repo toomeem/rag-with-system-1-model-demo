@@ -1,0 +1,21 @@
+input: |-
+  A question about Grand Theft Auto VI, to be answered from the pages of a wiki.
+
+  Question: {question}
+questions:
+  - type: choice
+    name: complexity
+    instructions: How hard is the question to answer?
+    choices:
+      simple: One fact that a single page states.
+      moderate: A few facts from one page, or a value read from a table or an infobox.
+      complex: Facts from several pages have to be combined or compared, or the answer takes several steps.
+  - type: choice
+    name: task_type
+    instructions: What kind of task is answering the question?
+    choices:
+      lookup: Find a fact.
+      table: Read a value from a table or an infobox.
+      compare: Compare two or more things.
+      multi_step: Use one fact to find another.
+      other: None of these.

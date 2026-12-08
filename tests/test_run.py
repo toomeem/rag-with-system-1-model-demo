@@ -2,14 +2,14 @@ import unittest
 from unittest.mock import patch
 
 from s1rag.config import ArmSettings
-from s1rag.llm.client import Completion
+from s1rag.llm.client import Completion, Decision, DecisionAnswers
 from s1rag.llm.embed import EmbeddingUsage
 from s1rag.pipeline.generate import NOT_COVERED
 from s1rag.pipeline.rerank import RerankedChunk, Reranking
 from s1rag.pipeline.route import assigned_arm, config_arm
 from s1rag.pipeline.run import QueryClients, answer
 from s1rag.pipeline.s1_filter import read_filtering
-from s1rag.schemas import RelevanceVerdict, RouteDecision
+from s1rag.schemas import RouteDecision
 from tests.support import chunk, reranked, settings_with_fake_keys
 
 _QUESTION = "Who is Lucia?"
@@ -35,8 +35,13 @@ def _start_patches(test: unittest.TestCase, **returns: object) -> dict:
     return calls
 
 
-def _verdict(relevant: bool, reason: str) -> tuple[RelevanceVerdict, Completion]:
-    return RelevanceVerdict(relevant=relevant, reason=reason), Completion("{}", "gpt-6-luna", 500, 20, 0.00006, 0.4)
+def _s1_call(cost_usd: float, latency_s: float, cached: bool = False) -> Decision:
+    return Decision(DecisionAnswers(), "nace-ai/drex-max", 900, 0, cost_usd, latency_s, cached)
+
+
+_SIMPLE = RouteDecision(
+    complexity="simple", complexity_probabilities={"simple": 0.8, "moderate": 0.2, "complex": 0.0}, task_type="lookup"
+)
 
 
 class RouteHookTests(unittest.TestCase):
@@ -93,20 +98,14 @@ class AllS1Tests(unittest.TestCase):
     def setUp(self) -> None:
         self.settings = settings_with_fake_keys()
         self.sources = reranked("a", "b", "c", "d")
-        verdicts = [
-            _verdict(True, "On topic."),
-            _verdict(False, "About GTA V."),
-            _verdict(True, "On topic."),
-            _verdict(True, "On topic."),
-        ]
-        decision = RouteDecision(complexity="simple", task_type="lookup", reason="One fact.")
+        probabilities = [0.9, 0.05, 0.7, 0.6]
         usage = EmbeddingUsage(model="text-embedding-3-large", requests=1, tokens=5)
         self.calls = _start_patches(
             self,
             retrieve_chunks=([ranked.chunk for ranked in self.sources], usage),
             request_rerank=Reranking(self.sources, "cohere/rerank-5-pro", 1200, 0.00006, 0.3, False),
-            request_route=(decision, Completion("{}", "gpt-6-luna", 200, 25, 0.00003, 0.5)),
-            request_filter=read_filtering(self.sources, verdicts, "gpt-6-luna"),
+            request_route=(_SIMPLE, _s1_call(0.000004, 0.2)),
+            request_filter=read_filtering(self.sources, probabilities, _s1_call(0.00003, 0.4)),
             request_generation=Completion("Lucia is a protagonist [3].", "gpt-6.1-terra", 700, 30, 0.00085, 2.0),
             read_ingest_s1=False,
         )
@@ -130,22 +129,21 @@ class AllS1Tests(unittest.TestCase):
             ["route", "retrieve", "rerank", "filter", "context", "generate"],
         )
         route, _retrieve, _rerank, filtered, context, _generate = self.trace.steps
-        self.assertEqual((route.model, route.routing, route.generator), ("gpt-6-luna", "s1", "small"))
-        self.assertEqual(route.prompt_version, "route_v1")
-        self.assertEqual(route.decision, RouteDecision(complexity="simple", task_type="lookup", reason="One fact."))
+        self.assertEqual((route.model, route.routing, route.generator), ("nace-ai/drex-max", "s1", "small"))
+        self.assertEqual(route.prompt_version, "route_v2")
+        self.assertEqual(route.decision, _SIMPLE)
         self.assertFalse(route.cached)
-        self.assertEqual(filtered.prompt_version, "filter_v1")
+        self.assertEqual(filtered.prompt_version, "filter_v2")
         self.assertEqual([verdict.id for verdict in filtered.chunks], ["a", "b", "c", "d"])
         self.assertIs(filtered.covered, True)
         dropped = filtered.chunks[1]
-        self.assertEqual((dropped.id, dropped.relevant, dropped.kept, dropped.cached), ("b", False, False, False))
-        self.assertEqual(dropped.reason, "About GTA V.")
-        self.assertEqual((filtered.input_tokens, filtered.output_tokens), (2000, 80))
-        self.assertEqual(filtered.latency_s, 0.4)
+        self.assertEqual((dropped.id, dropped.relevant, dropped.probability, dropped.kept), ("b", False, 0.05, False))
+        self.assertEqual((filtered.input_tokens, filtered.output_tokens), (900, 0))
+        self.assertEqual((filtered.latency_s, filtered.cached), (0.4, False))
         self.assertEqual(context.chunk_ids, ["a", "c", "d"])
 
     def test_s1_calls_are_part_of_the_cost(self) -> None:
-        expected = 0.00003 + 5 * 0.13 / 1_000_000 + 0.00006 + 4 * 0.00006 + 0.00085
+        expected = 0.000004 + 5 * 0.13 / 1_000_000 + 0.00006 + 0.00003 + 0.00085
         self.assertAlmostEqual(self.trace.cost_usd, expected)
 
 
@@ -153,11 +151,10 @@ class CachedS1RouteTests(unittest.TestCase):
     def test_a_cached_route_keeps_its_first_run_cost_and_is_marked_cached(self) -> None:
         settings = settings_with_fake_keys()
         settings.arms["closed_book_s1"] = ArmSettings(name="closed_book_s1", rag=False, routing="s1")
-        decision = RouteDecision(complexity="complex", task_type="compare", reason="Two pages.")
-        completion = Completion("{}", "gpt-6-luna", 200, 25, 0.00003, 0.5, cached=True)
+        decision = RouteDecision(complexity="complex", complexity_probabilities={"complex": 0.9}, task_type="compare")
         _start_patches(
             self,
-            request_route=(decision, completion),
+            request_route=(decision, _s1_call(0.00003, 0.5, cached=True)),
             request_closed_book=Completion("Lucia.", "gpt-6.2-astra", 60, 12, 0.00096, 1.2),
         )
         _result, trace = answer(_QUESTION, config_arm(settings, "closed_book_s1"), settings, _CLIENTS)
@@ -171,13 +168,13 @@ class FilterNotCoveredTests(unittest.TestCase):
     def test_too_few_relevant_chunks_answers_not_covered_without_the_generator(self) -> None:
         settings = settings_with_fake_keys()
         sources = reranked("a", "b", "c", "d")
-        verdicts = [_verdict(False, "Off topic.")] * 3 + [_verdict(True, "On topic.")]
+        probabilities = [0.2, 0.1, 0.05, 0.9]
         usage = EmbeddingUsage(model="text-embedding-3-large", requests=1, tokens=5)
         calls = _start_patches(
             self,
             retrieve_chunks=([ranked.chunk for ranked in sources], usage),
             request_rerank=Reranking(sources, "cohere/rerank-5-pro", 1200, 0.00006, 0.3, False),
-            request_filter=read_filtering(sources, verdicts, "gpt-6-luna"),
+            request_filter=read_filtering(sources, probabilities, _s1_call(0.00003, 0.4)),
             read_ingest_s1=False,
         )
         result, trace = answer(_QUESTION, config_arm(settings, "small_s1"), settings, _CLIENTS)

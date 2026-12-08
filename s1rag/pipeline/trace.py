@@ -42,9 +42,9 @@ class SourceRecord(BaseModel):
 
 class VerdictRecord(SourceRecord):
     relevant: bool
-    reason: str
+    # S1's probability that the chunk should be given to the generator.
+    probability: float
     kept: bool
-    cached: bool
 
 
 class S1RouteStep(StepBase):
@@ -87,6 +87,8 @@ class FilterStep(StepBase):
     prompt_version: str
     covered: bool
     chunks: list[VerdictRecord]
+    # One S1 call judges every chunk, so the verdicts are cached together or not at all.
+    cached: bool
 
 
 class ContextStep(StepBase):

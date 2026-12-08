@@ -12,7 +12,7 @@ from s1rag.llm.client import Completion
 from s1rag.pipeline.context import passage
 from s1rag.pipeline.retrieve import RetrievedChunk
 from s1rag.prompts import load_prompt
-from s1rag.schemas import JudgeVerdict, Question, RelevanceVerdict
+from s1rag.schemas import JudgeChunkVerdict, JudgeVerdict, Question
 
 ANSWER_PROMPT_VERSION = "judge_answer_v1"
 CHUNK_PROMPT_VERSION = "judge_chunk_v1"
@@ -71,13 +71,13 @@ def request_chunk_verdicts(
         settings: Settings,
         question_text: str,
         chunks: list[RetrievedChunk],
-) -> list[tuple[RelevanceVerdict, Completion]]:
+) -> list[tuple[JudgeChunkVerdict, Completion]]:
     """One judge call per chunk, so a chunk two arms both retrieved is judged once and cached."""
     prompt = load_prompt(CHUNK_PROMPT_VERSION)
 
-    def request_verdict(chunk: RetrievedChunk) -> tuple[RelevanceVerdict, Completion]:
+    def request_verdict(chunk: RetrievedChunk) -> tuple[JudgeChunkVerdict, Completion]:
         fields = {"question": question_text, "passage": passage(chunk)}
-        return complete_structured_cached(settings, settings.models.judge, prompt, fields, RelevanceVerdict)
+        return complete_structured_cached(settings, settings.models.judge, prompt, fields, JudgeChunkVerdict)
 
     with ThreadPoolExecutor(max_workers=max(len(chunks), 1)) as pool:
         return list(pool.map(request_verdict, chunks))

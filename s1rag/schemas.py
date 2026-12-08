@@ -9,8 +9,9 @@ Generator = Literal["small", "large"]
 
 class RouteDecision(BaseModel):
     complexity: Literal["simple", "moderate", "complex"]
+    # S1 gives probabilities, not reasons, so the trace keeps what the choice was made from.
+    complexity_probabilities: dict[str, float]
     task_type: Literal["lookup", "compare", "multi_step", "table", "other"]
-    reason: str
 
 
 class ChunkVerdict(BaseModel):
@@ -21,7 +22,8 @@ class ChunkVerdict(BaseModel):
 
 class RelevanceVerdict(BaseModel):
     relevant: bool
-    reason: str
+    # S1's probability that the chunk should be given to the generator.
+    probability: float
 
 
 QuestionCategory = Literal["lookup", "multi_step", "table", "distractor_trap", "unanswerable"]
@@ -47,4 +49,11 @@ class Question(BaseModel):
 
 class JudgeVerdict(BaseModel):
     score: Literal["correct", "partial", "incorrect"]
+    reason: str
+
+
+class JudgeChunkVerdict(BaseModel):
+    """The judge's call on one context chunk, for context precision. S1's call is a RelevanceVerdict."""
+
+    relevant: bool
     reason: str

@@ -1,0 +1,22 @@
+input: |-
+  Passages from a Grand Theft Auto wiki are below, with a question. A writer will answer the question from the passages they are given.
+
+  The question is about Grand Theft Auto VI unless it names another game. Each passage starts with its page address and its section, which often name the game.
+
+  A passage should be given when it is about what the question asks about, in the right game, and says something an answer could use.
+
+  A passage should not be given when:
+  - it is about another game in the series, such as Grand Theft Auto: Vice City or Grand Theft Auto V, and the question is not about that game;
+  - it is about a different subject from the question;
+  - it is only a navigation list, a heading with nothing under it, or other page furniture.
+
+  When you cannot tell, it should be given.
+
+  Question: {question}
+
+  Passages:
+  {passages}
+questions:
+  - type: predicate
+    name: passage_{number}
+    instructions: Should passage [{number}] be given to the writer?

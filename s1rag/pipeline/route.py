@@ -7,12 +7,12 @@ from dataclasses import dataclass
 from typing import Literal
 
 from s1rag.config import ArmSettings, Settings
-from s1rag.llm.cache import complete_structured_cached
-from s1rag.llm.client import Completion
-from s1rag.prompts import load_prompt
+from s1rag.llm.cache import decide_cached
+from s1rag.llm.client import Decision, DecisionAnswers
+from s1rag.prompts import load_decision_prompt
 from s1rag.schemas import Generator, RouteDecision
 
-PROMPT_VERSION = "route_v1"
+PROMPT_VERSION = "route_v2"
 
 
 @dataclass(frozen=True)
@@ -90,10 +90,24 @@ def _named_routing(arm: ArmSettings) -> FixedRoute | S1Route | None:
     return None
 
 
-def request_route(settings: Settings, question: str) -> tuple[RouteDecision, Completion]:
+def request_route(settings: Settings, question: str) -> tuple[RouteDecision, Decision]:
     """Ask S1 how hard the question is. It sees the question and nothing retrieved."""
-    prompt = load_prompt(PROMPT_VERSION)
-    return complete_structured_cached(settings, settings.models.s1, prompt, {"question": question}, RouteDecision)
+    prompt = load_decision_prompt(PROMPT_VERSION)
+    questions = [template.question() for template in prompt.questions]
+    decision = decide_cached(settings, settings.models.s1, prompt, {"question": question}, questions)
+    return read_route_decision(decision.answers), decision
+
+
+def read_route_decision(answers: DecisionAnswers) -> RouteDecision:
+    """S1's picks for the two choice questions. A pick outside the options fails validation."""
+    complexity, task_type = answers.choices["complexity"], answers.choices["task_type"]
+    return RouteDecision.model_validate(
+        {
+            "complexity": complexity.choice,
+            "complexity_probabilities": complexity.probabilities,
+            "task_type": task_type.choice,
+        }
+    )
 
 
 def generator_for(decision: RouteDecision) -> Generator:

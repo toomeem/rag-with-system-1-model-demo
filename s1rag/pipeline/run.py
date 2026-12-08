@@ -137,17 +137,17 @@ def _answer_from_index(
 
 
 def _s1_route_step(question: str, settings: Settings) -> S1RouteStep:
-    decision, completion = request_route(settings, question)
+    route_decision, call = request_route(settings, question)
     return S1RouteStep(
-        generator=generator_for(decision),
-        decision=decision,
+        generator=generator_for(route_decision),
+        decision=route_decision,
         prompt_version=route.PROMPT_VERSION,
-        cached=completion.cached,
-        model=completion.model,
-        input_tokens=completion.input_tokens,
-        output_tokens=completion.output_tokens,
-        cost_usd=completion.cost_usd,
-        latency_s=completion.latency_s,
+        cached=call.cached,
+        model=call.model,
+        input_tokens=call.input_tokens,
+        output_tokens=call.output_tokens,
+        cost_usd=call.cost_usd,
+        latency_s=call.latency_s,
     )
 
 
@@ -215,17 +215,17 @@ def _filter_step(
         chunks=[
             VerdictRecord(
                 **_source_record(chunk.ranked).model_dump(),
-                relevant=chunk.relevant,
-                reason=chunk.reason,
+                relevant=chunk.verdict.relevant,
+                probability=chunk.verdict.probability,
                 kept=chunk.kept,
-                cached=chunk.cached,
             )
             for chunk in filtering.chunks
         ],
+        cached=filtering.cached,
         input_tokens=filtering.input_tokens,
         output_tokens=filtering.output_tokens,
         cost_usd=filtering.cost_usd,
-        # From the calls, not a wall clock, so cached verdicts report the latency they first took.
+        # From the call, not a wall clock, so cached verdicts report the latency they first took.
         latency_s=filtering.latency_s,
     )
     return filtering, step

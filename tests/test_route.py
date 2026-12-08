@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 from s1rag.config import ArmSettings
 from s1rag.experiments.oracle import oracle_route
-from s1rag.llm.client import Completion
+from s1rag.llm.client import Choice, Decision, DecisionAnswers
 from s1rag.pipeline.route import (
     AssignedRoute,
     FixedRoute,
@@ -20,7 +20,7 @@ from tests.support import settings_with_fake_keys
 
 
 def _decision(complexity: str) -> RouteDecision:
-    return RouteDecision(complexity=complexity, task_type="lookup", reason="One fact.")
+    return RouteDecision(complexity=complexity, complexity_probabilities={complexity: 1.0}, task_type="lookup")
 
 
 class GeneratorForTests(unittest.TestCase):
@@ -30,20 +30,48 @@ class GeneratorForTests(unittest.TestCase):
 
 
 class RequestRouteTests(unittest.TestCase):
-    def test_asks_s1_for_a_route_decision_about_the_question(self) -> None:
+    def test_asks_s1_two_choice_questions_about_the_question(self) -> None:
         settings = settings_with_fake_keys()
-        reply = (_decision("moderate"), Completion("{}", "gpt-6-luna", 200, 20, 0.00003, 0.4))
-        with patch("s1rag.pipeline.route.complete_structured_cached", return_value=reply) as cached:
-            result = request_route(settings, "Which safehouse is unlocked last?")
-        self.assertIs(result, reply)
-        called_settings, spec, prompt, fields, schema = cached.call_args.args
-        self.assertEqual(prompt.version, "route_v1")
+        complexity = {"simple": 0.2, "moderate": 0.7, "complex": 0.1}
+        answers = DecisionAnswers(
+            choices={
+                "complexity": Choice(choice="moderate", probabilities=complexity),
+                "task_type": Choice(choice="table", probabilities={"table": 0.9, "lookup": 0.1}),
+            }
+        )
+        decision = Decision(answers, "nace-ai/drex-max", 120, 0, 0.000004, 0.2)
+        with patch("s1rag.pipeline.route.decide_cached", return_value=decision) as cached:
+            route_decision, call = request_route(settings, "Which safehouse is unlocked last?")
+        self.assertIs(call, decision)
+        self.assertEqual(
+            route_decision,
+            RouteDecision(complexity="moderate", complexity_probabilities=complexity, task_type="table"),
+        )
+        _settings, spec, prompt, fields, questions = cached.call_args.args
+        self.assertEqual(prompt.version, "route_v2")
         self.assertEqual(spec, settings.models.s1)
-        self.assertIs(schema, RouteDecision)
-        system, user = prompt.messages(**fields)
-        for word in ("simple", "moderate", "complex", "lookup", "compare", "multi_step", "table", "other"):
-            self.assertIn(f"- {word}:", system["content"])
-        self.assertEqual(user["content"], "Question: Which safehouse is unlocked last?")
+        options = {question["name"]: [choice["value"] for choice in question["choices"]] for question in questions}
+        self.assertEqual(
+            options,
+            {
+                "complexity": ["simple", "moderate", "complex"],
+                "task_type": ["lookup", "table", "compare", "multi_step", "other"],
+            },
+        )
+        self.assertTrue(prompt.input_text(**fields).endswith("Question: Which safehouse is unlocked last?"))
+
+    def test_a_pick_outside_the_options_raises(self) -> None:
+        settings = settings_with_fake_keys()
+        answers = DecisionAnswers(
+            choices={
+                "complexity": Choice(choice="trivial", probabilities={"trivial": 1.0}),
+                "task_type": Choice(choice="lookup", probabilities={"lookup": 1.0}),
+            }
+        )
+        decision = Decision(answers, "nace-ai/drex-max", 120, 0, 0.000004, 0.2)
+        with patch("s1rag.pipeline.route.decide_cached", return_value=decision):
+            with self.assertRaisesRegex(ValueError, "complexity"):
+                request_route(settings, "Which safehouse is unlocked last?")
 
 
 class RoutedArmTests(unittest.TestCase):
