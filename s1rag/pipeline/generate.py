@@ -11,6 +11,7 @@ from s1rag.pipeline.rerank import RerankedChunk
 from s1rag.prompts import load_prompt
 
 PROMPT_VERSION = "generate_v1"
+CLOSED_BOOK_PROMPT_VERSION = "closed_book_v1"
 NOT_COVERED = "Not covered in the sources."
 
 # [2], and [1, 4] for the generators that group their citations.
@@ -31,6 +32,12 @@ def request_generation(settings: Settings, generator: ModelSpec, question: str, 
     prompt = load_prompt(PROMPT_VERSION)
     messages = prompt.messages(question=question, sources=context, not_covered=NOT_COVERED)
     return complete(settings, generator, messages)
+
+
+def request_closed_book(settings: Settings, generator: ModelSpec, question: str) -> Completion:
+    """Ask the generator with no sources, to see what it answers without retrieval."""
+    prompt = load_prompt(CLOSED_BOOK_PROMPT_VERSION)
+    return complete(settings, generator, prompt.messages(question=question))
 
 
 def read_answer(text: str, sources: list[RerankedChunk]) -> Answer:

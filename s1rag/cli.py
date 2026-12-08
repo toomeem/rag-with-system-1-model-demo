@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import typer
+from rich.console import Console
 
 from s1rag.config import load_settings
+from s1rag.demo.compare import comparison_table, request_comparison
 from s1rag.ingest.index import rebuild_index
 from s1rag.ingest.snapshot import run_snapshot
 from s1rag.pipeline.generate import Answer
@@ -52,6 +54,15 @@ def ask(
     with open_query_clients(settings) as clients:
         result, trace = answer(question, ASK_ARM, settings, clients)
     typer.echo(trace.model_dump_json(indent=2) if show_trace else format_answer(result, trace))
+
+
+@app.command("compare")
+def compare(question: str) -> None:
+    """Answer one question three ways, side by side: closed book, baseline, all S1."""
+    settings = load_settings()
+    with open_query_clients(settings) as clients:
+        panels = request_comparison(question, settings, clients)
+    Console().print(comparison_table(question, panels))
 
 
 def format_answer(result: Answer, trace: Trace) -> str:

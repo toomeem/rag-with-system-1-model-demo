@@ -1,7 +1,7 @@
 models:
-  s1: { provider: <provider>, model: <small-fast-model> }
-  # OpenAI accepts temperature 0 only with reasoning off, which gpt-6.2-astra cannot do.
-  # Both generators run at 1 so they are sampled the same way.
+  # OpenAI accepts temperature 0 only with reasoning off. S1 turns it off.
+  s1: { provider: openai, model: gpt-6-luna, reasoning_effort: "none" }
+  # gpt-6.2-astra cannot turn reasoning off. Both generators run at 1 so they are sampled the same way.
   gen_small: { provider: openai, model: gpt-6.1-terra, temperature: 1 }
   gen_large: { provider: openai, model: gpt-6.2-astra, temperature: 1 }
   judge: { provider: <other-provider>, model: <frontier-model> }

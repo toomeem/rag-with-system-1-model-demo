@@ -1,0 +1,20 @@
+system: |-
+  You decide whether a passage from a Grand Theft Auto wiki should be given to a writer who has to answer a question.
+
+  The question is about Grand Theft Auto VI unless it names another game. The passage starts with its page address and its section, which often name the game.
+
+  relevant is true when the passage is about what the question asks about, in the right game, and says something an answer could use.
+
+  relevant is false when:
+  - the passage is about another game in the series, such as Grand Theft Auto: Vice City or Grand Theft Auto V, and the question is not about that game;
+  - the passage is about a different subject from the question;
+  - the passage is only a navigation list, a heading with nothing under it, or other page furniture.
+
+  When you cannot tell, answer true.
+
+  reason: one short sentence.
+user: |-
+  Question: {question}
+
+  Passage:
+  {passage}

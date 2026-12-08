@@ -1,13 +1,17 @@
-"""LiteLLM wrapper: complete; retries; tokens, cost and latency of each call."""
+"""LiteLLM wrapper: complete, complete_structured; retries; tokens, cost and latency of each call."""
 
 from __future__ import annotations
 
 import time
 from dataclasses import dataclass
+from typing import Any, TypeVar
 
 import litellm
+from pydantic import BaseModel
 
 from s1rag.config import ModelSpec, Settings
+
+_Schema = TypeVar("_Schema", bound=BaseModel)
 
 
 @dataclass(frozen=True)
@@ -22,7 +26,29 @@ class Completion:
 
 def complete(settings: Settings, spec: ModelSpec, messages: list[dict[str, str]]) -> Completion:
     """One chat call at the model's configured temperature. Latency includes any retries."""
+    return _request_completion(settings, spec, messages, {})
+
+
+def complete_structured(
+    settings: Settings,
+    spec: ModelSpec,
+    messages: list[dict[str, str]],
+    schema: type[_Schema],
+) -> tuple[_Schema, Completion]:
+    """One chat call whose reply is JSON for the schema. A reply that does not fit raises."""
+    completion = _request_completion(settings, spec, messages, {"response_format": schema})
+    return schema.model_validate_json(completion.text), completion
+
+
+def _request_completion(
+    settings: Settings,
+    spec: ModelSpec,
+    messages: list[dict[str, str]],
+    extra: dict[str, Any],
+) -> Completion:
     defaults = settings.models.defaults
+    if spec.reasoning_effort is not None:
+        extra = {**extra, "reasoning_effort": spec.reasoning_effort}
     started = time.perf_counter()
     response = litellm.completion(
         model=f"{spec.provider}/{spec.model}",
@@ -33,6 +59,7 @@ def complete(settings: Settings, spec: ModelSpec, messages: list[dict[str, str]]
         # num_retries would also retry a rejected request, and it needs tenacity.
         max_retries=defaults.max_retries,
         api_key=settings.api_key(spec.provider),
+        **extra,
     )
     latency_s = time.perf_counter() - started
     text = response.choices[0].message.content

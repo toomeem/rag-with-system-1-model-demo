@@ -6,6 +6,7 @@ from s1rag.pipeline.generate import (
     NOT_COVERED,
     cited_sources,
     read_answer,
+    request_closed_book,
     request_generation,
     says_not_covered,
 )
@@ -68,6 +69,20 @@ class RequestGenerationTests(unittest.TestCase):
         self.assertIn(f"reply with exactly this sentence and nothing else: {NOT_COVERED}", system["content"])
         self.assertIn("square brackets, like [2]", system["content"])
         self.assertEqual(user, {"role": "user", "content": "Sources:\n\n[1] url\n{text}\n\nQuestion: Who is Lucia?"})
+
+
+class RequestClosedBookTests(unittest.TestCase):
+    def test_asks_with_the_question_and_no_sources(self) -> None:
+        settings = settings_with_fake_keys()
+        completion = Completion("Lucia.", "gpt-6.2-astra", 10, 5, 0.001, 0.5)
+        with patch("s1rag.pipeline.generate.complete", return_value=completion) as complete:
+            result = request_closed_book(settings, settings.models.gen_large, "Who is Lucia?")
+        self.assertIs(result, completion)
+        _settings, generator, messages = complete.call_args.args
+        self.assertEqual(generator, settings.models.gen_large)
+        system, user = messages
+        self.assertNotIn("source", system["content"].casefold())
+        self.assertEqual(user, {"role": "user", "content": "Question: Who is Lucia?"})
 
 
 if __name__ == "__main__":

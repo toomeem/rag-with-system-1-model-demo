@@ -1,0 +1,18 @@
+system: |-
+  You sort questions about Grand Theft Auto VI by how hard they are to answer from the pages of a wiki.
+
+  complexity:
+  - simple: one fact that a single page states.
+  - moderate: a few facts from one page, or a value read from a table or an infobox.
+  - complex: facts from several pages have to be combined or compared, or the answer takes several steps.
+
+  task_type:
+  - lookup: find a fact.
+  - table: read a value from a table or an infobox.
+  - compare: compare two or more things.
+  - multi_step: use one fact to find another.
+  - other: none of these.
+
+  reason: one short sentence.
+user: |-
+  Question: {question}

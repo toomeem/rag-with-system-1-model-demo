@@ -26,8 +26,8 @@ class TraceStep(BaseModel):
 class Trace(BaseModel):
     question: str
     arm: str
-    # The index build the question ran on.
-    ingest_s1: bool
+    # The index build the question ran on. None for a closed-book arm, which reads no index.
+    ingest_s1: bool | None
     steps: list[TraceStep]
 
     @property

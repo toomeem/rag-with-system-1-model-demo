@@ -1,26 +1,178 @@
 import unittest
 from unittest.mock import patch
 
+from s1rag.config import ArmSettings
 from s1rag.llm.client import Completion
 from s1rag.llm.embed import EmbeddingUsage
+from s1rag.pipeline.generate import NOT_COVERED
 from s1rag.pipeline.rerank import RerankedChunk, Reranking
-from s1rag.pipeline.run import QueryClients, _generator, answer
-from tests.support import chunk, settings_with_fake_keys
+from s1rag.pipeline.run import QueryClients, answer
+from s1rag.pipeline.s1_filter import read_filtering
+from s1rag.schemas import RelevanceVerdict, RouteDecision
+from tests.support import chunk, reranked, settings_with_fake_keys
 
 _QUESTION = "Who is Lucia?"
+_CLIENTS = QueryClients(qdrant=object(), embedder=object())
 
 
-class GeneratorTests(unittest.TestCase):
+def _start_patches(test: unittest.TestCase, **returns: object) -> dict:
+    """Replace the paid calls in run.py. A name passed here returns that value; the rest must not be called."""
+    names = (
+        "retrieve_chunks",
+        "request_rerank",
+        "request_route",
+        "request_filter",
+        "request_generation",
+        "request_closed_book",
+        "read_ingest_s1",
+    )
+    calls = {}
+    for name in names:
+        outcome = {"return_value": returns[name]} if name in returns else {"side_effect": AssertionError(name)}
+        calls[name] = patch(f"s1rag.pipeline.run.{name}", **outcome).start()
+    test.addCleanup(patch.stopall)
+    return calls
+
+
+def _verdict(relevant: bool, reason: str) -> tuple[RelevanceVerdict, Completion]:
+    return RelevanceVerdict(relevant=relevant, reason=reason), Completion("{}", "gpt-6-luna", 500, 20, 0.00006, 0.4)
+
+
+class RouteHookTests(unittest.TestCase):
     def setUp(self) -> None:
         self.settings = settings_with_fake_keys()
+        self.settings.arms["random_routing"] = ArmSettings(ingest_s1=False, filter=False, routing="random")
+        usage = EmbeddingUsage(model="text-embedding-3-large", requests=1, tokens=5)
+        self.calls = _start_patches(
+            self,
+            retrieve_chunks=([chunk("a")], usage),
+            request_rerank=Reranking(reranked("a"), "cohere/rerank-5-pro", 100, 0.00001),
+            request_generation=Completion("Lucia [1].", "gpt-6.2-astra", 900, 40, 0.0088, 3.5),
+            read_ingest_s1=False,
+        )
 
-    def test_baseline_arm_uses_gen_large(self) -> None:
-        self.assertEqual(_generator(self.settings, "baseline_large"), self.settings.models.gen_large)
+    def test_the_callers_route_picks_the_generator_and_is_traced(self) -> None:
+        _result, trace = answer(_QUESTION, "random_routing", self.settings, _CLIENTS, route_to="large")
+        self.assertEqual(self.calls["request_generation"].call_args.args[1], self.settings.models.gen_large)
+        route = trace.steps[0]
+        self.assertEqual((route.name, route.model), ("route", None))
+        self.assertEqual(route.inputs, {"routing": "random"})
+        self.assertEqual(route.outputs, {"generator": "large"})
 
-    def test_arms_that_need_later_steps_are_refused(self) -> None:
-        for arm_name in ("closed_book_large", "small_s1", "all_s1"):
-            with self.subTest(arm=arm_name), self.assertRaisesRegex(RuntimeError, arm_name):
-                _generator(self.settings, arm_name)
+    def test_an_arm_routed_by_the_caller_needs_a_route(self) -> None:
+        with self.assertRaisesRegex(RuntimeError, "random_routing routes by random"):
+            answer(_QUESTION, "random_routing", self.settings, _CLIENTS)
+
+    def test_an_arm_that_routes_itself_takes_no_route(self) -> None:
+        with self.assertRaisesRegex(RuntimeError, "baseline_large routes by large"):
+            answer(_QUESTION, "baseline_large", self.settings, _CLIENTS, route_to="small")
+
+
+class ClosedBookTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.settings = settings_with_fake_keys()
+        completion = Completion("Lucia is from Liberty City.", "gpt-6.2-astra", 60, 12, 0.00096, 1.2)
+        self.calls = _start_patches(self, request_closed_book=completion)
+        self.result, self.trace = answer(_QUESTION, "closed_book_large", self.settings, _CLIENTS)
+
+    def test_the_generator_answers_without_retrieval(self) -> None:
+        self.assertEqual(
+            self.calls["request_closed_book"].call_args.args,
+            (self.settings, self.settings.models.gen_large, _QUESTION),
+        )
+        self.assertEqual(self.result.text, "Lucia is from Liberty City.")
+        self.assertEqual((self.result.citations, self.result.sources, self.result.not_covered), ((), (), False))
+
+    def test_trace_has_one_step_and_no_index_build(self) -> None:
+        self.assertIsNone(self.trace.ingest_s1)
+        (generate,) = self.trace.steps
+        self.assertEqual((generate.name, generate.model), ("generate", "gpt-6.2-astra"))
+        self.assertEqual(generate.inputs["prompt_version"], "closed_book_v1")
+        self.assertEqual(generate.outputs["answer"], "Lucia is from Liberty City.")
+        self.assertAlmostEqual(self.trace.cost_usd, 0.00096)
+
+
+class AllS1Tests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.settings = settings_with_fake_keys()
+        self.sources = reranked("a", "b", "c", "d")
+        verdicts = [
+            _verdict(True, "On topic."),
+            _verdict(False, "About GTA V."),
+            _verdict(True, "On topic."),
+            _verdict(True, "On topic."),
+        ]
+        decision = RouteDecision(complexity="simple", task_type="lookup", reason="One fact.")
+        usage = EmbeddingUsage(model="text-embedding-3-large", requests=1, tokens=5)
+        self.calls = _start_patches(
+            self,
+            retrieve_chunks=([ranked.chunk for ranked in self.sources], usage),
+            request_rerank=Reranking(self.sources, "cohere/rerank-5-pro", 1200, 0.00006),
+            request_route=(decision, Completion("{}", "gpt-6-luna", 200, 25, 0.00003, 0.5)),
+            request_filter=read_filtering(self.sources, verdicts, "gpt-6-luna"),
+            request_generation=Completion("Lucia is a protagonist [3].", "gpt-6.1-terra", 700, 30, 0.00085, 2.0),
+            read_ingest_s1=False,
+        )
+        self.result, self.trace = answer(_QUESTION, "all_s1", self.settings, _CLIENTS)
+
+    def test_a_simple_question_goes_to_the_small_generator(self) -> None:
+        self.assertEqual(self.calls["request_route"].call_args.args, (self.settings, _QUESTION))
+        self.assertEqual(self.calls["request_generation"].call_args.args[1], self.settings.models.gen_small)
+
+    def test_the_generator_sees_only_the_chunks_s1_kept(self) -> None:
+        self.assertEqual(self.calls["request_filter"].call_args.args, (self.settings, _QUESTION, self.sources))
+        context = self.calls["request_generation"].call_args.args[3]
+        self.assertIn("[3] https://gta.wiki/w/d\n", context)
+        self.assertNotIn("https://gta.wiki/w/b", context)
+        self.assertEqual([ranked.chunk.id for ranked in self.result.sources], ["a", "c", "d"])
+        self.assertEqual(self.result.citations, (3,))
+
+    def test_trace_records_the_route_and_every_verdict(self) -> None:
+        self.assertEqual(
+            [step.name for step in self.trace.steps],
+            ["route", "retrieve", "rerank", "filter", "context", "generate"],
+        )
+        route, _retrieve, _rerank, filtered, context, _generate = self.trace.steps
+        self.assertEqual(route.model, "gpt-6-luna")
+        self.assertEqual(route.inputs["prompt_version"], "route_v1")
+        self.assertEqual(
+            route.outputs,
+            {"generator": "small", "complexity": "simple", "task_type": "lookup", "reason": "One fact."},
+        )
+        self.assertEqual(filtered.inputs["prompt_version"], "filter_v1")
+        self.assertEqual(filtered.inputs["chunk_ids"], ["a", "b", "c", "d"])
+        self.assertIs(filtered.outputs["covered"], True)
+        dropped = filtered.outputs["chunks"][1]
+        self.assertEqual((dropped["id"], dropped["relevant"], dropped["kept"]), ("b", False, False))
+        self.assertEqual(dropped["reason"], "About GTA V.")
+        self.assertEqual((filtered.input_tokens, filtered.output_tokens), (2000, 80))
+        self.assertEqual(context.inputs["chunk_ids"], ["a", "c", "d"])
+
+    def test_s1_calls_are_part_of_the_cost(self) -> None:
+        expected = 0.00003 + 5 * 0.13 / 1_000_000 + 0.00006 + 4 * 0.00006 + 0.00085
+        self.assertAlmostEqual(self.trace.cost_usd, expected)
+
+
+class FilterNotCoveredTests(unittest.TestCase):
+    def test_too_few_relevant_chunks_answers_not_covered_without_the_generator(self) -> None:
+        settings = settings_with_fake_keys()
+        sources = reranked("a", "b", "c", "d")
+        verdicts = [_verdict(False, "Off topic.")] * 3 + [_verdict(True, "On topic.")]
+        usage = EmbeddingUsage(model="text-embedding-3-large", requests=1, tokens=5)
+        calls = _start_patches(
+            self,
+            retrieve_chunks=([ranked.chunk for ranked in sources], usage),
+            request_rerank=Reranking(sources, "cohere/rerank-5-pro", 1200, 0.00006),
+            request_filter=read_filtering(sources, verdicts, "gpt-6-luna"),
+            read_ingest_s1=False,
+        )
+        result, trace = answer(_QUESTION, "small_s1", settings, _CLIENTS)
+        calls["request_generation"].assert_not_called()
+        self.assertEqual(result.text, NOT_COVERED)
+        self.assertTrue(result.not_covered)
+        self.assertEqual([ranked.chunk.id for ranked in result.sources], ["a", "b", "d"])
+        self.assertEqual([step.name for step in trace.steps], ["retrieve", "rerank", "filter"])
+        self.assertIs(trace.steps[-1].outputs["covered"], False)
 
 
 class AnswerTests(unittest.TestCase):
@@ -31,17 +183,14 @@ class AnswerTests(unittest.TestCase):
         usage = EmbeddingUsage(model="text-embedding-3-large", requests=1, tokens=5)
         reranking = Reranking(self.kept, "cohere/rerank-5-pro", 1200, 0.00006)
         completion = Completion("Lucia is a protagonist [2].", "gpt-6.2-astra", 900, 40, 0.0088, 3.5)
-        patches = {
-            "retrieve_chunks": patch("s1rag.pipeline.run.retrieve_chunks", return_value=(self.candidates, usage)),
-            "request_rerank": patch("s1rag.pipeline.run.request_rerank", return_value=reranking),
-            "request_generation": patch("s1rag.pipeline.run.request_generation", return_value=completion),
-            "read_ingest_s1": patch("s1rag.pipeline.run.read_ingest_s1", return_value=False),
-        }
-        self.calls = {name: patcher.start() for name, patcher in patches.items()}
-        self.addCleanup(patch.stopall)
-        self.result, self.trace = answer(
-            _QUESTION, "baseline_large", self.settings, QueryClients(qdrant=object(), embedder=object())
+        self.calls = _start_patches(
+            self,
+            retrieve_chunks=(self.candidates, usage),
+            request_rerank=reranking,
+            request_generation=completion,
+            read_ingest_s1=False,
         )
+        self.result, self.trace = answer(_QUESTION, "baseline_large", self.settings, _CLIENTS)
 
     def test_answer_cites_into_the_reranked_sources(self) -> None:
         self.assertEqual(self.result.text, "Lucia is a protagonist [2].")

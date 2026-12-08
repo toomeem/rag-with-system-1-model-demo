@@ -77,7 +77,7 @@ Every metric is reported overall and broken down by question category, since S1'
 
 ### Run rules
 - Every arm reads the same frozen snapshot and question set; the snapshot date appears in the report.
-- Temperature 0, except for a model whose `config.yaml` entry sets its own. OpenAI's reasoning generators accept only temperature 1, so both generators run at 1. Model names and prompt versions recorded with every result.
+- Temperature 0, except for a model whose `config.yaml` entry sets its own. OpenAI accepts temperature 0 only with reasoning off. S1 sets `reasoning_effort: none` and runs at 0. The generators cannot turn reasoning off, so both run at 1. Model names and prompt versions recorded with every result.
 - 3 repeats per arm; report the mean with a 95% bootstrap confidence interval.
 - The judge comes from a different model family than the generators.
 - `gen_small` must be clearly a tier below `gen_large`; if the two score within a few points closed-book and with RAG, pick a weaker `gen_small`.
@@ -133,8 +133,8 @@ Every metric is reported overall and broken down by question category, since S1'
 | S1 repair | Flagged chunks → `ChunkVerdict`. Merge and split happen in code; `clean` is accepted only if it keeps at least 85% of the original tokens and adds no new numbers or names; every action recorded in `chunk_lineage` |
 | S1 enrich | One-line contextual header per chunk naming the game and the page section (e.g. "GTA VI › Vehicles › Sports"), used for embedding and reranking |
 | Retrieve + rerank | Dense 40 (OpenAI query embedding) + sparse 40, merged with reciprocal rank fusion → hosted rerank → top 12 |
-| S1 filter | Parallel `RelevanceVerdict` per chunk; the prompt tells S1 the question is about GTA VI unless it says otherwise; keep at least 3; fewer than 2 relevant chunks means "not covered" |
-| S1 router | `RouteDecision` → simple or moderate goes to `gen_small`; complex goes to `gen_large` |
+| S1 filter | Parallel `RelevanceVerdict` per chunk; the prompt tells S1 the question is about GTA VI unless it says otherwise; keep at least 3; fewer than 2 relevant chunks means "not covered", and the generator is not called |
+| S1 router | `RouteDecision` → simple or moderate goes to `gen_small`; complex goes to `gen_large`. Random routing hashes the question with a seed, so a rerun sends each question the same way. Oracle routing uses the reviewer's easy/hard label. The caller passes either choice in |
 | Generate | Numbered sources, [n] citations required, explicit "not covered" answer when the context lacks it |
 | Trace | Every step logs its inputs, outputs, model, tokens, cost and latency. Traces feed the report and the live demo |
 
@@ -238,7 +238,7 @@ A checkout does not include the binary. `s1rag/store/*` is gitignored. Download 
 
 ```yaml
 models:
-  s1:        { provider: <provider>, model: <small-fast-model> }
+  s1:        { provider: openai, model: gpt-6-luna, reasoning_effort: "none" }   # reasoning off, so temperature 0
   gen_small: { provider: <provider>, model: <mid-model> }        # clearly a tier below gen_large
   gen_large: { provider: <provider>, model: <frontier-model> }
   judge:     { provider: <other-provider>, model: <frontier-model> }   # different family from the generators

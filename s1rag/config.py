@@ -29,6 +29,8 @@ class ModelSpec(BaseModel):
     model: str
     # Set only for a model that rejects models.defaults.temperature.
     temperature: float | None = None
+    # "none" turns reasoning off, which OpenAI requires before it accepts temperature 0.
+    reasoning_effort: str | None = None
 
 
 class ModelDefaults(BaseModel):
@@ -110,7 +112,8 @@ class ArmSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     rag: bool | None = None
-    routing: str | None = None
+    # The caller decides random and oracle routes and hands each one to the pipeline.
+    routing: Literal["small", "large", "s1", "random", "oracle"]
     filter: bool | None = None
     ingest_s1: bool | None = None
 
