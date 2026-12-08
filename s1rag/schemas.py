@@ -24,12 +24,22 @@ class RelevanceVerdict(BaseModel):
     reason: str
 
 
+QuestionCategory = Literal["lookup", "multi_step", "table", "distractor_trap", "unanswerable"]
+
+
+class DraftedQuestion(BaseModel):
+    """gen_large's reply when it drafts one question from whole pages."""
+
+    question: str
+    reference_answer: str
+
+
 class Question(BaseModel):
     id: str
     question: str
     reference_answer: str
     source_urls: list[str]
-    category: Literal["lookup", "multi_step", "table", "distractor_trap", "unanswerable"]
+    category: QuestionCategory
     difficulty: Literal["easy", "hard"]
     spoiler: bool
     known_closed_book: bool = False

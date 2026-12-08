@@ -47,6 +47,14 @@ def temperature_for(settings: Settings, spec: ModelSpec) -> float:
     return settings.models.defaults.temperature if spec.temperature is None else spec.temperature
 
 
+def input_cost_usd(spec: ModelSpec, tokens: int) -> float:
+    """What sending this many input tokens costs, from LiteLLM's price table. For estimates before a run."""
+    prompt_cost, _completion_cost = litellm.cost_per_token(
+        model=f"{spec.provider}/{spec.model}", prompt_tokens=tokens, completion_tokens=0
+    )
+    return prompt_cost
+
+
 def _request_completion(
     settings: Settings,
     spec: ModelSpec,

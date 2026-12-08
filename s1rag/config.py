@@ -104,7 +104,12 @@ class StoreSettings(BaseModel):
 
 class RunsSettings(BaseModel):
     repeats: int
-    questions: str
+    questions: Path
+
+    @field_validator("questions", mode="after")
+    @classmethod
+    def resolve_repo_path(cls, path: Path) -> Path:
+        return _resolve_repo_path(path)
 
 
 class ArmSettings(BaseModel):

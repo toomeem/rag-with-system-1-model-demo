@@ -2,17 +2,32 @@
 
 from __future__ import annotations
 
+from collections import Counter
+
 import typer
 from rich.console import Console
 
-from s1rag.config import load_settings
+from s1rag.config import Settings, load_settings
 from s1rag.demo.compare import comparison_table, request_comparison
+from s1rag.evals.gen_questions import (
+    DRAFTS_PATH,
+    DraftPlan,
+    SourcePage,
+    category_quotas,
+    draft_and_save_questions,
+    plan_drafts,
+    plan_input_tokens,
+    read_gta_vi_pages,
+)
+from s1rag.evals.review import review_drafts_interactively
 from s1rag.ingest.index import rebuild_index
 from s1rag.ingest.snapshot import run_snapshot
+from s1rag.llm.client import input_cost_usd
 from s1rag.pipeline.generate import Answer
 from s1rag.pipeline.route import config_arm
 from s1rag.pipeline.run import answer, open_query_clients
 from s1rag.pipeline.trace import Trace, TraceStep
+from s1rag.schemas import QuestionCategory
 
 # The query baseline: no S1 anywhere, always gen_large.
 ASK_ARM = "baseline_large"
@@ -64,6 +79,55 @@ def compare(question: str) -> None:
     with open_query_clients(settings) as clients:
         panels = request_comparison(question, settings, clients)
     Console().print(comparison_table(question, panels))
+
+
+@app.command("questions")
+def questions(
+        count: int = typer.Option(250, help="Drafts to plan, split across categories by the design's shares."),
+        seed: int = typer.Option(0, help="Page sampling seed. Keep it fixed so a rerun resumes the same plan."),
+        workers: int = typer.Option(8, help="gen_large calls in flight at once."),
+        yes: bool = typer.Option(False, "--yes", help="Draft without asking to confirm the estimate."),
+) -> None:
+    """Draft questions with gen_large from whole GTA VI snapshot pages into question_drafts.jsonl."""
+    settings = load_settings()
+    pages = read_gta_vi_pages()
+    pages_by_url = {page.url: page for page in pages}
+    plans = plan_drafts(pages, count, seed)
+    typer.echo(format_plan(plans, category_quotas(count), pages_by_url, settings, len(pages)))
+    if not yes and not typer.confirm("Draft these with gen_large?"):
+        raise typer.Abort()
+    run = draft_and_save_questions(settings, plans, pages_by_url, workers)
+    typer.echo(
+        f"Drafted {run.drafted} ({run.already_drafted} of {run.planned} were already drafted), "
+        f"${run.cost_usd:.2f}. Saved to {DRAFTS_PATH}."
+    )
+
+
+@app.command("review")
+def review() -> None:
+    """Accept, edit or reject drafted questions until 150 are accepted."""
+    settings = load_settings()
+    accepted = review_drafts_interactively(settings, Console())
+    typer.echo(f"{accepted} questions accepted in {settings.runs.questions}.")
+
+
+def format_plan(
+        plans: list[DraftPlan],
+        quotas: dict[QuestionCategory, int],
+        pages_by_url: dict[str, SourcePage],
+        settings: Settings,
+        page_count: int,
+) -> str:
+    """Drafts planned of each category's quota, and the input cost of the pages they send."""
+    counts = Counter(plan.category for plan in plans)
+    per_category = ", ".join(f"{category} {counts[category]}/{quota}" for category, quota in quotas.items())
+    tokens = plan_input_tokens(plans, pages_by_url)
+    spec = settings.models.gen_large
+    return (
+        f"{page_count} GTA VI pages. Planned {len(plans)} drafts: {per_category}.\n"
+        f"Pages sent to {spec.model}: {tokens} tokens, ${input_cost_usd(spec, tokens):.2f} of input "
+        f"before output and reasoning tokens."
+    )
 
 
 def format_answer(result: Answer, trace: Trace) -> str:
