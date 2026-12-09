@@ -669,7 +669,7 @@
             </div>
         </div>
         <div class="callout">Closed-book accuracy on our 128 answerable questions: cheap model (gpt-6-luna)
-            <b>16%</b> · frontier model (gpt-6.1-terra) <b>10%</b></div>
+            <b>17%</b> · frontier model (gpt-6.1-terra) <b>10%</b></div>
     </section>
 
     <!-- ============ 8. Chunking ============ -->
@@ -1149,13 +1149,6 @@ complex   0.04</pre>
             answer had a median probability of 0.63.</p>
     </section>
 
-    <!-- ============ Router: the fair test ============ -->
-    <section class="slide">
-        <h2>The fair test for a router</h2>
-        <p class="statement">S1 sent 23% of questions to the frontier model.</p>
-        <p class="statement">Does it beat sending the same 23% <b>at random</b>?</p>
-    </section>
-
     <!-- ============ 23. How we measure ============ -->
     <section class="slide">
         <h2>How we measure</h2>
@@ -1178,16 +1171,16 @@ complex   0.04</pre>
         <div class="tiles" style="grid-template-columns:1fr 1fr;margin-top:10px">
             <div class="tile" style="border-left:4px solid var(--rag)">
                 <div class="lbl"><b>Frontier model + RAG</b> · no S1</div>
-                <div class="big" style="font-size:72px">80.8%</div>
-                <div class="lbl">95% CI 74–87</div>
+                <div class="big" style="font-size:72px">81%</div>
+                <div class="lbl">95% CI 75–87</div>
             </div>
             <div class="tile" style="border-left:4px solid var(--s1)">
                 <div class="lbl"><b>Cheap model + RAG + S1</b> · every S1 helper</div>
-                <div class="big" style="font-size:72px">89.5%</div>
-                <div class="lbl">95% CI 85–94</div>
+                <div class="big" style="font-size:72px">89%</div>
+                <div class="lbl">95% CI 85–93</div>
             </div>
         </div>
-        <p class="statement" style="margin-top:34px">On the 105 questions neither model knew, that is <b>about 9
+        <p class="statement" style="margin-top:34px">On the 105 questions neither model knew, that is <b>8
             points</b> higher.</p>
     </section>
 
@@ -1227,19 +1220,19 @@ complex   0.04</pre>
 
     <!-- ============ The two generators scored the same ============ -->
     <section class="slide">
-        <h2>The frontier model added nothing here</h2>
+        <h2>The frontier model added almost nothing here</h2>
         <p class="statement">Same plain RAG pipeline, only the model that writes the answer changed:</p>
         <div class="tiles" style="grid-template-columns:1fr 1fr">
             <div class="tile" style="border-left:4px solid var(--rag)">
                 <div class="lbl">Cheap model (gpt-6-luna)</div>
-                <div class="big">81.0%</div>
+                <div class="big">80%</div>
             </div>
             <div class="tile" style="border-left:4px solid var(--rag)">
                 <div class="lbl">Frontier model (gpt-6.1-terra)</div>
-                <div class="big">80.8%</div>
+                <div class="big">81%</div>
             </div>
         </div>
-        <div class="callout">So the S1 pipeline didn't beat a stronger model. Its 9 points came from a better index
+        <div class="callout">So the S1 pipeline didn't beat a stronger model. Its 8 points came from a better index
             (S1 repair + enrich).
         </div>
     </section>
@@ -1267,21 +1260,31 @@ complex   0.04</pre>
         <text fill="#a3a8b3" font-size="18" text-anchor="middle" x="580.0" y="476">cost per question</text>
         <text fill="#a3a8b3" font-size="18" x="100" y="20">accuracy</text>
         <text fill="#a3a8b3" font-size="18" text-anchor="middle" x="432.0" y="402">Cheap + filter, and the three routing arms</text>
-        <circle cx="926.7" cy="342.0" r="9" fill="#338ced" stroke="#16191f" stroke-width="2"><title>Frontier, plain RAG: 80.8% at $0.00275 per question</title></circle>
+            <circle cx="926.7" cy="342.0" fill="#338ced" r="9" stroke="#16191f" stroke-width="2"><title>Frontier, plain
+                RAG: 81% at $0.00275 per question</title></circle>
         <text fill="#ececec" font-size="19" font-weight="600" text-anchor="middle" x="926.7" y="320.0">Frontier, plain RAG</text>
-        <circle cx="228.0" cy="336.4" r="9" fill="#338ced" stroke="#16191f" stroke-width="2"><title>Cheap, plain RAG: 81.0% at $0.00144 per question</title></circle>
+            <circle cx="228.0" cy="336.4" fill="#338ced" r="9" stroke="#16191f" stroke-width="2"><title>Cheap, plain
+                RAG: 81% at $0.00144 per question</title></circle>
         <text fill="#ececec" font-size="19" font-weight="600" text-anchor="start" x="218.0" y="370.4">Cheap, plain RAG</text>
-        <circle cx="318.7" cy="333.6" r="9" fill="#338ced" stroke="#16191f" stroke-width="2"><title>Cheap + filter: 81.1% at $0.00161 per question</title></circle>
-        <circle cx="734.7" cy="342.0" r="9" fill="#338ced" stroke="#16191f" stroke-width="2"><title>Frontier + filter: 80.8% at $0.00239 per question</title></circle>
+            <circle cx="318.7" cy="333.6" fill="#338ced" r="9" stroke="#16191f" stroke-width="2"><title>Cheap + filter:
+                81% at $0.00161 per question</title></circle>
+            <circle cx="734.7" cy="342.0" fill="#338ced" r="9" stroke="#16191f" stroke-width="2"><title>Frontier +
+                filter: 80% at $0.00239 per question</title></circle>
         <text fill="#ececec" font-size="19" font-weight="600" text-anchor="middle" x="734.7" y="320.0">Frontier + filter</text>
-        <circle cx="409.3" cy="333.6" r="9" fill="#338ced" stroke="#16191f" stroke-width="2"><title>Random routing: 81.1% at $0.00178 per question</title></circle>
-        <circle cx="478.7" cy="342.0" r="9" fill="#338ced" stroke="#16191f" stroke-width="2"><title>S1 routing: 80.8% at $0.00191 per question</title></circle>
-        <circle cx="521.3" cy="350.4" r="9" fill="#338ced" stroke="#16191f" stroke-width="2"><title>Oracle routing: 80.5% at $0.00199 per question</title></circle>
-        <circle cx="382.7" cy="99.6" r="9" fill="#e76624" stroke="#16191f" stroke-width="2"><title>Cheap + repair &amp; enrich: 89.5% at $0.00173 per question</title></circle>
+            <circle cx="409.3" cy="333.6" fill="#338ced" r="9" stroke="#16191f" stroke-width="2"><title>Random routing:
+                81% at $0.00178 per question</title></circle>
+            <circle cx="478.7" cy="342.0" fill="#338ced" r="9" stroke="#16191f" stroke-width="2"><title>S1 routing: 80%
+                at $0.00191 per question</title></circle>
+            <circle cx="521.3" cy="350.4" fill="#338ced" r="9" stroke="#16191f" stroke-width="2"><title>Oracle routing:
+                80% at $0.00199 per question</title></circle>
+            <circle cx="382.7" cy="99.6" fill="#e76624" r="9" stroke="#16191f" stroke-width="2"><title>Cheap + repair
+                &amp; enrich: 89% at $0.00173 per question</title></circle>
         <text fill="#ececec" font-size="19" font-weight="600" text-anchor="end" x="366.7" y="105.6">Cheap + repair &amp; enrich</text>
-        <circle cx="484.0" cy="99.6" r="9" fill="#e76624" stroke="#16191f" stroke-width="2"><title>Cheap + every S1 helper: 89.5% at $0.00192 per question</title></circle>
+            <circle cx="484.0" cy="99.6" fill="#e76624" r="9" stroke="#16191f" stroke-width="2"><title>Cheap + every S1
+                helper: 89% at $0.00192 per question</title></circle>
         <text fill="#ececec" font-size="19" font-weight="600" text-anchor="start" x="476.0" y="135.6">Cheap + every S1 helper</text>
-        <circle cx="644.0" cy="80.1" r="9" fill="#e76624" stroke="#16191f" stroke-width="2"><title>Every S1 helper + S1 routing: 90.2% at $0.00222 per question</title></circle>
+            <circle cx="644.0" cy="80.1" fill="#e76624" r="9" stroke="#16191f" stroke-width="2"><title>Every S1 helper +
+                S1 routing: 90% at $0.00222 per question</title></circle>
         <text fill="#ececec" font-size="19" font-weight="600" text-anchor="start" x="660.0" y="86.1">Every S1 helper + S1 routing</text>
         </svg>
     </section>
@@ -1293,7 +1296,8 @@ complex   0.04</pre>
             <span><span class="key-swatch" style="background:var(--rag);border-color:var(--rag)"></span>Frontier model + RAG, no S1</span>
             <span><span class="key-swatch" style="background:var(--s1);border-color:var(--s1)"></span>Cheap model + RAG + every S1 helper</span>
         </div>
-        <svg aria-label="Accuracy by question category on 105 questions, frontier model with plain RAG against the cheap model with every S1 helper: lookup 79 vs 93, multi-step 73 vs 80, table 92 vs 95, distractor trap 96 vs 97." role="img" viewBox="0 0 1100 450" width="100%">
+        <svg aria-label="Accuracy by question category on 105 questions, frontier model with plain RAG against the cheap model with every S1 helper: lookup 79 vs 93, multi-step 74 vs 79, table 92 vs 95, distractor trap 97 vs 97."
+             role="img" viewBox="0 0 1100 450" width="100%">
         <path d="M100 292.5 H1060" stroke="#2c313b"/>
         <text fill="#a3a8b3" font-size="18" text-anchor="end" x="90" y="298.5">25%</text>
         <path d="M100 205.0 H1060" stroke="#2c313b"/>
@@ -1308,10 +1312,12 @@ complex   0.04</pre>
         <text fill="#ececec" font-size="20" font-weight="600" text-anchor="middle" x="264.0" y="44.5">93</text>
         <text fill="#ececec" font-size="20" text-anchor="middle" x="220.0" y="410">Lookup</text>
         <text fill="#a3a8b3" font-size="16" text-anchor="middle" x="220.0" y="432">43 questions</text>
-        <path d="M374.0 380 V128.5 Q374.0 124.5 378.0 124.5 H454.0 Q458.0 124.5 458.0 128.5 V380 Z" fill="#338ced"><title>Multi-step, Frontier, plain RAG: 73%</title></path>
-        <text fill="#ececec" font-size="20" font-weight="600" text-anchor="middle" x="416.0" y="114.5">73</text>
-        <path d="M462.0 380 V104.0 Q462.0 100.0 466.0 100.0 H542.0 Q546.0 100.0 546.0 104.0 V380 Z" fill="#e76624"><title>Multi-step, Cheap + every S1 helper: 80%</title></path>
-        <text fill="#ececec" font-size="20" font-weight="600" text-anchor="middle" x="504.0" y="90.0">80</text>
+            <path d="M374.0 380 V125.0 Q374.0 121.0 378.0 121.0 H454.0 Q458.0 121.0 458.0 125.0 V380 Z" fill="#338ced">
+                <title>Multi-step, Frontier, plain RAG: 74%</title></path>
+            <text fill="#ececec" font-size="20" font-weight="600" text-anchor="middle" x="416.0" y="111.0">74</text>
+            <path d="M462.0 380 V107.5 Q462.0 103.5 466.0 103.5 H542.0 Q546.0 103.5 546.0 107.5 V380 Z" fill="#e76624">
+                <title>Multi-step, Cheap + every S1 helper: 79%</title></path>
+            <text fill="#ececec" font-size="20" font-weight="600" text-anchor="middle" x="504.0" y="93.5">79</text>
         <text fill="#ececec" font-size="20" text-anchor="middle" x="460.0" y="410">Multi-step</text>
         <text fill="#a3a8b3" font-size="16" text-anchor="middle" x="460.0" y="432">35 questions</text>
         <path d="M614.0 380 V62.0 Q614.0 58.0 618.0 58.0 H694.0 Q698.0 58.0 698.0 62.0 V380 Z" fill="#338ced"><title>Table, Frontier, plain RAG: 92%</title></path>
@@ -1320,8 +1326,9 @@ complex   0.04</pre>
         <text fill="#ececec" font-size="20" font-weight="600" text-anchor="middle" x="744.0" y="37.5">95</text>
         <text fill="#ececec" font-size="20" text-anchor="middle" x="700.0" y="410">Table</text>
         <text fill="#a3a8b3" font-size="16" text-anchor="middle" x="700.0" y="432">14 questions</text>
-        <path d="M854.0 380 V48.0 Q854.0 44.0 858.0 44.0 H934.0 Q938.0 44.0 938.0 48.0 V380 Z" fill="#338ced"><title>Distractor trap, Frontier, plain RAG: 96%</title></path>
-        <text fill="#ececec" font-size="20" font-weight="600" text-anchor="middle" x="896.0" y="34.0">96</text>
+            <path d="M854.0 380 V44.5 Q854.0 40.5 858.0 40.5 H934.0 Q938.0 40.5 938.0 44.5 V380 Z" fill="#338ced">
+                <title>Distractor trap, Frontier, plain RAG: 97%</title></path>
+            <text fill="#ececec" font-size="20" font-weight="600" text-anchor="middle" x="896.0" y="30.5">97</text>
         <path d="M942.0 380 V44.5 Q942.0 40.5 946.0 40.5 H1022.0 Q1026.0 40.5 1026.0 44.5 V380 Z" fill="#e76624"><title>Distractor trap, Cheap + every S1 helper: 97%</title></path>
         <text fill="#ececec" font-size="20" font-weight="600" text-anchor="middle" x="984.0" y="30.5">97</text>
         <text fill="#ececec" font-size="20" text-anchor="middle" x="940.0" y="410">Distractor trap</text>
@@ -1337,17 +1344,17 @@ complex   0.04</pre>
             <div class="tile" style="border-left:4px solid var(--s1)">
                 <h3>Filter</h3>
                 <div class="big" style="font-size:56px">−65%</div>
-                <div class="lbl">text sent to the LLM · accuracy unchanged (+0.1 pts)</div>
+                <div class="lbl">text sent to the LLM · accuracy unchanged</div>
             </div>
             <div class="tile" style="border-left:4px solid var(--s1)">
                 <h3>Routing</h3>
                 <div class="big" style="font-size:56px">≈ random</div>
-                <div class="lbl">−0.3 pts vs. random routing · 20% cheaper than always using the frontier model</div>
+                <div class="lbl">−1 pt vs. random routing · 20% cheaper than always using the frontier model</div>
             </div>
             <div class="tile" style="border-left:4px solid var(--s1)">
                 <h3>Repair + enrich</h3>
-                <div class="big" style="font-size:56px">+8.5 pts</div>
-                <div class="lbl">accuracy (81.0% → 89.5%)</div>
+                <div class="big" style="font-size:56px">+8 pts</div>
+                <div class="lbl">accuracy (81% → 89%)</div>
             </div>
         </div>
         <p class="small" style="margin-top:22px">Each study changes one S1 job and holds the rest fixed. 105
@@ -1365,24 +1372,6 @@ complex   0.04</pre>
              src="cybertruck.jpg" style="width:100%;height:100%;object-fit:cover">
     </section>
 
-    <!-- ============ Demo questions ============ -->
-    <section class="slide">
-        <h2>Spoiler-free questions to try <span class="tag-demo">DEMO</span></h2>
-        <ul>
-                    <li>How much does the W-14 rifle cost at BuckMe?</li>
-                    <li>Which radio station plays Asake's “Joha”?</li>
-            <li>In GTA VI, where are the gas stations owned by the company whose Suffolk station has a grenade
-                on its roof in GTA IV?
-                    </li>
-                    <li>Who manufactures the Rumpo van?</li>
-                </ul>
-        <p class="small">Closed book fails all four. The cheap model with S1 gets the same answers as plain frontier
-            RAG, at
-            1.3–1.8× lower cost.</p>
-        <p style="margin-top:22px"><b>Then it's your turn.</b> Ask your own GTA VI question, and
-                    watch for spoilers.</p>
-    </section>
-
     <!-- ============ 30. Takeaways ============ -->
     <section class="slide">
         <h2>Takeaways</h2>
@@ -1391,7 +1380,7 @@ complex   0.04</pre>
             <li>Most RAG failures are <b>small judgment calls</b>. A <span class="s1">System 1</span> model makes
                 them cheaply, with probabilities.
             </li>
-            <li>On GTA VI questions neither model knew, the cheap model with S1 scored <b>89.5%</b> against 80.8%
+            <li>On GTA VI questions neither model knew, the cheap model with S1 scored <b>89%</b> against 81%
                 for the frontier model with plain RAG, at 30% lower cost.
             </li>
             <li>The gain came from a better index (S1 repair + enrich). The filter cut tokens and routing matched
