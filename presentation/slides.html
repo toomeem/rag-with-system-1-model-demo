@@ -642,7 +642,7 @@
         <p class="statement">The knowledge base: the GTA fan wiki, about 32,000 pages.</p>
         <div class="cols c3">
             <div class="card s1-edge"><h3>After the cutoff</h3>
-                <p>Released <b>Nov 19, 2026</b>, after every current model's training data.</p></div>
+                <p>Released <b>Nov 19, 2026</b>, after the training data of the models we tested.</p></div>
             <div class="card s1-edge"><h3>Wrong facts already learned</h3>
                 <p>Pre-release trailers and 2022 leaks <i>are</i> in training data, and often wrong.</p></div>
             <div class="card s1-edge"><h3>Easy to check</h3>
@@ -660,7 +660,7 @@
         <div class="cols">
             <div class="card">
                 <h3 class="badc">Frontier model (gpt-6.1-terra), closed book</h3>
-                <p>“Three.”</p>
+                <p>“I can’t reliably verify the number.”</p>
             </div>
             <div class="card">
                 <h3 class="good">The wiki says</h3>
@@ -805,7 +805,7 @@ Question: How many air ducts are on
 the Buffalo's front bumper in GTA VI?
 
 <span class="dim"># answer</span>
-One. Earlier versions had two [1].</pre>
+One air duct. [1]</pre>
             <div>
                 <ul>
                     <li><b>Citations</b> let a person check the answer.</li>
@@ -834,7 +834,7 @@ One. Earlier versions had two [1].</pre>
         <div class="card" style="max-width:760px">
             <div class="snippet">
                 <div class="snippet-path">Buffalo › Gallery › Images</div>
-                ### Images<br>*Grand Theft Auto IV* *Grand Theft Auto V* *Online* *Grand Theft Auto VI*
+                ### Images<br>*Grand Theft Auto IV* *Grand Theft Auto V*and *Online* *Grand Theft Auto VI*
             </div>
             <p class="small" style="margin:8px 0 0">A real chunk: image captions only, no content.</p>
         </div>
@@ -849,7 +849,7 @@ One. Earlier versions had two [1].</pre>
         <div class="card" style="max-width:760px">
             <div class="snippet">…The front bumper also now only has one air duct, instead of two…</div>
             <p class="small" style="margin:8px 0 0">Which game? The Buffalo page has a “Design” section for three
-                games, and all of them mention the front bumper.</p>
+                games, and this text doesn't say which one it is from.</p>
         </div>
     </section>
 
@@ -863,7 +863,7 @@ One. Earlier versions had two [1].</pre>
             <div class="card"><h3>Easy: “Who makes the Rumpo?”</h3>
                 <p>The frontier model is wasted on it.</p></div>
             <div class="card"><h3>Hard: a question that joins three pages</h3>
-                <p>The cheap model gets it wrong.</p></div>
+                <p>It may need a stronger model.</p></div>
         </div>
     </section>
 
@@ -930,14 +930,16 @@ to be answered from the pages of a wiki.
 Question: Who manufactures the Rumpo
 van in GTA VI?
 
-<span class="dim"># question for S1 (choice)</span>
+<span class="dim"># 1 of 2 questions (the other: task type)</span>
 How hard is the question to answer?
-  simple    One fact that a single
-            page states.
-  moderate  A few facts from one page,
-            or a value from a table.
-  complex   Facts from several pages
-            combined, or several steps.</pre>
+  simple    One fact that a single page
+            states.
+  moderate  A few facts from one page, or
+            a value read from a table or
+            an infobox.
+  complex   Facts from several pages have
+            to be combined or compared, or
+            the answer takes several steps.</pre>
             <div>
     <pre><span class="dim"># S1's answer</span>
 <span class="hl">simple    0.58</span>
@@ -966,7 +968,7 @@ complex   0.04</pre>
             <tr>
                 <td>Confidence</td>
                 <td>None, or a number the model makes up</td>
-                <td>A real probability you can set thresholds on and log</td>
+                <td>A probability for each answer, which you can set thresholds on and log</td>
             </tr>
         </table>
         <p class="small" style="margin-top:18px">The S1 model we used: <code>nace-ai/drex-max</code>, through
@@ -1158,7 +1160,7 @@ complex   0.04</pre>
     <section class="slide">
         <h2>How we measure</h2>
         <ul class="statement">
-            <li><b>150 questions</b> from the wiki, drafted by an LLM and checked by a person.</li>
+            <li><b>150 questions</b> from the wiki, drafted by an LLM. I checked 50 of them.</li>
             <li>The 45 questions either model got right from memory are left out of the headline, leaving
                 <b>105</b>.
             </li>
@@ -1218,7 +1220,9 @@ complex   0.04</pre>
                 <td class="num good">1.5 s faster</td>
             </tr>
         </table>
-        <p class="small" style="margin-top:18px">Cost counts every API call, the S1 calls included.</p>
+        <p class="small" style="margin-top:18px">Per-question cost counts every API call made to answer, the S1
+            calls included. Building the S1 index was a one-time extra $9.91 (113,666 S1 calls), not counted
+            here.</p>
     </section>
 
     <!-- ============ The two generators scored the same ============ -->
@@ -1372,7 +1376,9 @@ complex   0.04</pre>
                     </li>
                     <li>Who manufactures the Rumpo van?</li>
                 </ul>
-        <p class="small">Closed book fails all four. S1 gets the same answer as plain RAG, at 1.5–3.6× lower cost.</p>
+        <p class="small">Closed book fails all four. The cheap model with S1 gets the same answers as plain frontier
+            RAG, at
+            1.3–1.8× lower cost.</p>
         <p style="margin-top:22px"><b>Then it's your turn.</b> Ask your own GTA VI question, and
                     watch for spoilers.</p>
     </section>
@@ -1389,7 +1395,7 @@ complex   0.04</pre>
                 for the frontier model with plain RAG, at 30% lower cost.
             </li>
             <li>The gain came from a better index (S1 repair + enrich). The filter cut tokens and routing matched
-                random, because our two models scored the same.
+                random, likely because our two models scored the same.
             </li>
         </ul>
     </section>
