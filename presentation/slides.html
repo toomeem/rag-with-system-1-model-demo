@@ -71,15 +71,6 @@
             border-top: 1px solid var(--line);
         }
 
-        #progress {
-            position: absolute;
-            left: 0;
-            bottom: 0;
-            height: 3px;
-            background: var(--s1);
-            transition: width .2s;
-        }
-
         h1 {
             font-size: 54px;
             line-height: 1.1;
@@ -1394,7 +1385,6 @@ complex   0.04</pre>
         <h1 style="color:var(--s1)">Questions?</h1>
     </section>
 
-    <div id="progress"></div>
     <div id="footer">
         <span id="counter"></span>
     </div>
@@ -1560,8 +1550,7 @@ complex   0.04</pre>
     function renderSlide(index) {
         current = clampIndex(index);
         slides.forEach((slide, i) => slide.classList.toggle("active", i === current));
-        document.getElementById("counter").textContent = `${current + 1} / ${slides.length}`;
-        document.getElementById("progress").style.width = `${((current + 1) / slides.length) * 100}%`;
+        document.getElementById("counter").textContent = `${current + 1}`;
         history.replaceState(null, "", `#${current + 1}`);
     }
 
