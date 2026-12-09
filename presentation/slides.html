@@ -668,8 +668,8 @@
                 <p class="small">gta.wiki/w/Buffalo › Design › Grand Theft Auto VI</p>
             </div>
         </div>
-        <div class="callout">Closed-book accuracy on our question set: cheap model (gpt-6-luna) <b>23%</b> ·
-            frontier model (gpt-6.1-terra) <b>22%</b></div>
+        <div class="callout">Closed-book accuracy on our 128 answerable questions: cheap model (gpt-6-luna)
+            <b>16%</b> · frontier model (gpt-6.1-terra) <b>10%</b></div>
     </section>
 
     <!-- ============ 8. Chunking ============ -->
@@ -726,9 +726,9 @@
 
     <!-- ============ Vector arithmetic ============ -->
     <section class="slide">
-        <h2>man + crown = king</h2>
+        <h2>king − man + woman = queen</h2>
         <div class="cols" style="align-items:center">
-            <svg aria-label="Toy picture: man is [1, 1]. Adding crown, [1, 3], lands on [2, 4], the same point as the arrow straight to king. The same crown step takes woman, [5, 1], to queen, [6, 4]."
+            <svg aria-label="Toy picture: the step from man [1, 1] to king [2, 4] is king minus man, [1, 3]. Adding that same step to woman [5, 1] lands on [6, 4], which is queen."
                  role="img" viewBox="0 0 520 420" width="100%">
                 <defs>
                     <marker id="vec-arrow-gray" markerHeight="6" markerWidth="6" orient="auto" refX="9" refY="5"
@@ -764,14 +764,14 @@
                 <text fill="#ececec" font-size="20" font-weight="600" text-anchor="middle" x="444" y="104">queen [6,
                     4]
                 </text>
-                <text fill="#e76624" font-size="20" font-weight="600" x="164" y="236">+ crown</text>
-                <text fill="#e76624" font-size="20" font-weight="600" x="420" y="236">+ crown</text>
+                <text fill="#e76624" font-size="20" font-weight="600" x="164" y="236">king − man</text>
+                <text fill="#e76624" font-size="20" font-weight="600" x="420" y="236">+ [1, 3]</text>
             </svg>
             <div>
                 <ul class="statement">
-                    <li>man [1, 1] + crown [1, 3] = [2, 4]</li>
-                    <li>That is exactly where the arrow to <b>king</b> ends.</li>
-                    <li>The same crown step takes <b>woman</b> to <b>queen</b>.</li>
+                    <li>king [2, 4] − man [1, 1] = [1, 3]: the “royal” step.</li>
+                    <li>woman [5, 1] + [1, 3] = [6, 4]</li>
+                    <li>That is exactly where <b>queen</b> sits.</li>
                 </ul>
             </div>
         </div>
@@ -920,6 +920,36 @@ One. Earlier versions had two [1].</pre>
         </ul>
     </section>
 
+    <!-- ============ One real S1 call ============ -->
+    <section class="slide">
+        <h2>One real S1 call</h2>
+        <div class="cols">
+    <pre><span class="dim"># input</span>
+A question about Grand Theft Auto VI,
+to be answered from the pages of a wiki.
+
+Question: Who manufactures the Rumpo
+van in GTA VI?
+
+<span class="dim"># question for S1 (choice)</span>
+How hard is the question to answer?
+  simple    One fact that a single
+            page states.
+  moderate  A few facts from one page,
+            or a value from a table.
+  complex   Facts from several pages
+            combined, or several steps.</pre>
+            <div>
+    <pre><span class="dim"># S1's answer</span>
+<span class="hl">simple    0.58</span>
+moderate  0.38
+complex   0.04</pre>
+                <p style="margin-top:22px">Code reads the top answer: <b>simple → cheap model</b>.</p>
+                <p class="small">No text to parse. 301 input tokens, 0.15 s, $0.00002.</p>
+            </div>
+        </div>
+    </section>
+
     <!-- ============ 15. Why not just ask an LLM ============ -->
     <section class="slide">
         <h2>Why not just ask the frontier model to judge?</h2>
@@ -939,19 +969,34 @@ One. Earlier versions had two [1].</pre>
                 <td>None, or a number the model makes up</td>
                 <td>A real probability you can set thresholds on and log</td>
             </tr>
+        </table>
+        <p class="small" style="margin-top:18px">The S1 model we used: <code>nace-ai/drex-max</code>, through
+            OpenRouter.</p>
+    </section>
+
+    <!-- ============ S1 cost and latency ============ -->
+    <section class="slide">
+        <h2>S1 calls are cheap and quick</h2>
+        <table>
+            <tr>
+                <th style="width:20%"></th>
+                <th style="width:38%">Frontier model</th>
+                <th class="s1">Decision model (S1)</th>
+            </tr>
             <tr>
                 <td>Cost</td>
-                <td>About $1.44 per 1,000 calls (gpt-6.1-terra writing our answers)</td>
-                <td><b>$0.02 (route) to $0.26 (filter) per 1,000 calls</b> in our runs</td>
+                <td>$1.44 per 1,000 calls</td>
+                <td><b>$0.02 (route) to $0.28 (filter) per 1,000 calls</b></td>
             </tr>
             <tr>
                 <td>Latency</td>
                 <td>p50 2.3 s</td>
-                <td>p50 0.24 s (route) · 1.0 s (filter)</td>
+                <td>p50 0.24 s (route) · 0.51 s (filter)</td>
             </tr>
         </table>
-        <p class="small" style="margin-top:18px">The S1 model we used: <code>nace-ai/drex-max</code>, through
-            OpenRouter.</p>
+        <p class="small" style="margin-top:18px">Measured in our runs. The frontier column is gpt-6.1-terra
+            <b>writing answers</b>, not judging: we didn't run it as a judge, so this is a rough comparison, not the
+            same task.</p>
     </section>
 
     <!-- ============ 16. RAG level 2 ============ -->
@@ -1074,6 +1119,12 @@ One. Earlier versions had two [1].</pre>
             <span class="arrow">or</span>
             <div class="step">complex → frontier model</div>
         </div>
+        <p class="statement">Pay for the frontier model only on the questions S1 calls hard.</p>
+    </section>
+
+    <!-- ============ S1 router examples ============ -->
+    <section class="slide">
+        <h2>S1 router on two real questions</h2>
         <table>
             <tr>
                 <th style="width:56%">Question (from our set)</th>
@@ -1093,9 +1144,15 @@ One. Earlier versions had two [1].</pre>
                 <td>frontier</td>
             </tr>
         </table>
-        <div class="callout">The fair test: does it beat sending the same share of questions to the frontier model
-            <b>at random</b>?
-        </div>
+        <p class="small" style="margin-top:18px">Both calls were close. Across the whole question set, S1's top
+            answer had a median probability of 0.63.</p>
+    </section>
+
+    <!-- ============ Router: the fair test ============ -->
+    <section class="slide">
+        <h2>The fair test for a router</h2>
+        <p class="statement">S1 sent 23% of questions to the frontier model.</p>
+        <p class="statement">Does it beat sending the same 23% <b>at random</b>?</p>
     </section>
 
     <!-- ============ 23. How we measure ============ -->
@@ -1103,30 +1160,171 @@ One. Earlier versions had two [1].</pre>
         <h2>How we measure</h2>
         <ul class="statement">
             <li><b>150 questions</b> from the wiki, drafted by an LLM and checked by a person.</li>
-            <li>Questions a model already answers from memory are left out of the headline.</li>
+            <li>The 45 questions either model got right from memory are left out of the headline, leaving
+                <b>105</b>.
+            </li>
             <li>An LLM judge from a different model family grades each answer against a reference.</li>
             <li>Each setup runs 3 times, with confidence intervals.</li>
             <li><b>Models:</b> cheap gpt-6-luna, frontier gpt-6.1-terra, judge Claude Haiku 5.5.</li>
         </ul>
+        <p class="small">The 45 include all 22 unanswerable questions: “not covered” is the right answer with or
+            without retrieval.</p>
     </section>
 
-    <!-- ============ 26. Headline ============ -->
+    <!-- ============ 26. Headline: accuracy ============ -->
     <section class="slide">
-        <h2>Headline: quality kept, cost saved</h2>
+        <h2>Headline: the cheap model with S1 scored higher</h2>
         <div class="tiles" style="grid-template-columns:1fr 1fr;margin-top:10px">
             <div class="tile" style="border-left:4px solid var(--rag)">
                 <div class="lbl"><b>Frontier model + RAG</b> · no S1</div>
-                <div class="big" style="font-size:72px">84%</div>
-                <div class="lbl">95% CI 79–89 · $0.0027 per question · p50 4.0 s</div>
+                <div class="big" style="font-size:72px">80.8%</div>
+                <div class="lbl">95% CI 74–87</div>
             </div>
             <div class="tile" style="border-left:4px solid var(--s1)">
                 <div class="lbl"><b>Cheap model + RAG + S1</b> · every S1 helper</div>
-                <div class="big" style="font-size:72px">90%</div>
-                <div class="lbl">95% CI 86–93 · $0.0019 per question · p50 2.6 s</div>
+                <div class="big" style="font-size:72px">89.5%</div>
+                <div class="lbl">95% CI 85–94</div>
             </div>
         </div>
-        <p class="statement" style="margin-top:34px">The cheap model with S1 scored 6 points higher, for <b>30%
-            less</b> per question.</p>
+        <p class="statement" style="margin-top:34px">On the 105 questions neither model knew, that is <b>about 9
+            points</b> higher.</p>
+    </section>
+
+    <!-- ============ Headline: cost and latency ============ -->
+    <section class="slide">
+        <h2>…and it was cheaper and faster</h2>
+        <table style="max-width:980px">
+            <tr>
+                <th style="width:34%"></th>
+                <th class="num">Frontier + RAG</th>
+                <th class="num s1">Cheap + RAG + S1</th>
+                <th class="num">Change</th>
+            </tr>
+            <tr>
+                <td>Cost per question</td>
+                <td class="num">$0.0028</td>
+                <td class="num">$0.0019</td>
+                <td class="num good">30% less</td>
+            </tr>
+            <tr>
+                <td>Latency, p50</td>
+                <td class="num">4.0 s</td>
+                <td class="num">2.7 s</td>
+                <td class="num good">1.3 s faster</td>
+            </tr>
+            <tr>
+                <td>Latency, p95</td>
+                <td class="num">6.4 s</td>
+                <td class="num">4.9 s</td>
+                <td class="num good">1.5 s faster</td>
+            </tr>
+        </table>
+        <p class="small" style="margin-top:18px">Cost counts every API call, the S1 calls included.</p>
+    </section>
+
+    <!-- ============ The two generators scored the same ============ -->
+    <section class="slide">
+        <h2>The frontier model added nothing here</h2>
+        <p class="statement">Same plain RAG pipeline, only the model that writes the answer changed:</p>
+        <div class="tiles" style="grid-template-columns:1fr 1fr">
+            <div class="tile" style="border-left:4px solid var(--rag)">
+                <div class="lbl">Cheap model (gpt-6-luna)</div>
+                <div class="big">81.0%</div>
+            </div>
+            <div class="tile" style="border-left:4px solid var(--rag)">
+                <div class="lbl">Frontier model (gpt-6.1-terra)</div>
+                <div class="big">80.8%</div>
+            </div>
+        </div>
+        <div class="callout">So the S1 pipeline didn't beat a stronger model. Its 9 points came from a better index
+            (S1 repair + enrich).
+        </div>
+    </section>
+
+    <!-- ============ Cost vs accuracy ============ -->
+    <section class="slide">
+        <h2>The index build moved accuracy. Nothing else did.</h2>
+        <div class="diagram-key" style="font-size:18px;margin:0 0 8px">
+            <span><span class="key-swatch" style="background:var(--rag);border-color:var(--rag);border-radius:50%;width:16px;height:16px"></span>index built without S1</span>
+            <span><span class="key-swatch" style="background:var(--s1);border-color:var(--s1);border-radius:50%;width:16px;height:16px"></span>index built with S1 repair + enrich</span>
+            <span>One point per setup, 105 questions</span>
+        </div>
+        <svg aria-label="Cost per question against accuracy for each pipeline, on 105 questions. The seven arms built without S1 repair and enrich sit near 81% whatever they cost. The three built with it sit near 90%." role="img" viewBox="0 0 1100 480" width="100%">
+        <path d="M100 364.3 H1060" stroke="#2c313b"/>
+        <text fill="#a3a8b3" font-size="18" text-anchor="end" x="90" y="370.3">80%</text>
+        <path d="M100 225.0 H1060" stroke="#2c313b"/>
+        <text fill="#a3a8b3" font-size="18" text-anchor="end" x="90" y="231.0">85%</text>
+        <path d="M100 85.7 H1060" stroke="#2c313b"/>
+        <text fill="#a3a8b3" font-size="18" text-anchor="end" x="90" y="91.7">90%</text>
+        <text fill="#a3a8b3" font-size="18" text-anchor="middle" x="260.0" y="448">$0.0015</text>
+        <text fill="#a3a8b3" font-size="18" text-anchor="middle" x="526.7" y="448">$0.0020</text>
+        <text fill="#a3a8b3" font-size="18" text-anchor="middle" x="793.3" y="448">$0.0025</text>
+        <text fill="#a3a8b3" font-size="18" text-anchor="middle" x="1060.0" y="448">$0.0030</text>
+        <path d="M100 420 H1060" stroke="#a3a8b3"/>
+        <text fill="#a3a8b3" font-size="18" text-anchor="middle" x="580.0" y="476">cost per question</text>
+        <text fill="#a3a8b3" font-size="18" x="100" y="20">accuracy</text>
+        <text fill="#a3a8b3" font-size="18" text-anchor="middle" x="432.0" y="402">Cheap + filter, and the three routing arms</text>
+        <circle cx="926.7" cy="342.0" r="9" fill="#338ced" stroke="#16191f" stroke-width="2"><title>Frontier, plain RAG: 80.8% at $0.00275 per question</title></circle>
+        <text fill="#ececec" font-size="19" font-weight="600" text-anchor="middle" x="926.7" y="320.0">Frontier, plain RAG</text>
+        <circle cx="228.0" cy="336.4" r="9" fill="#338ced" stroke="#16191f" stroke-width="2"><title>Cheap, plain RAG: 81.0% at $0.00144 per question</title></circle>
+        <text fill="#ececec" font-size="19" font-weight="600" text-anchor="start" x="218.0" y="370.4">Cheap, plain RAG</text>
+        <circle cx="318.7" cy="333.6" r="9" fill="#338ced" stroke="#16191f" stroke-width="2"><title>Cheap + filter: 81.1% at $0.00161 per question</title></circle>
+        <circle cx="734.7" cy="342.0" r="9" fill="#338ced" stroke="#16191f" stroke-width="2"><title>Frontier + filter: 80.8% at $0.00239 per question</title></circle>
+        <text fill="#ececec" font-size="19" font-weight="600" text-anchor="middle" x="734.7" y="320.0">Frontier + filter</text>
+        <circle cx="409.3" cy="333.6" r="9" fill="#338ced" stroke="#16191f" stroke-width="2"><title>Random routing: 81.1% at $0.00178 per question</title></circle>
+        <circle cx="478.7" cy="342.0" r="9" fill="#338ced" stroke="#16191f" stroke-width="2"><title>S1 routing: 80.8% at $0.00191 per question</title></circle>
+        <circle cx="521.3" cy="350.4" r="9" fill="#338ced" stroke="#16191f" stroke-width="2"><title>Oracle routing: 80.5% at $0.00199 per question</title></circle>
+        <circle cx="382.7" cy="99.6" r="9" fill="#e76624" stroke="#16191f" stroke-width="2"><title>Cheap + repair &amp; enrich: 89.5% at $0.00173 per question</title></circle>
+        <text fill="#ececec" font-size="19" font-weight="600" text-anchor="end" x="366.7" y="105.6">Cheap + repair &amp; enrich</text>
+        <circle cx="484.0" cy="99.6" r="9" fill="#e76624" stroke="#16191f" stroke-width="2"><title>Cheap + every S1 helper: 89.5% at $0.00192 per question</title></circle>
+        <text fill="#ececec" font-size="19" font-weight="600" text-anchor="start" x="476.0" y="135.6">Cheap + every S1 helper</text>
+        <circle cx="644.0" cy="80.1" r="9" fill="#e76624" stroke="#16191f" stroke-width="2"><title>Every S1 helper + S1 routing: 90.2% at $0.00222 per question</title></circle>
+        <text fill="#ececec" font-size="19" font-weight="600" text-anchor="start" x="660.0" y="86.1">Every S1 helper + S1 routing</text>
+        </svg>
+    </section>
+
+    <!-- ============ Accuracy by category ============ -->
+    <section class="slide">
+        <h2>The gain is in lookups and multi-step questions</h2>
+        <div class="diagram-key" style="font-size:18px;margin:0 0 8px">
+            <span><span class="key-swatch" style="background:var(--rag);border-color:var(--rag)"></span>Frontier model + RAG, no S1</span>
+            <span><span class="key-swatch" style="background:var(--s1);border-color:var(--s1)"></span>Cheap model + RAG + every S1 helper</span>
+        </div>
+        <svg aria-label="Accuracy by question category on 105 questions, frontier model with plain RAG against the cheap model with every S1 helper: lookup 79 vs 93, multi-step 73 vs 80, table 92 vs 95, distractor trap 96 vs 97." role="img" viewBox="0 0 1100 450" width="100%">
+        <path d="M100 292.5 H1060" stroke="#2c313b"/>
+        <text fill="#a3a8b3" font-size="18" text-anchor="end" x="90" y="298.5">25%</text>
+        <path d="M100 205.0 H1060" stroke="#2c313b"/>
+        <text fill="#a3a8b3" font-size="18" text-anchor="end" x="90" y="211.0">50%</text>
+        <path d="M100 117.5 H1060" stroke="#2c313b"/>
+        <text fill="#a3a8b3" font-size="18" text-anchor="end" x="90" y="123.5">75%</text>
+        <path d="M100 30.0 H1060" stroke="#2c313b"/>
+        <text fill="#a3a8b3" font-size="18" text-anchor="end" x="90" y="36.0">100%</text>
+        <path d="M134.0 380 V107.5 Q134.0 103.5 138.0 103.5 H214.0 Q218.0 103.5 218.0 107.5 V380 Z" fill="#338ced"><title>Lookup, Frontier, plain RAG: 79%</title></path>
+        <text fill="#ececec" font-size="20" font-weight="600" text-anchor="middle" x="176.0" y="93.5">79</text>
+        <path d="M222.0 380 V58.5 Q222.0 54.5 226.0 54.5 H302.0 Q306.0 54.5 306.0 58.5 V380 Z" fill="#e76624"><title>Lookup, Cheap + every S1 helper: 93%</title></path>
+        <text fill="#ececec" font-size="20" font-weight="600" text-anchor="middle" x="264.0" y="44.5">93</text>
+        <text fill="#ececec" font-size="20" text-anchor="middle" x="220.0" y="410">Lookup</text>
+        <text fill="#a3a8b3" font-size="16" text-anchor="middle" x="220.0" y="432">43 questions</text>
+        <path d="M374.0 380 V128.5 Q374.0 124.5 378.0 124.5 H454.0 Q458.0 124.5 458.0 128.5 V380 Z" fill="#338ced"><title>Multi-step, Frontier, plain RAG: 73%</title></path>
+        <text fill="#ececec" font-size="20" font-weight="600" text-anchor="middle" x="416.0" y="114.5">73</text>
+        <path d="M462.0 380 V104.0 Q462.0 100.0 466.0 100.0 H542.0 Q546.0 100.0 546.0 104.0 V380 Z" fill="#e76624"><title>Multi-step, Cheap + every S1 helper: 80%</title></path>
+        <text fill="#ececec" font-size="20" font-weight="600" text-anchor="middle" x="504.0" y="90.0">80</text>
+        <text fill="#ececec" font-size="20" text-anchor="middle" x="460.0" y="410">Multi-step</text>
+        <text fill="#a3a8b3" font-size="16" text-anchor="middle" x="460.0" y="432">35 questions</text>
+        <path d="M614.0 380 V62.0 Q614.0 58.0 618.0 58.0 H694.0 Q698.0 58.0 698.0 62.0 V380 Z" fill="#338ced"><title>Table, Frontier, plain RAG: 92%</title></path>
+        <text fill="#ececec" font-size="20" font-weight="600" text-anchor="middle" x="656.0" y="48.0">92</text>
+        <path d="M702.0 380 V51.5 Q702.0 47.5 706.0 47.5 H782.0 Q786.0 47.5 786.0 51.5 V380 Z" fill="#e76624"><title>Table, Cheap + every S1 helper: 95%</title></path>
+        <text fill="#ececec" font-size="20" font-weight="600" text-anchor="middle" x="744.0" y="37.5">95</text>
+        <text fill="#ececec" font-size="20" text-anchor="middle" x="700.0" y="410">Table</text>
+        <text fill="#a3a8b3" font-size="16" text-anchor="middle" x="700.0" y="432">14 questions</text>
+        <path d="M854.0 380 V48.0 Q854.0 44.0 858.0 44.0 H934.0 Q938.0 44.0 938.0 48.0 V380 Z" fill="#338ced"><title>Distractor trap, Frontier, plain RAG: 96%</title></path>
+        <text fill="#ececec" font-size="20" font-weight="600" text-anchor="middle" x="896.0" y="34.0">96</text>
+        <path d="M942.0 380 V44.5 Q942.0 40.5 946.0 40.5 H1022.0 Q1026.0 40.5 1026.0 44.5 V380 Z" fill="#e76624"><title>Distractor trap, Cheap + every S1 helper: 97%</title></path>
+        <text fill="#ececec" font-size="20" font-weight="600" text-anchor="middle" x="984.0" y="30.5">97</text>
+        <text fill="#ececec" font-size="20" text-anchor="middle" x="940.0" y="410">Distractor trap</text>
+        <text fill="#a3a8b3" font-size="16" text-anchor="middle" x="940.0" y="432">13 questions</text>
+        <path d="M100 380 H1060" stroke="#a3a8b3"/>
+        </svg>
     </section>
 
     <!-- ============ 27. Per-study ============ -->
@@ -1135,20 +1333,22 @@ One. Earlier versions had two [1].</pre>
         <div class="tiles" style="margin-top:20px">
             <div class="tile" style="border-left:4px solid var(--s1)">
                 <h3>Filter</h3>
-                <div class="big" style="font-size:56px">−67%</div>
-                <div class="lbl">text sent to the LLM</div>
+                <div class="big" style="font-size:56px">−65%</div>
+                <div class="lbl">text sent to the LLM · accuracy unchanged (+0.1 pts)</div>
             </div>
             <div class="tile" style="border-left:4px solid var(--s1)">
                 <h3>Routing</h3>
                 <div class="big" style="font-size:56px">≈ random</div>
-                <div class="lbl">−0.1 pts vs. random routing · 22% cheaper than always using the frontier model</div>
+                <div class="lbl">−0.3 pts vs. random routing · 20% cheaper than always using the frontier model</div>
             </div>
             <div class="tile" style="border-left:4px solid var(--s1)">
                 <h3>Repair + enrich</h3>
-                <div class="big" style="font-size:56px">+5.7 pts</div>
-                <div class="lbl">accuracy (83.8% → 89.4%)</div>
+                <div class="big" style="font-size:56px">+8.5 pts</div>
+                <div class="lbl">accuracy (81.0% → 89.5%)</div>
             </div>
         </div>
+        <p class="small" style="margin-top:22px">Each study changes one S1 job and holds the rest fixed. 105
+            questions.</p>
     </section>
 
     <!-- ============ Demo questions ============ -->
@@ -1175,8 +1375,11 @@ One. Earlier versions had two [1].</pre>
             <li>Most RAG failures are <b>small judgment calls</b>. A <span class="s1">System 1</span> model makes
                 them cheaply, with probabilities.
             </li>
-            <li>On GTA VI, the cheap model with S1 scored <b>90%</b> against 84% for the frontier model with plain
-                RAG, at 30% lower cost.
+            <li>On GTA VI questions neither model knew, the cheap model with S1 scored <b>89.5%</b> against 80.8%
+                for the frontier model with plain RAG, at 30% lower cost.
+            </li>
+            <li>The gain came from a better index (S1 repair + enrich). The filter cut tokens and routing matched
+                random, because our two models scored the same.
             </li>
         </ul>
     </section>
