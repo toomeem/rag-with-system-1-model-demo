@@ -79,10 +79,10 @@ def read_repair(path: Path, chunk_id: str) -> Repair | None:
         row = connection.execute(
             f"""
             SELECT {_COLUMNS} FROM chunk_lineage
-            WHERE chunk_id = ? OR result_ids LIKE ?
+            WHERE chunk_id = ? OR EXISTS (SELECT 1 FROM json_each(result_ids) WHERE value = ?)
             ORDER BY chunk_id = ? DESC, position
             """,
-            (chunk_id, f'%"{chunk_id}"%', chunk_id),
+            (chunk_id, chunk_id, chunk_id),
         ).fetchone()
     return None if row is None else _repair(row)
 

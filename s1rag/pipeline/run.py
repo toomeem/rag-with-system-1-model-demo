@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, closing, contextmanager
 from dataclasses import dataclass
-from typing import assert_never
+from typing import Protocol, TypedDict, assert_never
 
+import httpx
 from openai import OpenAI
 from qdrant_client import QdrantClient
 
@@ -65,15 +66,16 @@ def passage(chunk: RetrievedChunk) -> str:
 class QueryClients:
     qdrant: QdrantClient
     embedder: OpenAI
+    reranker: httpx.Client | None = None
 
 
 @contextmanager
 def open_query_clients(settings: Settings) -> Iterator[QueryClients]:
-    qdrant = open_qdrant(settings)
-    try:
-        yield QueryClients(qdrant=qdrant, embedder=open_embedding_client(settings))
-    finally:
-        qdrant.close()
+    with ExitStack() as stack:
+        qdrant = stack.enter_context(closing(open_qdrant(settings)))
+        embedder = stack.enter_context(closing(open_embedding_client(settings)))
+        reranker = stack.enter_context(httpx.Client())
+        yield QueryClients(qdrant=qdrant, embedder=embedder, reranker=reranker)
 
 
 def answer(
@@ -140,7 +142,7 @@ def _answer_from_index(
         sample: int | None,
 ) -> tuple[Answer, list[TraceStep]]:
     candidates, retrieve_step = _retrieve_step(question, settings, clients)
-    sources, rerank_step = _rerank_step(question, settings, candidates)
+    sources, rerank_step = _rerank_step(question, settings, candidates, clients.reranker)
     steps: list[TraceStep] = [retrieve_step, rerank_step]
     if arm.filter:
         filtering, filter_step = _filter_step(question, settings, sources)
@@ -154,17 +156,33 @@ def _answer_from_index(
     return result, [*steps, context_step, generate_step]
 
 
-def _call_fields(call: object, **overrides: object) -> dict[str, object]:
-    fields: dict[str, object] = {
-        "model": call.model,  # type: ignore[attr-defined]
-        "cached": getattr(call, "cached", False),
-        "input_tokens": getattr(call, "input_tokens", getattr(call, "tokens", 0)),
-        "output_tokens": getattr(call, "output_tokens", 0),
-        "cost_usd": call.cost_usd,  # type: ignore[attr-defined]
-        "latency_s": getattr(call, "latency_s", 0.0),
+class _CallStats(Protocol):
+    model: str
+    input_tokens: int
+    output_tokens: int
+    cost_usd: float
+    latency_s: float
+    cached: bool
+
+
+class _StepStats(TypedDict):
+    model: str
+    cached: bool
+    input_tokens: int
+    output_tokens: int
+    cost_usd: float
+    latency_s: float
+
+
+def _call_stats(call: _CallStats) -> _StepStats:
+    return {
+        "model": call.model,
+        "cached": call.cached,
+        "input_tokens": call.input_tokens,
+        "output_tokens": call.output_tokens,
+        "cost_usd": call.cost_usd,
+        "latency_s": call.latency_s,
     }
-    fields.update(overrides)
-    return fields
 
 
 def _s1_route_step(question: str, settings: Settings) -> S1RouteStep:
@@ -173,7 +191,7 @@ def _s1_route_step(question: str, settings: Settings) -> S1RouteStep:
         generator=generator_for(route_decision),
         decision=route_decision,
         prompt_version=route.PROMPT_VERSION,
-        **_call_fields(call),
+        **_call_stats(call),
     )
 
 
@@ -188,8 +206,12 @@ def _retrieve_step(
         dense_k=settings.retrieval.dense_k,
         sparse_k=settings.retrieval.sparse_k,
         chunks=[RetrievedRecord(id=chunk.id, url=chunk.url, score=chunk.score) for chunk in candidates],
+        model=embedding.usage.model,
+        cached=embedding.cached,
+        input_tokens=embedding.usage.tokens,
+        cost_usd=embedding.usage.cost_usd,
         # The embedding's latency is the first call's, so a cached embedding does not make the step look faster.
-        **_call_fields(embedding.usage, cached=embedding.cached, latency_s=embedding.latency_s + search_s),
+        latency_s=embedding.latency_s + search_s,
     )
     return candidates, step
 
@@ -198,14 +220,19 @@ def _rerank_step(
         question: str,
         settings: Settings,
         candidates: list[RetrievedChunk],
+        reranker: httpx.Client | None,
 ) -> tuple[list[RerankedChunk], RerankStep]:
-    reranking = request_rerank(settings, question, candidates)
+    reranking = request_rerank(settings, question, candidates, client=reranker)
     step = RerankStep(
         candidate_ids=[chunk.id for chunk in candidates],
         keep=settings.reranker.keep,
         chunks=[_source_record(ranked) for ranked in reranking.chunks],
+        model=reranking.model,
+        cached=reranking.cached,
+        input_tokens=reranking.tokens,
+        cost_usd=reranking.cost_usd,
         # From the call, not a wall clock, so a cached reranking reports the latency it first took.
-        **_call_fields(reranking),
+        latency_s=reranking.latency_s,
     )
     return reranking.chunks, step
 
@@ -240,7 +267,7 @@ def _filter_step(
             for chunk in filtering.chunks
         ],
         # From the call, not a wall clock, so cached verdicts report the latency they first took.
-        **_call_fields(filtering),
+        **_call_stats(filtering),
     )
     return filtering, step
 
@@ -283,5 +310,5 @@ def _generation_record(prompt_version: str, result: Answer, completion: Completi
         answer=result.text,
         citations=list(result.citations),
         not_covered=result.not_covered,
-        **_call_fields(completion),
+        **_call_stats(completion),
     )

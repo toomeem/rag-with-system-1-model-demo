@@ -130,6 +130,8 @@ def _request_completion(
     text = response.choices[0].message.content
     if not text:
         raise RuntimeError(f"{spec.model} returned no text")
+    if response.usage is None:
+        raise RuntimeError(f"{spec.model} returned no usage")
     return Completion(
         text=text,
         model=spec.model,
@@ -150,6 +152,8 @@ def decide(
     started = time.perf_counter()
     response = _request_decision(settings, spec, input_text, questions)
     latency_s = time.perf_counter() - started
+    if response.usage is None:
+        raise RuntimeError(f"{spec.model} returned no usage")
     return Decision(
         answers=read_decision_answers(response),
         model=spec.model,

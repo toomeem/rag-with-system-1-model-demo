@@ -40,7 +40,13 @@ class Reranking:
     cached: bool
 
 
-def request_rerank(settings: Settings, question: str, candidates: list[RetrievedChunk]) -> Reranking:
+def request_rerank(
+        settings: Settings,
+        question: str,
+        candidates: list[RetrievedChunk],
+        *,
+        client: httpx.Client | None = None,
+) -> Reranking:
     """Score every candidate against the question and keep the top reranker.keep.
 
     Calls the API only when the cache has no response for this model, keep count, question and candidate list,
@@ -56,7 +62,7 @@ def request_rerank(settings: Settings, question: str, candidates: list[Retrieved
         keep,
         question,
         documents,
-        lambda: timed(lambda: _post_with_retries(settings, payload)),
+        lambda: timed(lambda: _post_with_retries(settings, payload, client=client)),
     )
     return read_reranking(body, candidates, model, latency_s, cached=cached)
 
@@ -101,12 +107,18 @@ class _TransientRerankError(RuntimeError):
     pass
 
 
-def _post_with_retries(settings: Settings, payload: dict[str, object]) -> dict[str, object]:
+def _post_with_retries(
+        settings: Settings,
+        payload: dict[str, object],
+        *,
+        client: httpx.Client | None = None,
+) -> dict[str, object]:
     defaults = settings.models.defaults
     headers = {"Authorization": f"Bearer {settings.api_key(settings.reranker.provider)}"}
+    post = client.post if client is not None else httpx.post
 
     def post_once() -> dict[str, object]:
-        response = httpx.post(RERANK_URL, json=payload, headers=headers, timeout=defaults.timeout_s)
+        response = post(RERANK_URL, json=payload, headers=headers, timeout=defaults.timeout_s)
         if response.is_success:
             return response.json()
         message = f"rerank request failed ({response.status_code}): {response.text[:500]}"

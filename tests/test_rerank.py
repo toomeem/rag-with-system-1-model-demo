@@ -123,6 +123,14 @@ class RequestRerankTests(unittest.TestCase):
         self.assertEqual(post.call_count, 2)
         self.assertFalse(reranking.cached)
 
+    def test_uses_provided_httpx_client_when_given(self) -> None:
+        client = httpx.Client(transport=httpx.MockTransport(lambda _request: _ok()))
+        self.addCleanup(client.close)
+        with patch("s1rag.pipeline.rerank.httpx.post") as module_post:
+            reranking = request_rerank(self.settings, "Who is Lucia?", self.candidates, client=client)
+        module_post.assert_not_called()
+        self.assertEqual([ranked.chunk.id for ranked in reranking.chunks], ["c", "a"])
+
 
 if __name__ == "__main__":
     unittest.main()

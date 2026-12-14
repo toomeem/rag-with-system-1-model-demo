@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Protocol
 
-from qdrant_client import QdrantClient
+from qdrant_client import QdrantClient, models
 
 from s1rag.config import Settings
 from s1rag.ingest.index import COLLECTION_NAME, DENSE_VECTOR, SPARSE_VECTOR, sparse_term_vector
@@ -66,25 +66,24 @@ def retrieve_chunks(
         query_vector: list[float],
 ) -> list[RetrievedChunk]:
     """Search the dense index with the question's embedding and the sparse one with its terms, then fuse the lists."""
-    dense_points = _search(qdrant, query_vector, DENSE_VECTOR, settings.retrieval.dense_k)
-    sparse_points = _search(
-        qdrant,
-        sparse_term_vector(question),
-        SPARSE_VECTOR,
-        settings.retrieval.sparse_k,
-    )
-    return merge_hits(dense_points, sparse_points)
-
-
-def _search(qdrant: QdrantClient, query: object, using: str, limit: int) -> list[_Point]:
-    found = qdrant.query_points(
+    dense_response, sparse_response = qdrant.query_batch_points(
         collection_name=COLLECTION_NAME,
-        query=query,
-        using=using,
-        limit=limit,
-        with_payload=True,
+        requests=[
+            models.QueryRequest(
+                query=query_vector,
+                using=DENSE_VECTOR,
+                limit=settings.retrieval.dense_k,
+                with_payload=True,
+            ),
+            models.QueryRequest(
+                query=sparse_term_vector(question),
+                using=SPARSE_VECTOR,
+                limit=settings.retrieval.sparse_k,
+                with_payload=True,
+            ),
+        ],
     )
-    return list(found.points)
+    return merge_hits(list(dense_response.points), list(sparse_response.points))
 
 
 def _points_by_id(dense_points: list[_Point], sparse_points: list[_Point]) -> dict[str, _Point]:

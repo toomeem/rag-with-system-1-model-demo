@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import random
 import threading
 import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
+from weakref import WeakKeyDictionary
 
 import openai
 
@@ -67,27 +69,43 @@ def embed_texts(
 
 
 class _Pace:
-    """Thread-safe shared backoff gap across concurrent embedding workers."""
+    """Thread-safe shared backoff timestamp across concurrent workers using one client."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._gap_s = 0.0
+        self._next_allowed_at = 0.0
 
     def wait(self) -> None:
         with self._lock:
-            gap = self._gap_s
-        if gap <= 0:
-            return
-        if gap >= 1:
-            print(f"embedding rate limit; waiting {gap:.1f}s", flush=True)
-        time.sleep(gap)
+            delay = self._next_allowed_at - time.monotonic()
+            if delay <= 0:
+                return
+            # Stagger concurrent waiters so they do not all wake and hit 429 together.
+            jitter = random.uniform(0.0, min(1.0, delay * 0.25))
+        if delay >= 1:
+            print(f"embedding rate limit; waiting {delay:.1f}s", flush=True)
+        time.sleep(delay + jitter)
 
-    def set_gap(self, gap_s: float) -> None:
+    def push_back(self, delay_s: float) -> None:
         with self._lock:
-            self._gap_s = gap_s
+            self._next_allowed_at = max(self._next_allowed_at, time.monotonic() + delay_s)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._next_allowed_at = 0.0
 
 
-_PACE = _Pace()
+_PACES: WeakKeyDictionary[object, _Pace] = WeakKeyDictionary()
+_PACES_LOCK = threading.Lock()
+
+
+def _pace_for(client: object) -> _Pace:
+    with _PACES_LOCK:
+        pace = _PACES.get(client)
+        if pace is None:
+            pace = _Pace()
+            _PACES[client] = pace
+        return pace
 
 
 def _embed_with_retries(
@@ -96,12 +114,15 @@ def _embed_with_retries(
         model: str,
         max_retries: int,
 ) -> tuple[list[list[float]], int]:
+    pace = _pace_for(client)
     attempt = 0
     limit_attempt = 0
     while True:
-        _PACE.wait()
+        pace.wait()
         try:
-            return _request_embeddings(client, texts, model)
+            result = _request_embeddings(client, texts, model)
+            pace.clear()
+            return result
         except (openai.APIConnectionError, openai.APIStatusError) as exc:
             if _is_out_of_credits(exc):
                 raise RuntimeError(
@@ -111,12 +132,12 @@ def _embed_with_retries(
             if _is_rate_limit(exc):
                 if limit_attempt >= _RATE_LIMIT_ATTEMPTS:
                     raise
-                _PACE.set_gap(_rate_limit_delay(exc, limit_attempt))
+                pace.push_back(_rate_limit_delay(exc, limit_attempt))
                 limit_attempt += 1
                 continue
             if not _is_transient(exc) or attempt >= max_retries:
                 raise
-            _PACE.set_gap(min(60.0, 5.0 * (2 ** attempt)))
+            pace.push_back(min(60.0, 5.0 * (2 ** attempt)))
             attempt += 1
 
 
@@ -166,5 +187,4 @@ def _request_embeddings(client: OpenAI, texts: list[str], model: str) -> tuple[l
     for vector in vectors:
         if len(vector) != DENSE_DIMENSIONS:
             raise RuntimeError(f"expected {DENSE_DIMENSIONS}-d embeddings, got {len(vector)}")
-    _PACE.set_gap(0.0)
     return vectors, response.usage.prompt_tokens

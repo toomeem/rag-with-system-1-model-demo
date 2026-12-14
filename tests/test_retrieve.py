@@ -69,9 +69,13 @@ class _Qdrant:
     def __init__(self) -> None:
         self.searches: list[tuple[str, int]] = []
 
-    def query_points(self, *, using: str, limit: int, **_search: object) -> SimpleNamespace:
-        self.searches.append((using, limit))
-        return SimpleNamespace(points=[_hit(using, f"{using} text")])
+    def query_batch_points(self, *, collection_name: str, requests: list[object]) -> list[SimpleNamespace]:
+        del collection_name
+        responses: list[SimpleNamespace] = []
+        for request in requests:
+            self.searches.append((request.using, request.limit))
+            responses.append(SimpleNamespace(points=[_hit(request.using, f"{request.using} text")]))
+        return responses
 
 
 class RetrieveChunksTests(unittest.TestCase):

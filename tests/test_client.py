@@ -122,6 +122,14 @@ class CompleteStructuredTests(unittest.TestCase):
             with self.assertRaisesRegex(ValidationError, "score"):
                 complete_structured(settings, _CHAT, _MESSAGES, JudgeVerdict)
 
+    def test_missing_usage_in_completion_raises(self) -> None:
+        settings = settings_with_fake_keys()
+        reply = _response("Lucia.")
+        reply.usage = None
+        with patch("s1rag.llm.client.litellm.completion", return_value=reply):
+            with self.assertRaisesRegex(RuntimeError, "returned no usage"):
+                complete(settings, _CHAT, _MESSAGES)
+
 
 def _decision_response(*answers, cost: float | None = 0.000004) -> OpenAIDecisionResponse:
     response = OpenAIDecisionResponse(
@@ -180,6 +188,13 @@ class DecideTests(unittest.TestCase):
         settings = settings_with_fake_keys()
         with patch("s1rag.llm.client.litellm.decisions", return_value=_decision_response(_PASSAGE_YES, cost=None)):
             with self.assertRaisesRegex(RuntimeError, "reported no cost"):
+                decide(settings, settings.models.s1, "text", _QUESTIONS)
+
+    def test_missing_usage_in_decide_raises(self) -> None:
+        settings = settings_with_fake_keys()
+        reply = _decision_response(_PASSAGE_YES).model_copy(update={"usage": None})
+        with patch("s1rag.llm.client.litellm.decisions", return_value=reply):
+            with self.assertRaisesRegex(RuntimeError, "returned no usage"):
                 decide(settings, settings.models.s1, "text", _QUESTIONS)
 
     def test_a_rate_limit_is_retried_and_a_rejected_request_is_not(self) -> None:
