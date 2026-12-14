@@ -9,8 +9,8 @@ from pydantic import BaseModel
 from s1rag.config import Settings
 from s1rag.llm.cache import complete_structured_cached
 from s1rag.llm.client import Completion
-from s1rag.pipeline.context import passage
 from s1rag.pipeline.retrieve import RetrievedChunk
+from s1rag.pipeline.run import passage
 from s1rag.prompts import load_prompt
 from s1rag.schemas import JudgeChunkVerdict, JudgeVerdict, Question
 

@@ -8,22 +8,27 @@ cost nothing, and a routed arm pays only for the questions no fixed arm has answ
 from __future__ import annotations
 
 from collections.abc import Iterable
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import yaml
 from pydantic import BaseModel
+from rich.table import Table
 
 from s1rag.config import REPO_ROOT, ArmSettings, Settings
 from s1rag.evals.judge import Judgment, request_judgment
-from s1rag.experiments.oracle import oracle_route
 from s1rag.ingest.index import read_build_complete, read_ingest_s1
+from s1rag.jsonl import append_jsonl, read_jsonl
+from s1rag.parallel import map_and_save
 from s1rag.pipeline.route import RoutedArm, assigned_arm, config_arm, generator_for, random_routes, request_route
 from s1rag.pipeline.run import QueryClients, answer_with_route, open_query_clients, request_route_steps
 from s1rag.pipeline.trace import AssignedRouteStep, ContextStep, S1RouteStep, Trace, TraceStep
 from s1rag.schemas import Generator, Question
+
+if TYPE_CHECKING:
+    from s1rag.evals.metrics import ArmMetrics, Estimate
 
 ARMS_PATH = Path(__file__).resolve().parent / "arms.yaml"
 RESULTS_DIR = REPO_ROOT / "s1rag" / "data" / "results"
@@ -228,16 +233,11 @@ def results_path(results_dir: Path, arm_name: str) -> Path:
 
 
 def read_records(path: Path) -> list[RunRecord]:
-    if not path.is_file():
-        return []
-    lines = path.read_text(encoding="utf-8").splitlines()
-    return [RunRecord.model_validate_json(line) for line in lines if line.strip()]
+    return [RunRecord.model_validate(row) for row in read_jsonl(path)]
 
 
 def append_record(record: RunRecord, path: Path) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as handle:
-        handle.write(record.model_dump_json() + "\n")
+    append_jsonl(path, record)
 
 
 def run_and_save_arm(
@@ -262,14 +262,15 @@ def run_and_save_arm(
     todo = pending_tasks(pilot_questions(questions, limit), settings.runs.repeats, done)
     routes = _routes_by_repeat(settings, arm, questions, {repeat for _question, repeat in todo})
     donors = donor_records(settings.arms, read_records_by_arm(list(settings.arms), results_dir))
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        futures = [
-            pool.submit(
-                request_judged_answer, question, repeat, routes[repeat][question.id], settings, clients, build, donors
-            )
-            for question, repeat in todo
-        ]
-        results = _save_as_completed(futures, path)
+    results = map_and_save(
+        todo,
+        lambda task: request_judged_answer(
+            task[0], task[1], routes[task[1]][task[0].id], settings, clients, build, donors
+        ),
+        lambda result: append_record(result.record, path),
+        max_workers=workers,
+        error_label="runs",
+    )
     paid = [result.record for result in results if not result.reused]
     return ArmRun(
         arm=arm_name,
@@ -295,21 +296,56 @@ def _routes_by_repeat(
     return {repeat: routes_for_repeat(settings, arm, questions, repeat, large_count) for repeat in repeats}
 
 
-def _save_as_completed(futures: list, path: Path) -> list[TaskResult]:
-    """Append each record as it arrives. A failure is raised only after the others are saved, as they are paid for."""
-    results: list[TaskResult] = []
-    errors: list[Exception] = []
-    for future in as_completed(futures):
-        try:
-            result = future.result()
-        except Exception as error:  # noqa: BLE001 - see the docstring
-            errors.append(error)
-            continue
-        append_record(result.record, path)
-        results.append(result)
-    if errors:
-        raise ExceptionGroup(f"{len(errors)} of {len(futures)} runs failed; a rerun retries only those", errors)
-    return results
+def oracle_route(question: Question) -> Generator:
+    """Route by the reviewer's label, which the S1 router never sees."""
+    return "large" if question.difficulty == "hard" else "small"
+
+
+CLOSED_BOOK_ARMS = ("closed_book_small", "closed_book_large")
+
+
+def known_closed_book_ids(records: list[RunRecord]) -> set[str]:
+    """Questions either generator got correct closed book in any repeat."""
+    return {
+        record.question_id
+        for record in records
+        if record.arm in CLOSED_BOOK_ARMS and record.judgment.verdict.score == "correct"
+    }
+
+
+def mark_known_closed_book(questions: list[Question], known: set[str]) -> list[Question]:
+    """Set known_closed_book from this check alone, so a rerun also clears a flag it no longer earns."""
+    return [question.model_copy(update={"known_closed_book": question.id in known}) for question in questions]
+
+
+_SUMMARY_COLUMNS = (
+    ("accuracy", "Accuracy", 2),
+    ("unanswerable_handled", "Unans. handled", 2),
+    ("distractor_rate", "Distractors", 2),
+    ("recall_at_12", "Recall@12", 2),
+    ("context_precision", "Ctx precision", 2),
+    ("generator_tokens", "Gen tokens", 0),
+    ("cost_usd", "$/question", 4),
+)
+
+
+def metrics_table(title: str, rows: list[ArmMetrics]) -> Table:
+    table = Table(title=title)
+    table.add_column("Arm")
+    for _name, header, _decimals in _SUMMARY_COLUMNS:
+        table.add_column(header, justify="right")
+    table.add_column("p50 / p95 s", justify="right")
+    for row in rows:
+        cells = [format_estimate(row.estimates[name], decimals) for name, _header, decimals in _SUMMARY_COLUMNS]
+        table.add_row(row.arm, *cells, f"{row.latency_p50_s:.1f} / {row.latency_p95_s:.1f}")
+    return table
+
+
+def format_estimate(estimate: Estimate | None, decimals: int) -> str:
+    """The mean with its 95% interval below it. A dash when the metric applies to no question."""
+    if estimate is None:
+        return "-"
+    return f"{estimate.mean:.{decimals}f}\n[{estimate.low:.{decimals}f}, {estimate.high:.{decimals}f}]"
 
 
 def run_and_save_arms(

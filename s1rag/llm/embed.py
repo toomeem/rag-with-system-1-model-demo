@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 import threading
 import time
 from dataclasses import dataclass
@@ -19,11 +18,8 @@ DEFAULT_EMBED_MODEL = "text-embedding-3-large"
 DENSE_DIMENSIONS = 3072
 # OpenAI list price for text-embedding-3-large, per million input tokens.
 USD_PER_MILLION_TOKENS = 0.13
-# One embedding batch. Wait when the token window cannot fit another.
-_BATCH_TOKEN_HEADROOM = 100_000
 _RATE_LIMIT_ATTEMPTS = 12
 _REQUEST_TIMEOUT_S = 60.0
-_DURATION = re.compile(r"(\d+(?:\.\d+)?)(ms|s|m|h)")
 
 
 @dataclass(frozen=True)
@@ -147,81 +143,13 @@ def _is_transient(exc: Exception) -> bool:
 
 
 def _rate_limit_delay(exc: Exception, attempt: int) -> float:
-    """Wait out the token window. A 1s Retry-After still sits inside it."""
-    headers = _response_headers(exc)
-    hinted = _header_duration(headers, "retry-after") or 0.0
-    reset_tokens = _header_duration(headers, "x-ratelimit-reset-tokens") or 0.0
-    reset_requests = _header_duration(headers, "x-ratelimit-reset-requests") or 0.0
-    backoff = min(60.0, 5.0 * (2 ** attempt))
-    return min(60.0, max(hinted, reset_tokens, reset_requests, backoff))
-
-
-def _budget_wait(headers: object) -> float:
-    wait = 0.0
-    remaining = _header_number(headers, "x-ratelimit-remaining-tokens")
-    reset = _header_duration(headers, "x-ratelimit-reset-tokens")
-    if remaining is not None and reset is not None and remaining < _BATCH_TOKEN_HEADROOM:
-        wait = reset
-    remaining_requests = _header_number(headers, "x-ratelimit-remaining-requests")
-    reset_requests = _header_duration(headers, "x-ratelimit-reset-requests")
-    if remaining_requests is not None and reset_requests is not None and remaining_requests < 1:
-        wait = max(wait, reset_requests)
-    return min(60.0, wait)
-
-
-def _response_headers(exc: Exception) -> object:
-    response = getattr(exc, "response", None)
-    return getattr(response, "headers", None) or {}
-
-
-def _header_number(headers: object, name: str) -> float | None:
-    raw = _header(headers, name)
-    if raw is None:
-        return None
+    headers = getattr(getattr(exc, "response", None), "headers", None)
+    raw = headers.get("retry-after") if headers else None
     try:
-        return float(raw)
-    except ValueError:
-        return None
-
-
-def _header_duration(headers: object, name: str) -> float | None:
-    raw = _header(headers, name)
-    if raw is None:
-        return None
-    return _parse_duration(raw)
-
-
-def _header(headers: object, name: str) -> str | None:
-    getter = getattr(headers, "get", None)
-    if getter is None:
-        return None
-    raw = getter(name)
-    if raw is None:
-        return None
-    return str(raw)
-
-
-def _parse_duration(raw: str) -> float | None:
-    try:
-        return max(0.0, float(raw))
-    except ValueError:
-        pass
-    total = 0.0
-    found = False
-    for amount, unit in _DURATION.findall(raw):
-        found = True
-        value = float(amount)
-        if unit == "ms":
-            total += value / 1000
-        elif unit == "s":
-            total += value
-        elif unit == "m":
-            total += value * 60
-        else:
-            total += value * 3600
-    if not found:
-        return None
-    return total
+        hinted = max(0.0, float(raw)) if raw is not None else 0.0
+    except (TypeError, ValueError):
+        hinted = 0.0
+    return min(60.0, max(hinted, 5.0 * (2 ** attempt)))
 
 
 def _request_embeddings(client: OpenAI, texts: list[str], model: str) -> tuple[list[list[float]], int]:
@@ -238,5 +166,5 @@ def _request_embeddings(client: OpenAI, texts: list[str], model: str) -> tuple[l
     for vector in vectors:
         if len(vector) != DENSE_DIMENSIONS:
             raise RuntimeError(f"expected {DENSE_DIMENSIONS}-d embeddings, got {len(vector)}")
-    _PACE.gap_s = _budget_wait(raw.headers)
+    _PACE.set_gap(0.0)
     return vectors, response.usage.prompt_tokens

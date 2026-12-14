@@ -10,7 +10,7 @@ from pydantic import BaseModel, NonNegativeInt
 
 from s1rag.config import Settings
 from s1rag.ingest.chunk import indexed_text
-from s1rag.llm.cache import read_cached_rerank, rerank_key, store_rerank
+from s1rag.llm.cache import rerank_cached
 from s1rag.llm.retry import retry_with_backoff
 from s1rag.pipeline.retrieve import RetrievedChunk
 from s1rag.pipeline.trace import timed
@@ -49,15 +49,16 @@ def request_rerank(settings: Settings, question: str, candidates: list[Retrieved
     model, keep = settings.reranker.model, settings.reranker.keep
     # As embedded: under its header when the build gave it one.
     documents = [indexed_text(chunk.header, chunk.text) for chunk in candidates]
-    key = rerank_key(model, keep, question, documents)
-    path = settings.store.llm_cache_path
-    stored = read_cached_rerank(path, key)
-    if stored is not None:
-        return read_reranking(stored.body, candidates, model, stored.latency_s, cached=True)
     payload = {"model": model, "query": question, "documents": documents, "top_n": keep}
-    body, latency_s = timed(lambda: _post_with_retries(settings, payload))
-    store_rerank(path, key, body, latency_s)
-    return read_reranking(body, candidates, model, latency_s, cached=False)
+    body, latency_s, cached = rerank_cached(
+        settings,
+        model,
+        keep,
+        question,
+        documents,
+        lambda: timed(lambda: _post_with_retries(settings, payload)),
+    )
+    return read_reranking(body, candidates, model, latency_s, cached=cached)
 
 
 class _Result(BaseModel):

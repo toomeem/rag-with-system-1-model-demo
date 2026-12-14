@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from s1rag.config import Settings
 from s1rag.llm.cache import decide_cached
 from s1rag.llm.client import YES_PROBABILITY, Decision
-from s1rag.pipeline.context import build_context
 from s1rag.pipeline.rerank import RerankedChunk
 from s1rag.prompts import load_decision_prompt
 from s1rag.schemas import RelevanceVerdict
@@ -57,6 +56,8 @@ def request_filter(settings: Settings, question: str, reranked: list[RerankedChu
     prompt = load_decision_prompt(PROMPT_VERSION)
     (template,) = prompt.questions
     questions = [template.question(number=str(number)) for number in range(1, len(reranked) + 1)]
+    from s1rag.pipeline.run import build_context
+
     # Numbered the same way as the generator's context, so passage [n] means the same chunk to both.
     fields = {"question": question, "passages": build_context([ranked.chunk for ranked in reranked])}
     decision = decide_cached(settings, settings.models.s1, prompt, fields, questions)

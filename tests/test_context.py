@@ -1,6 +1,6 @@
 import unittest
 
-from s1rag.pipeline.context import build_context
+from s1rag.pipeline.run import build_context
 from tests.support import chunk
 
 

@@ -13,8 +13,14 @@ from rich.prompt import Confirm, Prompt
 from rich.text import Text
 
 from s1rag.config import REPO_ROOT, Settings
-from s1rag.evals.gen_questions import DRAFTS_PATH, QuestionDraft, category_quotas, read_drafts
-from s1rag.evals.question_set import append_question, read_questions
+from s1rag.evals.gen_questions import (
+    DRAFTS_PATH,
+    QuestionDraft,
+    append_question,
+    category_quotas,
+    read_drafts,
+    read_questions,
+)
 from s1rag.ingest.extract import extract_markdown
 from s1rag.ingest.snapshot import html_path_for_url
 from s1rag.schemas import Question, QuestionCategory

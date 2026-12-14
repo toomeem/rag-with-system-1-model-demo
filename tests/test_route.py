@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import patch
 
 from s1rag.config import ArmSettings
-from s1rag.experiments.oracle import oracle_route
+from s1rag.experiments.runner import oracle_route
 from s1rag.llm.client import Choice, Decision, DecisionAnswers
 from s1rag.pipeline.route import (
     AssignedRoute,

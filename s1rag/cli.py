@@ -10,7 +10,6 @@ from rich.console import Console
 from s1rag.config import Settings, load_settings
 from s1rag.demo.compare import comparison_table, request_comparison
 from s1rag.demo.show_chunk import chunk_view, helped_questions, page_listing, read_stored_chunks
-from s1rag.evals.contamination import CLOSED_BOOK_ARMS, known_closed_book_ids, mark_known_closed_book
 from s1rag.evals.gen_questions import (
     DRAFTS_PATH,
     DraftPlan,
@@ -21,13 +20,18 @@ from s1rag.evals.gen_questions import (
     plan_input_cost_usd,
     plan_input_tokens,
     read_gta_vi_pages,
+    read_questions,
+    write_questions,
 )
 from s1rag.evals.metrics import arm_metrics
-from s1rag.evals.question_set import read_questions, write_questions
 from s1rag.evals.review import review_drafts_interactively
 from s1rag.experiments.runner import (
+    CLOSED_BOOK_ARMS,
     RESULTS_DIR,
     ArmRun,
+    known_closed_book_ids,
+    mark_known_closed_book,
+    metrics_table,
     pilot_questions,
     read_records,
     read_studies,
@@ -36,11 +40,9 @@ from s1rag.experiments.runner import (
     selected_arms,
     settings_with_arms,
 )
-from s1rag.experiments.summary import metrics_table
 from s1rag.ingest.index import IndexBuild, read_build_complete, read_ingest_s1, rebuild_index
 from s1rag.ingest.lineage import read_page_repairs, read_repair
 from s1rag.ingest.qdrant_server import open_qdrant
-from s1rag.ingest.snapshot import run_snapshot
 from s1rag.pipeline.generate import Answer
 from s1rag.pipeline.route import config_arm
 from s1rag.pipeline.run import answer, open_query_clients
@@ -61,13 +63,6 @@ app = typer.Typer(help="S1-augmented RAG demo for GTA VI.")
 @app.callback()
 def main() -> None:
     """Local RAG pipeline with system-1 helpers."""
-
-
-@app.command("snapshot")
-def snapshot() -> None:
-    """Fetch pages and save raw HTML (see s1rag.ingest.crawl_settings)."""
-    path = run_snapshot()
-    typer.echo(f"Manifest: {path}")
 
 
 @app.command("ingest")

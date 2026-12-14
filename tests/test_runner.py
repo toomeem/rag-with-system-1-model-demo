@@ -4,7 +4,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 from s1rag.config import ArmSettings
-from s1rag.evals.contamination import known_closed_book_ids, mark_known_closed_book
 from s1rag.evals.judge import Judgment
 from s1rag.experiments import runner
 from s1rag.experiments.runner import (
@@ -12,6 +11,8 @@ from s1rag.experiments.runner import (
     RunRecord,
     check_build,
     donor_records,
+    known_closed_book_ids,
+    mark_known_closed_book,
     parse_studies,
     pending_tasks,
     pilot_questions,

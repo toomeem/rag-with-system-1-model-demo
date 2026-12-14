@@ -11,13 +11,13 @@ from openai import OpenAI
 from qdrant_client import QdrantClient
 
 from s1rag.config import ArmSettings, ModelSpec, Settings
+from s1rag.ingest.chunk import SECTION_SEPARATOR
 from s1rag.ingest.index import read_ingest_s1
 from s1rag.ingest.qdrant_server import open_qdrant
 from s1rag.llm.cache import embed_query_cached
 from s1rag.llm.client import Completion
 from s1rag.llm.embed import open_embedding_client
 from s1rag.pipeline import route, s1_filter
-from s1rag.pipeline.context import build_context
 from s1rag.pipeline.generate import (
     CLOSED_BOOK_PROMPT_VERSION,
     NOT_COVERED,
@@ -47,6 +47,18 @@ from s1rag.pipeline.trace import (
     timed,
 )
 from s1rag.schemas import Generator
+
+
+def build_context(chunks: list[RetrievedChunk]) -> str:
+    """Number the chunks from 1 in the order given. The generator cites these numbers."""
+    return "\n\n".join(f"[{number}] {passage(chunk)}" for number, chunk in enumerate(chunks, start=1))
+
+
+def passage(chunk: RetrievedChunk) -> str:
+    """The chunk as a model reads it: url, section, then text."""
+    # The url and section name the game and page, which the chunk text alone often does not.
+    lines = [chunk.url, SECTION_SEPARATOR.join(chunk.section_path), chunk.text]
+    return "\n".join(line for line in lines if line)
 
 
 @dataclass(frozen=True)

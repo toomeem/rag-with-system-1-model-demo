@@ -6,7 +6,7 @@ from qdrant_client import models
 
 from s1rag.ingest.chunk import Chunk
 from s1rag.ingest.index import (
-    _collection_count,
+    COLLECTION_NAME,
     _delete_point_ids,
     _overwrite_payloads,
     _payload,
@@ -106,7 +106,7 @@ class ReusableBuildTests(unittest.TestCase):
         _delete_point_ids(store, stored - emitted)
         # brand-new is not in the store yet; the count is points that remain after the delete.
         self.assertEqual(set(store.points), {"match"})
-        self.assertEqual(_collection_count(store), 1)
+        self.assertEqual(store.count(collection_name=COLLECTION_NAME, exact=True).count, 1)
 
 
 if __name__ == "__main__":

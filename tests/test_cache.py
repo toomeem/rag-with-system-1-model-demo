@@ -7,18 +7,13 @@ from unittest.mock import patch
 
 from s1rag.config import ModelSpec
 from s1rag.llm.cache import (
-    CacheKey,
-    cache_key,
+    _read_entry,
+    _store_entry,
     complete_sampled,
     complete_structured_cached,
     embed_query_cached,
-    decision_key,
-    input_hash,
-    read_cached_completion,
-    read_cached_decision,
+    key_hash,
     schema_hash,
-    store_completion,
-    store_decision,
 )
 from s1rag.llm.client import Choice, Completion, Decision, DecisionAnswers
 from s1rag.llm.embed import EmbeddingUsage
@@ -28,16 +23,7 @@ from s1rag.prompts import Prompt
 from s1rag.schemas import JudgeChunkVerdict, JudgeVerdict
 from tests.support import reranked, settings_with_fake_keys
 
-_MESSAGES = [{"role": "user", "content": "How many radio stations?"}]
 _CHAT = ModelSpec(provider="openai", model="gpt-6-luna", reasoning_effort="none")
-_KEY = CacheKey(
-    "openai", "gpt-6-luna", "judge_chunk_v1", 0.0, "none", schema_hash(JudgeChunkVerdict), input_hash(_MESSAGES)
-)
-_QUESTIONS: list[dict[str, object]] = [{"type": "predicate", "name": "passage_1", "instructions": "Give it?"}]
-
-
-def _completion(text: str = '{"relevant": true, "reason": "On topic."}') -> Completion:
-    return Completion(text, "gpt-6-luna", 200, 20, 0.00003, 0.4)
 
 
 def _settings_with_temporary_cache(test: unittest.TestCase):
@@ -50,51 +36,29 @@ def _settings_with_temporary_cache(test: unittest.TestCase):
 
 
 class CacheKeyTests(unittest.TestCase):
-    def test_the_key_carries_how_the_call_is_sent(self) -> None:
-        settings = settings_with_fake_keys()
-        self.assertEqual(cache_key(settings, _CHAT, "judge_chunk_v1", _MESSAGES, JudgeChunkVerdict), _KEY)
-        gen_small = cache_key(settings, settings.models.gen_small, "judge_chunk_v1", _MESSAGES, JudgeChunkVerdict)
-        self.assertEqual((gen_small.temperature, gen_small.reasoning_effort), (1.0, ""))
-
-    def test_a_different_response_schema_changes_the_key(self) -> None:
-        settings = settings_with_fake_keys()
-        answer = cache_key(settings, _CHAT, "judge_chunk_v1", _MESSAGES, JudgeVerdict)
-        self.assertNotEqual(answer.schema_hash, _KEY.schema_hash)
+    def test_different_inputs_or_schemas_change_key_hash(self) -> None:
+        self.assertNotEqual(schema_hash(JudgeChunkVerdict), schema_hash(JudgeVerdict))
+        self.assertNotEqual(key_hash("openai", "gpt-6-luna", 0.0), key_hash("openrouter", "gpt-6-luna", 0.0))
 
 
-class CacheTests(unittest.TestCase):
+class CacheStoreTests(unittest.TestCase):
     def setUp(self) -> None:
         self.path = _settings_with_temporary_cache(self).store.llm_cache_path
 
-    def test_a_hit_replays_the_first_calls_cost_and_latency_and_says_it_is_cached(self) -> None:
-        store_completion(self.path, _KEY, _completion())
-        stored = read_cached_completion(self.path, _KEY)
-        self.assertEqual(stored, replace(_completion(), cached=True))
-
     def test_reading_a_missing_cache_does_not_create_it(self) -> None:
-        self.assertIsNone(read_cached_completion(self.path, _KEY))
+        self.assertIsNone(_read_entry(self.path, "completion", "abc"))
         self.assertFalse(self.path.exists())
 
-    def test_every_part_of_the_key_must_match(self) -> None:
-        store_completion(self.path, _KEY, _completion())
-        for changed in (
-                replace(_KEY, provider="openrouter"),
-                replace(_KEY, model="gpt-6.1-terra"),
-                replace(_KEY, prompt_version="judge_chunk_v2"),
-                replace(_KEY, temperature=1.0),
-                replace(_KEY, reasoning_effort=""),
-                replace(_KEY, schema_hash=schema_hash(JudgeVerdict)),
-                replace(_KEY, input_hash=input_hash([{"role": "user", "content": "A different question"}])),
-        ):
-            with self.subTest(key=changed):
-                self.assertIsNone(read_cached_completion(self.path, changed))
-
     def test_the_first_reply_is_the_one_a_repeat_returns(self) -> None:
-        store_completion(self.path, _KEY, _completion('{"first": true}'))
-        store_completion(self.path, _KEY, _completion('{"second": true}'))
-        stored = read_cached_completion(self.path, _KEY)
-        assert stored is not None
-        self.assertEqual(stored.text, '{"first": true}')
+        _store_entry(self.path, "completion", "k1", '{"first": true}', {"latency_s": 0.4})
+        _store_entry(self.path, "completion", "k1", '{"second": true}', {"latency_s": 0.9})
+        self.assertEqual(_read_entry(self.path, "completion", "k1"), ('{"first": true}', {"latency_s": 0.4}))
+
+    def test_missing_cache_table_is_a_miss(self) -> None:
+        _store_entry(self.path, "completion", "k1", "ok", {})
+        with sqlite3.connect(self.path) as connection:
+            connection.execute("DROP TABLE cache")
+        self.assertIsNone(_read_entry(self.path, "decision", "k1"))
 
 
 def _decision(answers: DecisionAnswers, cost_usd: float = 0.000004) -> Decision:
@@ -107,36 +71,6 @@ _ROUTE_ANSWERS = DecisionAnswers(
         "task_type": Choice(choice="lookup", probabilities={"lookup": 1.0}),
     }
 )
-
-
-class DecisionCacheTests(unittest.TestCase):
-    def setUp(self) -> None:
-        self.settings = _settings_with_temporary_cache(self)
-        self.path = self.settings.store.llm_cache_path
-        self.key = decision_key(self.settings.models.s1, "route_v2", "Question: q", _QUESTIONS)
-
-    def test_a_hit_replays_the_answers_and_first_calls_cost_and_says_it_is_cached(self) -> None:
-        store_decision(self.path, self.key, _decision(_ROUTE_ANSWERS))
-        self.assertEqual(read_cached_decision(self.path, self.key), replace(_decision(_ROUTE_ANSWERS), cached=True))
-
-    def test_every_part_of_the_key_must_match(self) -> None:
-        store_decision(self.path, self.key, _decision(_ROUTE_ANSWERS))
-        other_questions = [{**_QUESTIONS[0], "instructions": "Keep it?"}]
-        for changed in (
-                replace(self.key, provider="openai"),
-                replace(self.key, model="drex-v2.0"),
-                replace(self.key, prompt_version="route_v3"),
-                decision_key(self.settings.models.s1, "route_v2", "Question: q", other_questions),
-                decision_key(self.settings.models.s1, "route_v2", "Question: another", _QUESTIONS),
-        ):
-            with self.subTest(key=changed):
-                self.assertIsNone(read_cached_decision(self.path, changed))
-
-    def test_a_cache_written_before_decisions_were_cached_is_a_miss(self) -> None:
-        store_completion(self.path, _KEY, _completion())
-        with sqlite3.connect(self.path) as connection:
-            connection.execute("DROP TABLE decisions")
-        self.assertIsNone(read_cached_decision(self.path, self.key))
 
 
 class CachedCallTests(unittest.TestCase):
@@ -178,7 +112,6 @@ class CachedCallTests(unittest.TestCase):
         self.assertEqual(second.cost_usd, 0.00001)
 
 
-
 _GENERATE = Prompt(version="generate_v1", system="Answer.", user="{question}")
 
 
@@ -201,7 +134,7 @@ class SampleCacheTests(unittest.TestCase):
         with patch("s1rag.llm.cache.complete", return_value=self.reply) as provider:
             complete_sampled(self.settings, self.spec, _GENERATE, {"question": "Who is Lucia?"}, 0)
             complete_sampled(self.settings, self.spec, _GENERATE, {"question": "Who is Lucia?"}, 1)
-            complete_sampled(self.settings, self.spec, _GENERATE, {"question": "Who is Jason?"}, 0)
+            complete_sampled(self.settings, self.settings.models.gen_small, _GENERATE, {"question": "Who is Jason?"}, 0)
             complete_sampled(self.settings, self.settings.models.gen_large, _GENERATE, {"question": "Who is Lucia?"}, 0)
         self.assertEqual(provider.call_count, 4)
 

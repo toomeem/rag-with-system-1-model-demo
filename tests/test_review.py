@@ -7,8 +7,7 @@ from unittest.mock import patch
 from rich.console import Console
 
 from s1rag.evals import review
-from s1rag.evals.gen_questions import QuestionDraft, append_draft
-from s1rag.evals.question_set import read_questions
+from s1rag.evals.gen_questions import QuestionDraft, append_draft, read_questions
 from s1rag.evals.review import (
     accepted_question,
     append_rejected,

@@ -2,9 +2,7 @@ import unittest
 
 from s1rag.llm.embed import (
     DENSE_DIMENSIONS,
-    _budget_wait,
     _is_out_of_credits,
-    _parse_duration,
     _rate_limit_delay,
     embed_texts,
     embedding_cost_usd,
@@ -91,25 +89,22 @@ class EmbedTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             embed_texts(client, ["hello"], batch_size=1, max_retries=0)
 
-    def test_duration_and_rate_limit_wait(self) -> None:
-        self.assertEqual(_parse_duration("1500ms"), 1.5)
-        self.assertEqual(_parse_duration("1m30s"), 90)
-        self.assertEqual(
-            _budget_wait({"x-ratelimit-remaining-tokens": "1000", "x-ratelimit-reset-tokens": "12s"}),
-            12,
-        )
-        self.assertEqual(
-            _budget_wait({"x-ratelimit-remaining-tokens": "500000", "x-ratelimit-reset-tokens": "12s"}),
-            0,
-        )
-
+    def test_rate_limit_delay_uses_retry_after_and_backoff(self) -> None:
         class _Response:
-            headers = {"retry-after": "1", "x-ratelimit-reset-tokens": "1s"}
+            headers = {"retry-after": "1"}
 
         class _Limited(Exception):
             response = _Response()
 
         self.assertGreaterEqual(_rate_limit_delay(_Limited(), 0), 5)
+
+        class _LongRetry:
+            headers = {"retry-after": "15"}
+
+        class _LongLimited(Exception):
+            response = _LongRetry()
+
+        self.assertEqual(_rate_limit_delay(_LongLimited(), 0), 15.0)
 
     def test_empty_balance_is_not_a_retryable_limit(self) -> None:
         class _Empty(Exception):
