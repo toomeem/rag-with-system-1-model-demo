@@ -81,9 +81,10 @@ def page_url(chunk_url: str) -> str:
     return chunk_url.split("#", 1)[0]
 
 
-def page_title(chunk_url: str) -> str:
-    """The wiki's title for the page, which is the last part of its address."""
-    name = urlsplit(chunk_url).path.rsplit("/", 1)[-1]
+def page_title(chunk_url: str, *, keep_subpath: bool = False) -> str:
+    """The wiki's title for the page."""
+    path = urlsplit(chunk_url).path
+    name = path.removeprefix("/w/") if keep_subpath and path.startswith("/w/") else path.rsplit("/", 1)[-1]
     return unquote(name).replace("_", " ")
 
 

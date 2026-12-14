@@ -154,18 +154,26 @@ def _answer_from_index(
     return result, [*steps, context_step, generate_step]
 
 
+def _call_fields(call: object, **overrides: object) -> dict[str, object]:
+    fields: dict[str, object] = {
+        "model": call.model,  # type: ignore[attr-defined]
+        "cached": getattr(call, "cached", False),
+        "input_tokens": getattr(call, "input_tokens", getattr(call, "tokens", 0)),
+        "output_tokens": getattr(call, "output_tokens", 0),
+        "cost_usd": call.cost_usd,  # type: ignore[attr-defined]
+        "latency_s": getattr(call, "latency_s", 0.0),
+    }
+    fields.update(overrides)
+    return fields
+
+
 def _s1_route_step(question: str, settings: Settings) -> S1RouteStep:
     route_decision, call = request_route(settings, question)
     return S1RouteStep(
         generator=generator_for(route_decision),
         decision=route_decision,
         prompt_version=route.PROMPT_VERSION,
-        cached=call.cached,
-        model=call.model,
-        input_tokens=call.input_tokens,
-        output_tokens=call.output_tokens,
-        cost_usd=call.cost_usd,
-        latency_s=call.latency_s,
+        **_call_fields(call),
     )
 
 
@@ -176,17 +184,12 @@ def _retrieve_step(
 ) -> tuple[list[RetrievedChunk], RetrieveStep]:
     embedding = embed_query_cached(settings, clients.embedder, question)
     candidates, search_s = timed(lambda: retrieve_chunks(clients.qdrant, settings, question, embedding.vector))
-    usage = embedding.usage
     step = RetrieveStep(
-        model=usage.model,
         dense_k=settings.retrieval.dense_k,
         sparse_k=settings.retrieval.sparse_k,
         chunks=[RetrievedRecord(id=chunk.id, url=chunk.url, score=chunk.score) for chunk in candidates],
-        cached=embedding.cached,
-        input_tokens=usage.tokens,
-        cost_usd=usage.cost_usd,
         # The embedding's latency is the first call's, so a cached embedding does not make the step look faster.
-        latency_s=embedding.latency_s + search_s,
+        **_call_fields(embedding.usage, cached=embedding.cached, latency_s=embedding.latency_s + search_s),
     )
     return candidates, step
 
@@ -198,15 +201,11 @@ def _rerank_step(
 ) -> tuple[list[RerankedChunk], RerankStep]:
     reranking = request_rerank(settings, question, candidates)
     step = RerankStep(
-        model=reranking.model,
         candidate_ids=[chunk.id for chunk in candidates],
         keep=settings.reranker.keep,
         chunks=[_source_record(ranked) for ranked in reranking.chunks],
-        cached=reranking.cached,
-        input_tokens=reranking.tokens,
-        cost_usd=reranking.cost_usd,
         # From the call, not a wall clock, so a cached reranking reports the latency it first took.
-        latency_s=reranking.latency_s,
+        **_call_fields(reranking),
     )
     return reranking.chunks, step
 
@@ -229,7 +228,6 @@ def _filter_step(
 ) -> tuple[Filtering, FilterStep]:
     filtering = request_filter(settings, question, reranked)
     step = FilterStep(
-        model=filtering.model,
         prompt_version=s1_filter.PROMPT_VERSION,
         covered=filtering.covered,
         chunks=[
@@ -241,12 +239,8 @@ def _filter_step(
             )
             for chunk in filtering.chunks
         ],
-        cached=filtering.cached,
-        input_tokens=filtering.input_tokens,
-        output_tokens=filtering.output_tokens,
-        cost_usd=filtering.cost_usd,
         # From the call, not a wall clock, so cached verdicts report the latency they first took.
-        latency_s=filtering.latency_s,
+        **_call_fields(filtering),
     )
     return filtering, step
 
@@ -285,14 +279,9 @@ def _closed_book_step(
 
 def _generation_record(prompt_version: str, result: Answer, completion: Completion) -> GenerateStep:
     return GenerateStep(
-        model=completion.model,
         prompt_version=prompt_version,
         answer=result.text,
         citations=list(result.citations),
         not_covered=result.not_covered,
-        cached=completion.cached,
-        input_tokens=completion.input_tokens,
-        output_tokens=completion.output_tokens,
-        cost_usd=completion.cost_usd,
-        latency_s=completion.latency_s,
+        **_call_fields(completion),
     )

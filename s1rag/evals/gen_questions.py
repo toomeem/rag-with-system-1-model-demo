@@ -13,13 +13,13 @@ import re
 from dataclasses import dataclass
 from html import unescape
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
 
 from pydantic import BaseModel
 
 from s1rag.config import REPO_ROOT, ModelSpec, Settings
 from s1rag.ingest.chunk import token_count
 from s1rag.ingest.dedupe import canonical_pages
+from s1rag.ingest.enrich import page_title
 from s1rag.ingest.extract import canonical_url, extract_markdown
 from s1rag.ingest.snapshot import iter_snapshot_pages, normalize_url
 from s1rag.jsonl import append_jsonl, read_jsonl, write_jsonl
@@ -140,7 +140,8 @@ def plan_drafts(pages: list[SourcePage], total: int, seed: int) -> list[DraftPla
     A category with too few eligible pages gets fewer drafts than its quota.
     """
     rng = random.Random(seed)
-    sized = sorted((page for page in pages if MIN_PAGE_TOKENS <= page.tokens <= MAX_PAGE_TOKENS), key=_url)
+    sized = sorted((page for page in pages if MIN_PAGE_TOKENS <= page.tokens <= MAX_PAGE_TOKENS),
+                   key=lambda page: page.url)
     rng.shuffle(sized)
     eligible = {page.url for page in sized}
     quotas = category_quotas(total)
@@ -157,10 +158,6 @@ def plan_drafts(pages: list[SourcePage], total: int, seed: int) -> list[DraftPla
                 used.update(urls)
                 quota -= 1
     return plans
-
-
-def _url(page: SourcePage) -> str:
-    return page.url
 
 
 def _plan_urls(
@@ -181,13 +178,8 @@ def _plan_urls(
         return (page.url,)
     # A page named in the text, not only in a navbox, is one the two pages are actually about together.
     linked = sorted((page.links & eligible) - used - {page.url})
-    partners = [url for url in linked if page_title(url) in page.markdown]
+    partners = [url for url in linked if page_title(url, keep_subpath=True) in page.markdown]
     return (page.url, rng.choice(partners)) if partners else None
-
-
-def page_title(url: str) -> str:
-    """The title a wiki URL names: https://gta.wiki/w/Vice_Beach becomes Vice Beach."""
-    return unquote(urlsplit(url).path.removeprefix("/w/")).replace("_", " ")
 
 
 def pages_text(pages: list[SourcePage]) -> str:

@@ -71,14 +71,12 @@ def _verdict_lines(repair: Repair) -> str:
         f"Done: {repair.applied}." + (f" Not {verdict.action}: {repair.note}." if repair.note else ""),
     ]
     if verdict.chrome_lines:
-        lines.append(f"Lines S1 called site chrome: {_numbers(verdict.chrome_lines)}.")
+        lines.append(f"Lines S1 called site chrome: {', '.join(str(n) for n in verdict.chrome_lines)}.")
     if verdict.split_after_sentence:
-        lines.append(f"Cut marks S1 said start a new subject: {_numbers(verdict.split_after_sentence)}.")
+        lines.append(
+            f"Cut marks S1 said start a new subject: {', '.join(str(n) for n in verdict.split_after_sentence)}."
+        )
     return "\n".join(lines)
-
-
-def _numbers(numbers: list[int]) -> str:
-    return ", ".join(str(number) for number in numbers)
 
 
 def _after_lines(after: list[StoredChunk]) -> str:

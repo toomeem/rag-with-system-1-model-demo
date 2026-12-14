@@ -53,7 +53,7 @@ def merge_hits(
 ) -> list[RetrievedChunk]:
     by_id = _points_by_id(dense_points, sparse_points)
     fused = reciprocal_rank_fusion(
-        [_ids(dense_points), _ids(sparse_points)],
+        [[str(p.id) for p in dense_points], [str(p.id) for p in sparse_points]],
         k=k,
     )
     return [_chunk_from_point(by_id[point_id], score) for point_id, score in fused]
@@ -95,10 +95,6 @@ def _points_by_id(dense_points: list[_Point], sparse_points: list[_Point]) -> di
     return by_id
 
 
-def _ids(points: list[_Point]) -> list[str]:
-    return [str(point.id) for point in points]
-
-
 def _chunk_from_point(point: _Point, score: float) -> RetrievedChunk:
     payload = point.payload or {}
     return RetrievedChunk(
@@ -108,10 +104,10 @@ def _chunk_from_point(point: _Point, score: float) -> RetrievedChunk:
         url=str(_require(payload, "url")),
         section_path=tuple(str(part) for part in _require(payload, "section_path")),
         position=int(_require(payload, "position")),
-        prev_id=_optional_str(payload.get("prev_id")),
-        next_id=_optional_str(payload.get("next_id")),
-        source_role=_optional_str(payload.get("source_role")),
-        header=_optional_str(payload.get("header")),
+        prev_id=str(payload["prev_id"]) if payload.get("prev_id") is not None else None,
+        next_id=str(payload["next_id"]) if payload.get("next_id") is not None else None,
+        source_role=str(payload["source_role"]) if payload.get("source_role") is not None else None,
+        header=str(payload["header"]) if payload.get("header") is not None else None,
     )
 
 
@@ -119,9 +115,3 @@ def _require(payload: dict[str, object], key: str) -> object:
     if key not in payload:
         raise RuntimeError(f"retrieved point is missing {key}")
     return payload[key]
-
-
-def _optional_str(value: object) -> str | None:
-    if value is None:
-        return None
-    return str(value)

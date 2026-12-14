@@ -129,7 +129,9 @@ def _short_url(url: str) -> str:
 
 def _cost_line(trace: Trace) -> str:
     total = f"${trace.cost_usd:.4f} in {trace.latency_s:.1f}s"
-    replayed = _cached_s1_calls(trace)
+    replayed = sum(
+        1 for step in (trace.step(S1RouteStep), trace.step(FilterStep)) if step is not None and step.cached
+    )
     if replayed:
         # The audience should know the numbers are the first run's, not what this run just spent.
         total += f" (includes {replayed} cached S1 calls at their first-run cost and latency)"
@@ -137,10 +139,3 @@ def _cost_line(trace: Trace) -> str:
     if generate_step is None:
         return f"{total}. No generator call: S1 found too little to answer from."
     return f"{total}. {generate_step.model} read {generate_step.input_tokens} tokens."
-
-
-def _cached_s1_calls(trace: Trace) -> int:
-    route_step, filter_step = trace.step(S1RouteStep), trace.step(FilterStep)
-    routed = int(route_step is not None and route_step.cached)
-    filtered = int(filter_step is not None and filter_step.cached)
-    return routed + filtered
