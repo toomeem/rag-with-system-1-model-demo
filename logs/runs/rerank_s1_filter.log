@@ -1,0 +1,11 @@
+Arms: rerank_s1_filter. Up to 450 runs (150 questions x 3 repeats per arm); saved runs are skipped, and a run another arm saved from the same pipeline is copied. Each other run calls paid APIs.
+rerank_s1_filter: ran 450, copied 0 from arms with the same pipeline, 0 already saved. Spent: pipeline $0.71, judge $0.00.
+                                 150 questions                                  
+┏━━━━━━━━┳━━━━━━━━┳━━━━━━━━┳━━━━━━━━┳━━━━━━━━┳━━━━━━━┳━━━━━━━━┳━━━━━━━┳━━━━━━━━┓
+┃        ┃        ┃ Unans. ┃        ┃        ┃   Ctx ┃    Gen ┃       ┃  p50 / ┃
+┃ Arm    ┃ Accur… ┃ handl… ┃ Distr… ┃ Recal… ┃ prec… ┃ tokens ┃ $/qu… ┃  p95 s ┃
+┡━━━━━━━━╇━━━━━━━━╇━━━━━━━━╇━━━━━━━━╇━━━━━━━━╇━━━━━━━╇━━━━━━━━╇━━━━━━━╇━━━━━━━━┩
+│ reran… │   0.85 │   0.94 │   0.00 │   0.93 │  0.52 │    910 │ 0.00… │  4.2 / │
+│        │ [0.80, │ [0.83, │ [0.00, │ [0.88, │ [0.4… │  [824, │ [0.0… │    7.2 │
+│        │  0.90] │  1.00] │  0.00] │  0.97] │ 0.58] │  1003] │ 0.00… │        │
+└────────┴────────┴────────┴────────┴────────┴───────┴────────┴───────┴────────┘

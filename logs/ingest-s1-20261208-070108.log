@@ -1,0 +1,1116 @@
+reusing the stored index; 3584 chunks already stored
+stored 200 of 32487 pages; new 0, already stored 1658 (869 with new links); S1 1391 calls, $0.17
+stored 400 of 32487 pages; new 0, already stored 2672 (1447 with new links); S1 2557 calls, $0.31
+upserted 256 chunks from 1443 pages (82392 tokens, $0.0107)
+upserted 512 chunks from 1485 pages (152813 tokens, $0.0199)
+upserted 768 chunks from 1526 pages (237443 tokens, $0.0309)
+upserted 1024 chunks from 1538 pages (311888 tokens, $0.0405)
+upserted 1280 chunks from 1554 pages (400226 tokens, $0.0520)
+upserted 1536 chunks from 1570 pages (474560 tokens, $0.0617)
+upserted 1792 chunks from 1589 pages (546014 tokens, $0.0710)
+upserted 2048 chunks from 1609 pages (617004 tokens, $0.0802)
+stored 600 of 32487 pages; new 2048, already stored 2672 (1447 with new links); S1 4104 calls, $0.51
+upserted 2304 chunks from 1625 pages (682401 tokens, $0.0887)
+upserted 2560 chunks from 1640 pages (747436 tokens, $0.0972)
+upserted 2816 chunks from 1655 pages (805836 tokens, $0.1048)
+upserted 3072 chunks from 1675 pages (869322 tokens, $0.1130)
+upserted 3328 chunks from 1699 pages (936020 tokens, $0.1217)
+upserted 3584 chunks from 1737 pages (1001630 tokens, $0.1302)
+upserted 3840 chunks from 1754 pages (1065842 tokens, $0.1386)
+upserted 4096 chunks from 1772 pages (1123220 tokens, $0.1460)
+upserted 4352 chunks from 1789 pages (1175426 tokens, $0.1528)
+stored 800 of 32487 pages; new 4352, already stored 2672 (1447 with new links); S1 5425 calls, $0.66
+upserted 4608 chunks from 1830 pages (1221363 tokens, $0.1588)
+upserted 4864 chunks from 1897 pages (1267992 tokens, $0.1648)
+upserted 5120 chunks from 1929 pages (1311833 tokens, $0.1705)
+upserted 5376 chunks from 1941 pages (1369307 tokens, $0.1780)
+upserted 5632 chunks from 1980 pages (1416647 tokens, $0.1842)
+stored 1000 of 32487 pages; new 5632, already stored 2672 (1447 with new links); S1 6419 calls, $0.75
+upserted 5888 chunks from 2065 pages (1465373 tokens, $0.1905)
+upserted 6144 chunks from 2142 pages (1525723 tokens, $0.1983)
+upserted 6400 chunks from 2206 pages (1585756 tokens, $0.2061)
+stored 1200 of 32487 pages; new 6400, already stored 2672 (1447 with new links); S1 7078 calls, $0.80
+upserted 6656 chunks from 2285 pages (1644844 tokens, $0.2138)
+upserted 6912 chunks from 2343 pages (1713765 tokens, $0.2228)
+upserted 7168 chunks from 2390 pages (1778670 tokens, $0.2312)
+stored 1400 of 32487 pages; new 7168, already stored 2672 (1447 with new links); S1 7753 calls, $0.85
+upserted 7424 chunks from 2495 pages (1844935 tokens, $0.2398)
+upserted 7680 chunks from 2575 pages (1907612 tokens, $0.2480)
+stored 1600 of 32487 pages; new 7680, already stored 2672 (1447 with new links); S1 8389 calls, $0.90
+upserted 7936 chunks from 2635 pages (1954493 tokens, $0.2541)
+upserted 8192 chunks from 2706 pages (2007158 tokens, $0.2609)
+upserted 8448 chunks from 2776 pages (2052545 tokens, $0.2668)
+stored 1800 of 32487 pages; new 8448, already stored 2672 (1447 with new links); S1 9179 calls, $0.96
+upserted 8704 chunks from 2861 pages (2107053 tokens, $0.2739)
+upserted 8960 chunks from 2946 pages (2172488 tokens, $0.2824)
+upserted 9216 chunks from 2991 pages (2214610 tokens, $0.2879)
+stored 2000 of 32487 pages; new 9216, already stored 2672 (1447 with new links); S1 9842 calls, $1.01
+upserted 9472 chunks from 3046 pages (2258257 tokens, $0.2936)
+upserted 9728 chunks from 3087 pages (2304606 tokens, $0.2996)
+upserted 9984 chunks from 3102 pages (2352096 tokens, $0.3058)
+upserted 10240 chunks from 3107 pages (2419708 tokens, $0.3146)
+upserted 10496 chunks from 3168 pages (2472450 tokens, $0.3214)
+upserted 10752 chunks from 3221 pages (2559826 tokens, $0.3328)
+stored 2200 of 32487 pages; new 10752, already stored 2672 (1447 with new links); S1 10835 calls, $1.14
+upserted 11008 chunks from 3279 pages (2642838 tokens, $0.3436)
+upserted 11264 chunks from 3334 pages (2751273 tokens, $0.3577)
+upserted 11520 chunks from 3393 pages (2827162 tokens, $0.3675)
+stored 2400 of 32487 pages; new 11520, already stored 2672 (1447 with new links); S1 11431 calls, $1.19
+upserted 11776 chunks from 3453 pages (2890450 tokens, $0.3758)
+upserted 12032 chunks from 3509 pages (2952809 tokens, $0.3839)
+upserted 12288 chunks from 3554 pages (3009570 tokens, $0.3912)
+upserted 12544 chunks from 3600 pages (3077528 tokens, $0.4001)
+stored 2600 of 32487 pages; new 12544, already stored 2672 (1447 with new links); S1 12096 calls, $1.25
+upserted 12800 chunks from 3640 pages (3144260 tokens, $0.4088)
+upserted 13056 chunks from 3675 pages (3201362 tokens, $0.4162)
+upserted 13312 chunks from 3704 pages (3259880 tokens, $0.4238)
+upserted 13568 chunks from 3727 pages (3320162 tokens, $0.4316)
+upserted 13824 chunks from 3743 pages (3386851 tokens, $0.4403)
+upserted 14080 chunks from 3759 pages (3463370 tokens, $0.4502)
+upserted 14336 chunks from 3773 pages (3522928 tokens, $0.4580)
+upserted 14592 chunks from 3788 pages (3605210 tokens, $0.4687)
+upserted 14848 chunks from 3803 pages (3677371 tokens, $0.4781)
+upserted 15104 chunks from 3817 pages (3744456 tokens, $0.4868)
+stored 2800 of 32487 pages; new 15104, already stored 2672 (1447 with new links); S1 13676 calls, $1.47
+upserted 15360 chunks from 3832 pages (3816125 tokens, $0.4961)
+upserted 15616 chunks from 3848 pages (3879974 tokens, $0.5044)
+upserted 15872 chunks from 3862 pages (3956907 tokens, $0.5144)
+upserted 16128 chunks from 3878 pages (4027574 tokens, $0.5236)
+upserted 16384 chunks from 3895 pages (4103437 tokens, $0.5334)
+upserted 16640 chunks from 3911 pages (4176162 tokens, $0.5429)
+upserted 16896 chunks from 3928 pages (4251030 tokens, $0.5526)
+upserted 17152 chunks from 3942 pages (4324572 tokens, $0.5622)
+upserted 17408 chunks from 3959 pages (4393491 tokens, $0.5712)
+upserted 17664 chunks from 3974 pages (4465711 tokens, $0.5805)
+upserted 17920 chunks from 3989 pages (4530555 tokens, $0.5890)
+upserted 18176 chunks from 4006 pages (4601552 tokens, $0.5982)
+upserted 18432 chunks from 4022 pages (4668797 tokens, $0.6069)
+stored 3000 of 32487 pages; new 18432, already stored 2672 (1447 with new links); S1 15785 calls, $1.78
+upserted 18688 chunks from 4035 pages (4735196 tokens, $0.6156)
+upserted 18944 chunks from 4048 pages (4801689 tokens, $0.6242)
+upserted 19200 chunks from 4062 pages (4863485 tokens, $0.6323)
+upserted 19456 chunks from 4079 pages (4931551 tokens, $0.6411)
+upserted 19712 chunks from 4094 pages (4998184 tokens, $0.6498)
+upserted 19968 chunks from 4113 pages (5071142 tokens, $0.6592)
+upserted 20224 chunks from 4135 pages (5143667 tokens, $0.6687)
+upserted 20480 chunks from 4161 pages (5204739 tokens, $0.6766)
+upserted 20736 chunks from 4178 pages (5269798 tokens, $0.6851)
+upserted 20992 chunks from 4196 pages (5319552 tokens, $0.6915)
+upserted 21248 chunks from 4212 pages (5374416 tokens, $0.6987)
+stored 3200 of 32487 pages; new 21248, already stored 2672 (1447 with new links); S1 17481 calls, $2.02
+upserted 21504 chunks from 4227 pages (5426471 tokens, $0.7054)
+upserted 21760 chunks from 4243 pages (5480291 tokens, $0.7124)
+upserted 22016 chunks from 4259 pages (5534151 tokens, $0.7194)
+upserted 22272 chunks from 4275 pages (5592297 tokens, $0.7270)
+upserted 22528 chunks from 4296 pages (5660753 tokens, $0.7359)
+upserted 22784 chunks from 4314 pages (5721865 tokens, $0.7438)
+upserted 23040 chunks from 4335 pages (5783860 tokens, $0.7519)
+upserted 23296 chunks from 4353 pages (5847184 tokens, $0.7601)
+upserted 23552 chunks from 4368 pages (5907173 tokens, $0.7679)
+upserted 23808 chunks from 4384 pages (5970791 tokens, $0.7762)
+upserted 24064 chunks from 4410 pages (6019358 tokens, $0.7825)
+stored 3400 of 32487 pages; new 24064, already stored 2672 (1447 with new links); S1 18945 calls, $2.22
+upserted 24320 chunks from 4464 pages (6090098 tokens, $0.7917)
+upserted 24576 chunks from 4503 pages (6154328 tokens, $0.8001)
+upserted 24832 chunks from 4579 pages (6221140 tokens, $0.8087)
+stored 3600 of 32487 pages; new 24832, already stored 2672 (1447 with new links); S1 19672 calls, $2.28
+upserted 25088 chunks from 4670 pages (6276594 tokens, $0.8160)
+upserted 25344 chunks from 4722 pages (6329424 tokens, $0.8228)
+upserted 25600 chunks from 4771 pages (6407180 tokens, $0.8329)
+upserted 25856 chunks from 4813 pages (6470294 tokens, $0.8411)
+stored 3800 of 32487 pages; new 25856, already stored 2672 (1447 with new links); S1 20339 calls, $2.35
+upserted 26112 chunks from 4876 pages (6532705 tokens, $0.8493)
+upserted 26368 chunks from 4939 pages (6605492 tokens, $0.8587)
+upserted 26624 chunks from 4996 pages (6685409 tokens, $0.8691)
+stored 4000 of 32487 pages; new 26624, already stored 2672 (1447 with new links); S1 20924 calls, $2.41
+upserted 26880 chunks from 5045 pages (6760253 tokens, $0.8788)
+upserted 27136 chunks from 5089 pages (6827575 tokens, $0.8876)
+upserted 27392 chunks from 5146 pages (6908228 tokens, $0.8981)
+upserted 27648 chunks from 5222 pages (6982734 tokens, $0.9078)
+stored 4200 of 32487 pages; new 27648, already stored 2672 (1447 with new links); S1 21548 calls, $2.48
+upserted 27904 chunks from 5279 pages (7056453 tokens, $0.9173)
+upserted 28160 chunks from 5307 pages (7130725 tokens, $0.9270)
+upserted 28416 chunks from 5345 pages (7205637 tokens, $0.9367)
+upserted 28672 chunks from 5373 pages (7267701 tokens, $0.9448)
+upserted 28928 chunks from 5403 pages (7327364 tokens, $0.9526)
+stored 4400 of 32487 pages; new 28928, already stored 2672 (1447 with new links); S1 22581 calls, $2.59
+upserted 29184 chunks from 5444 pages (7392049 tokens, $0.9610)
+upserted 29440 chunks from 5492 pages (7459173 tokens, $0.9697)
+upserted 29696 chunks from 5501 pages (7532426 tokens, $0.9792)
+upserted 29952 chunks from 5524 pages (7603191 tokens, $0.9884)
+upserted 30208 chunks from 5560 pages (7666392 tokens, $0.9966)
+upserted 30464 chunks from 5586 pages (7725420 tokens, $1.0043)
+upserted 30720 chunks from 5610 pages (7835654 tokens, $1.0186)
+stored 4600 of 32487 pages; new 30720, already stored 2672 (1447 with new links); S1 23874 calls, $2.75
+upserted 30976 chunks from 5639 pages (7913140 tokens, $1.0287)
+upserted 31232 chunks from 5673 pages (7985106 tokens, $1.0381)
+upserted 31488 chunks from 5727 pages (8063659 tokens, $1.0483)
+upserted 31744 chunks from 5768 pages (8147976 tokens, $1.0592)
+upserted 32000 chunks from 5807 pages (8215509 tokens, $1.0680)
+stored 4800 of 32487 pages; new 32000, already stored 2672 (1447 with new links); S1 24638 calls, $2.83
+upserted 32256 chunks from 5907 pages (8279361 tokens, $1.0763)
+upserted 32512 chunks from 5956 pages (8339448 tokens, $1.0841)
+upserted 32768 chunks from 5992 pages (8406559 tokens, $1.0929)
+upserted 33024 chunks from 6023 pages (8475784 tokens, $1.1019)
+stored 5000 of 32487 pages; new 33024, already stored 2672 (1447 with new links); S1 25351 calls, $2.89
+upserted 33280 chunks from 6062 pages (8518733 tokens, $1.1074)
+upserted 33536 chunks from 6105 pages (8591037 tokens, $1.1168)
+embedding rate limit; waiting 54.7s
+upserted 33792 chunks from 6173 pages (8647825 tokens, $1.1242)
+embedding rate limit; waiting 58.2s
+upserted 34048 chunks from 6215 pages (8701975 tokens, $1.1313)
+embedding rate limit; waiting 58.2s
+stored 5200 of 32487 pages; new 34048, already stored 2672 (1447 with new links); S1 26133 calls, $2.97
+upserted 34304 chunks from 6248 pages (8767498 tokens, $1.1398)
+embedding rate limit; waiting 58.2s
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+upserted 34560 chunks from 6294 pages (8830670 tokens, $1.1480)
+upserted 34816 chunks from 6321 pages (8886314 tokens, $1.1552)
+upserted 35072 chunks from 6358 pages (8951885 tokens, $1.1637)
+upserted 35328 chunks from 6399 pages (9005073 tokens, $1.1707)
+stored 5400 of 32487 pages; new 35328, already stored 2672 (1447 with new links); S1 27101 calls, $3.06
+upserted 35584 chunks from 6451 pages (9063487 tokens, $1.1783)
+upserted 35840 chunks from 6507 pages (9135864 tokens, $1.1877)
+upserted 36096 chunks from 6584 pages (9219023 tokens, $1.1985)
+stored 5600 of 32487 pages; new 36096, already stored 2672 (1447 with new links); S1 27771 calls, $3.11
+upserted 36352 chunks from 6675 pages (9267509 tokens, $1.2048)
+upserted 36608 chunks from 6714 pages (9314573 tokens, $1.2109)
+upserted 36864 chunks from 6762 pages (9367442 tokens, $1.2178)
+upserted 37120 chunks from 6817 pages (9424692 tokens, $1.2252)
+stored 5800 of 32487 pages; new 37120, already stored 2672 (1447 with new links); S1 28591 calls, $3.19
+upserted 37376 chunks from 6866 pages (9483675 tokens, $1.2329)
+upserted 37632 chunks from 6923 pages (9550911 tokens, $1.2416)
+upserted 37888 chunks from 6998 pages (9614976 tokens, $1.2499)
+stored 6000 of 32487 pages; new 37888, already stored 2672 (1447 with new links); S1 29284 calls, $3.25
+upserted 38144 chunks from 7065 pages (9660792 tokens, $1.2559)
+upserted 38400 chunks from 7160 pages (9741355 tokens, $1.2664)
+stored 6200 of 32487 pages; new 38400, already stored 2672 (1447 with new links); S1 29876 calls, $3.29
+upserted 38656 chunks from 7258 pages (9787467 tokens, $1.2724)
+upserted 38912 chunks from 7317 pages (9825403 tokens, $1.2773)
+upserted 39168 chunks from 7368 pages (9871381 tokens, $1.2833)
+stored 6400 of 32487 pages; new 39168, already stored 2672 (1447 with new links); S1 30603 calls, $3.35
+upserted 39424 chunks from 7434 pages (9908058 tokens, $1.2880)
+upserted 39680 chunks from 7501 pages (9950698 tokens, $1.2936)
+upserted 39936 chunks from 7552 pages (10007761 tokens, $1.3010)
+upserted 40192 chunks from 7606 pages (10070178 tokens, $1.3091)
+stored 6600 of 32487 pages; new 40192, already stored 2672 (1447 with new links); S1 31289 calls, $3.41
+upserted 40448 chunks from 7718 pages (10121748 tokens, $1.3158)
+upserted 40704 chunks from 7808 pages (10179330 tokens, $1.3233)
+stored 6800 of 32487 pages; new 40704, already stored 2672 (1447 with new links); S1 31687 calls, $3.44
+upserted 40960 chunks from 7930 pages (10255135 tokens, $1.3332)
+upserted 41216 chunks from 8007 pages (10315970 tokens, $1.3411)
+stored 7000 of 32487 pages; new 41216, already stored 2672 (1447 with new links); S1 32147 calls, $3.47
+upserted 41472 chunks from 8043 pages (10361708 tokens, $1.3470)
+upserted 41728 chunks from 8063 pages (10411139 tokens, $1.3534)
+upserted 41984 chunks from 8121 pages (10457376 tokens, $1.3595)
+upserted 42240 chunks from 8216 pages (10517655 tokens, $1.3673)
+stored 7200 of 32487 pages; new 42240, already stored 2672 (1447 with new links); S1 32833 calls, $3.54
+upserted 42496 chunks from 8329 pages (10586516 tokens, $1.3762)
+stored 7400 of 32487 pages; new 42496, already stored 2672 (1447 with new links); S1 33255 calls, $3.56
+upserted 42752 chunks from 8443 pages (10674702 tokens, $1.3877)
+upserted 43008 chunks from 8474 pages (10748999 tokens, $1.3974)
+upserted 43264 chunks from 8506 pages (10796284 tokens, $1.4035)
+upserted 43520 chunks from 8556 pages (10840367 tokens, $1.4092)
+upserted 43776 chunks from 8601 pages (10894129 tokens, $1.4162)
+stored 7600 of 32487 pages; new 43776, already stored 2672 (1447 with new links); S1 34109 calls, $3.66
+upserted 44032 chunks from 8675 pages (10962514 tokens, $1.4251)
+upserted 44288 chunks from 8786 pages (11047153 tokens, $1.4361)
+stored 7800 of 32487 pages; new 44288, already stored 2672 (1447 with new links); S1 34661 calls, $3.69
+upserted 44544 chunks from 8881 pages (11116956 tokens, $1.4452)
+upserted 44800 chunks from 8997 pages (11175727 tokens, $1.4528)
+stored 8000 of 32487 pages; new 44800, already stored 2672 (1447 with new links); S1 35111 calls, $3.72
+upserted 45056 chunks from 9086 pages (11230754 tokens, $1.4600)
+upserted 45312 chunks from 9168 pages (11274377 tokens, $1.4657)
+stored 8200 of 32487 pages; new 45312, already stored 2672 (1447 with new links); S1 35669 calls, $3.76
+upserted 45568 chunks from 9230 pages (11323537 tokens, $1.4721)
+upserted 45824 chunks from 9258 pages (11365014 tokens, $1.4775)
+upserted 46080 chunks from 9287 pages (11410182 tokens, $1.4833)
+upserted 46336 chunks from 9325 pages (11461713 tokens, $1.4900)
+upserted 46592 chunks from 9363 pages (11520728 tokens, $1.4977)
+upserted 46848 chunks from 9416 pages (11593304 tokens, $1.5071)
+stored 8400 of 32487 pages; new 46848, already stored 2672 (1447 with new links); S1 36583 calls, $3.85
+upserted 47104 chunks from 9544 pages (11673459 tokens, $1.5175)
+upserted 47360 chunks from 9618 pages (11729454 tokens, $1.5248)
+stored 8600 of 32487 pages; new 47360, already stored 2672 (1447 with new links); S1 37108 calls, $3.89
+upserted 47616 chunks from 9660 pages (11782522 tokens, $1.5317)
+upserted 47872 chunks from 9769 pages (11844973 tokens, $1.5398)
+stored 8800 of 32487 pages; new 47872, already stored 2672 (1447 with new links); S1 37631 calls, $3.92
+upserted 48128 chunks from 9892 pages (11892828 tokens, $1.5461)
+upserted 48384 chunks from 9960 pages (11936822 tokens, $1.5518)
+upserted 48640 chunks from 9997 pages (11992435 tokens, $1.5590)
+stored 9000 of 32487 pages; new 48640, already stored 2672 (1447 with new links); S1 38339 calls, $3.99
+upserted 48896 chunks from 10026 pages (12039329 tokens, $1.5651)
+upserted 49152 chunks from 10060 pages (12090896 tokens, $1.5718)
+upserted 49408 chunks from 10157 pages (12149387 tokens, $1.5794)
+upserted 49664 chunks from 10220 pages (12216306 tokens, $1.5881)
+stored 9200 of 32487 pages; new 49664, already stored 2672 (1447 with new links); S1 39040 calls, $4.04
+upserted 49920 chunks from 10259 pages (12298085 tokens, $1.5988)
+upserted 50176 chunks from 10309 pages (12364981 tokens, $1.6074)
+upserted 50432 chunks from 10379 pages (12415116 tokens, $1.6140)
+stored 9400 of 32487 pages; new 50432, already stored 2672 (1447 with new links); S1 39698 calls, $4.10
+upserted 50688 chunks from 10511 pages (12458787 tokens, $1.6196)
+upserted 50944 chunks from 10607 pages (12525513 tokens, $1.6283)
+stored 9600 of 32487 pages; new 50944, already stored 2672 (1447 with new links); S1 40180 calls, $4.12
+upserted 51200 chunks from 10692 pages (12583931 tokens, $1.6359)
+upserted 51456 chunks from 10805 pages (12630695 tokens, $1.6420)
+stored 9800 of 32487 pages; new 51456, already stored 2672 (1447 with new links); S1 40767 calls, $4.16
+upserted 51712 chunks from 10897 pages (12674762 tokens, $1.6477)
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+
+[1;31mGive Feedback / Get Help: https://github.com/BerriAI/litellm/issues/new[0m
+LiteLLM.Info: If you need to debug this error, use `litellm.turn_on_debug()'.
+
+╭───────────────────── Traceback (most recent call last) ──────────────────────╮
+│ /home/evan/home/coding/rag-with-system-1-model-demo/.venv/lib/python3.12/sit │
+│ e-packages/litellm/llms/custom_httpx/llm_http_handler.py:2055 in decisions   │
+│                                                                              │
+│    2052 │   │   )                                                            │
+│    2053 │   │   sync_httpx_client: Final = client if client is not None else │
+│         get_httpx_client()                                                   │
+│    2054 │   │   try:                                                         │
+│ ❱  2055 │   │   │   response: Final = sync_httpx_client.post(                │
+│    2056 │   │   │   │   url,                                                 │
+│    2057 │   │   │   │   content=signed_body,                                 │
+│    2058 │   │   │   │   json=dict(data) if signed_body is None else None,    │
+│                                                                              │
+│ /home/evan/home/coding/rag-with-system-1-model-demo/.venv/lib/python3.12/sit │
+│ e-packages/litellm/llms/custom_httpx/http_handler.py:1865 in post            │
+│                                                                              │
+│   1862 │   │   except httpx.TimeoutException as e:                           │
+│   1863 │   │   │   _raise_timeout(e, start_time)                             │
+│   1864 │   │   except httpx.HTTPStatusError as e:                            │
+│ ❱ 1865 │   │   │   _raise_masked_sync_error(e, stream)                       │
+│   1866 │   │   except Exception as e:                                        │
+│   1867 │   │   │   raise e                                                   │
+│   1868                                                                       │
+│                                                                              │
+│ /home/evan/home/coding/rag-with-system-1-model-demo/.venv/lib/python3.12/sit │
+│ e-packages/litellm/llms/custom_httpx/http_handler.py:632 in                  │
+│ _raise_masked_sync_error                                                     │
+│                                                                              │
+│    629 │   │   │   except Exception:                                         │
+│    630 │   │   │   │   pass                                                  │
+│    631 │   _text: Final =                                                    │
+│        mask_sensitive_info(_safe_get_response_text(e.response))              │
+│ ❱  632 │   raise MaskedHTTPStatusError(e, message=_text, text=_text) from    │
+│        None                                                                  │
+│    633                                                                       │
+│    634                                                                       │
+│    635 def _same_origin(first: httpx.URL, second: httpx.URL) -> bool:        │
+╰──────────────────────────────────────────────────────────────────────────────╯
+MaskedHTTPStatusError: Client error '403 Forbidden' for url 
+'https://openrouter.ai/api/alpha/decisions'
+For more information check: 
+https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/403
+
+During handling of the above exception, another exception occurred:
+
+╭───────────────────── Traceback (most recent call last) ──────────────────────╮
+│ /home/evan/home/coding/rag-with-system-1-model-demo/.venv/lib/python3.12/sit │
+│ e-packages/litellm/decisions/call.py:1166 in send                            │
+│                                                                              │
+│   1163 │   inlined: Final =                                                  │
+│        _checked_image_sizes(_checked_image_types(_with_remote_images_inlined │
+│        (supported)))                                                         │
+│   1164 │   body: Final = _request_body(inlined)                              │
+│   1165 │   try:                                                              │
+│ ❱ 1166 │   │   response: Final = _HANDLER.decisions(                         │
+│   1167 │   │   │   model=inlined.model,                                      │
+│   1168 │   │   │   custom_llm_provider=inlined.custom_llm_provider,          │
+│   1169 │   │   │   logging_obj=inlined.logging_obj,                          │
+│                                                                              │
+│ /home/evan/home/coding/rag-with-system-1-model-demo/.venv/lib/python3.12/sit │
+│ e-packages/litellm/llms/custom_httpx/llm_http_handler.py:2064 in decisions   │
+│                                                                              │
+│    2061 │   │   │   │   logging_obj=logging_obj,                             │
+│    2062 │   │   │   )                                                        │
+│    2063 │   │   except httpx.HTTPError as e:                                 │
+│ ❱  2064 │   │   │   raise self._handle_error(e=e,                            │
+│         provider_config=provider_config)                                     │
+│    2065 │   │   return provider_config.transform_decisions_response(         │
+│    2066 │   │   │   model=model, custom_llm_provider=custom_llm_provider,    │
+│         raw_response=response, request=request                               │
+│    2067 │   │   )                                                            │
+│                                                                              │
+│ /home/evan/home/coding/rag-with-system-1-model-demo/.venv/lib/python3.12/sit │
+│ e-packages/litellm/llms/custom_httpx/llm_http_handler.py:6915 in             │
+│ _handle_error                                                                │
+│                                                                              │
+│    6912 │   │   │   raise with_provider_reply(raised_by_config,              │
+│         error_response)                                                      │
+│    6913 │   │   if not isinstance(received_status_code, int):                │
+│    6914 │   │   │   provider_error.status_code_is_synthesized = True         │
+│ ❱  6915 │   │   raise with_provider_reply(provider_error, error_response)    │
+│    6916 │                                                                    │
+│    6917 │   def handle_error(                                                │
+│    6918 │   │   self,                                                        │
+╰──────────────────────────────────────────────────────────────────────────────╯
+BaseLLMException: {"error":{"message":"Workspace monthly budget of $5.00 
+exceeded. Contact your org admin. $5.02 of $5.00 used; resets 
+2027-01-01T00:00:00.000Z. Limit: Workspace budget — manage at 
+https://openrouter.ai/workspaces/default/settings#budgets.","code":403,"metadata
+":{"limit_source":"openrouter_workspace_budget","remedy_hint":"Wait for the 
+budget interval to reset (see metadata.resets_at), or ask your org admin to 
+raise the workspace budget at 
+https://openrouter.ai/workspaces/default/settings#budgets.","scope":"workspace",
+"limit_usd":5,"spend_usd":5.02494977,"resets_at":"2027-01-01T00:00:00.000Z","bud
+get_id":"a39f34a1-3acd-498f-8c08-8802d94dcf2e","manage_url":"https://openrouter.
+ai/workspaces/default/settings#budgets"}}}
+
+During handling of the above exception, another exception occurred:
+
+╭───────────────────── Traceback (most recent call last) ──────────────────────╮
+│ /home/evan/home/coding/rag-with-system-1-model-demo/s1rag/cli.py:74 in       │
+│ ingest                                                                       │
+│                                                                              │
+│    71 @app.command("ingest")                                                 │
+│    72 def ingest() -> None:                                                  │
+│    73 │   """Extract, chunk, embed, and index the frozen snapshot. With      │
+│       ingest.s1 on, S1 repairs and enriches chunks."""                       │
+│ ❱  74 │   typer.echo(format_build(rebuild_index()))                          │
+│    75                                                                        │
+│    76                                                                        │
+│    77 @app.command("ask")                                                    │
+│                                                                              │
+│ /home/evan/home/coding/rag-with-system-1-model-demo/s1rag/ingest/index.py:19 │
+│ 7 in rebuild_index                                                           │
+│                                                                              │
+│   194 │   qdrant = open_qdrant(settings)                                     │
+│   195 │   try:                                                               │
+│   196 │   │   stored = _open_collection(qdrant, settings.ingest.s1,          │
+│       settings.embedder.model)                                               │
+│ ❱ 197 │   │   stats, emitted = _write_pages(qdrant, settings, pages, roles,  │
+│       stored)                                                                │
+│   198 │   │   _delete_point_ids(qdrant, stored - emitted)                    │
+│   199 │   │   total_chunks = _collection_count(qdrant)                       │
+│   200 │   │   record_index_counts(                                           │
+│                                                                              │
+│ /home/evan/home/coding/rag-with-system-1-model-demo/s1rag/ingest/index.py:29 │
+│ 6 in _write_pages                                                            │
+│                                                                              │
+│   293 │   │   ready = _dedupe_and_record_pages(_extracted_pages(extractors,  │
+│       work), stats, emitted)                                                 │
+│   294 │   │   if settings.ingest.s1:                                         │
+│   295 │   │   │   ready = _request_repaired_pages(ready, settings, stats)    │
+│ ❱ 296 │   │   for number, chunks in enumerate(ready, start=1):               │
+│   297 │   │   │   _queue_chunks(qdrant, chunks, pending, stats, stored,      │
+│       emitted)                                                               │
+│   298 │   │   │   while len(pending) >= batch_size:                          │
+│   299 │   │   │   │   embeddings.submit(pending[:batch_size])                │
+│                                                                              │
+│ /home/evan/home/coding/rag-with-system-1-model-demo/s1rag/ingest/index.py:39 │
+│ 9 in _request_repaired_pages                                                 │
+│                                                                              │
+│   396 │   │   │   for chunks in pages:                                       │
+│   397 │   │   │   │   running.append(pool.submit(request_s1_page, settings,  │
+│       chunks))                                                               │
+│   398 │   │   │   │   if len(running) >= read_ahead:                         │
+│ ❱ 399 │   │   │   │   │   yield _record_s1_page(running.popleft().result(),  │
+│       stats, lineage)                                                        │
+│   400 │   │   │   while running:                                             │
+│   401 │   │   │   │   yield _record_s1_page(running.popleft().result(),      │
+│       stats, lineage)                                                        │
+│   402 │   finally:                                                           │
+│                                                                              │
+│ /usr/lib/python3.12/concurrent/futures/_base.py:456 in result                │
+│                                                                              │
+│   453 │   │   │   │   if self._state in [CANCELLED, CANCELLED_AND_NOTIFIED]: │
+│   454 │   │   │   │   │   raise CancelledError()                             │
+│   455 │   │   │   │   elif self._state == FINISHED:                          │
+│ ❱ 456 │   │   │   │   │   return self.__get_result()                         │
+│   457 │   │   │   │   else:                                                  │
+│   458 │   │   │   │   │   raise TimeoutError()                               │
+│   459 │   │   finally:                                                       │
+│                                                                              │
+│ /usr/lib/python3.12/concurrent/futures/_base.py:401 in __get_result          │
+│                                                                              │
+│   398 │   def __get_result(self):                                            │
+│   399 │   │   if self._exception:                                            │
+│   400 │   │   │   try:                                                       │
+│ ❱ 401 │   │   │   │   raise self._exception                                  │
+│   402 │   │   │   finally:                                                   │
+│   403 │   │   │   │   # Break a reference cycle with the exception in        │
+│       self._exception                                                        │
+│   404 │   │   │   │   self = None                                            │
+│                                                                              │
+│ /usr/lib/python3.12/concurrent/futures/thread.py:58 in run                   │
+│                                                                              │
+│    55 │   │   │   return                                                     │
+│    56 │   │                                                                  │
+│    57 │   │   try:                                                           │
+│ ❱  58 │   │   │   result = self.fn(*self.args, **self.kwargs)                │
+│    59 │   │   except BaseException as exc:                                   │
+│    60 │   │   │   self.future.set_exception(exc)                             │
+│    61 │   │   │   # Break a reference cycle with the exception 'exc'         │
+│                                                                              │
+│ /home/evan/home/coding/rag-with-system-1-model-demo/s1rag/ingest/index.py:37 │
+│ 9 in request_s1_page                                                         │
+│                                                                              │
+│   376                                                                        │
+│   377 def request_s1_page(settings: Settings, chunks: list[Chunk]) ->        │
+│       _S1Page:                                                               │
+│   378 │   """Repair one page's flagged chunks, then give every chunk left    │
+│       its header. Calls S1; runs in a thread."""                             │
+│ ❱ 379 │   repaired, repair_calls = request_page_repair(settings, chunks)     │
+│   380 │   enriched, enrich_calls = request_enriched_chunks(settings,         │
+│       repaired.chunks)                                                       │
+│   381 │   calls = [*repair_calls, *enrich_calls]                             │
+│   382 │   return _S1Page(enriched, repaired.repairs, len(calls),             │
+│       sum(call.cost_usd for call in calls))                                  │
+│                                                                              │
+│ /home/evan/home/coding/rag-with-system-1-model-demo/s1rag/ingest/repair.py:3 │
+│ 64 in request_page_repair                                                    │
+│                                                                              │
+│   361 │   │   │   continue                                                   │
+│   362 │   │   before = chunks[index - 1] if index else None                  │
+│   363 │   │   after = chunks[index + 1] if index + 1 < len(chunks) else None │
+│ ❱ 364 │   │   verdicts[chunk.id], calls = request_chunk_verdict(settings,    │
+│       chunk, before, after)                                                  │
+│   365 │   │   decisions += calls                                             │
+│   366 │   return repair_page(chunks, verdicts), decisions                    │
+│   367                                                                        │
+│                                                                              │
+│ /home/evan/home/coding/rag-with-system-1-model-demo/s1rag/ingest/repair.py:1 │
+│ 63 in request_chunk_verdict                                                  │
+│                                                                              │
+│   160 │   def decide(questions: list[dict[str, object]]) -> Decision:        │
+│   161 │   │   return decide_cached(settings, settings.models.s1, prompt,     │
+│       fields, questions)                                                     │
+│   162 │                                                                      │
+│ ❱ 163 │   first = decide([action.question(), *[*line_questions,              │
+│       *cut_questions][:room]])                                               │
+│   164 │   pick = first.answers.choices["action"]                             │
+│   165 │   unasked = unasked_for_action(pick, line_questions[room:],          │
+│       cut_questions[max(0, room - lines):])                                  │
+│   166 │   step = MAX_DECISION_QUESTIONS                                      │
+│                                                                              │
+│ /home/evan/home/coding/rag-with-system-1-model-demo/s1rag/ingest/repair.py:1 │
+│ 61 in decide                                                                 │
+│                                                                              │
+│   158 │   fields = _passage_fields(chunk, before, after, passage)            │
+│   159 │                                                                      │
+│   160 │   def decide(questions: list[dict[str, object]]) -> Decision:        │
+│ ❱ 161 │   │   return decide_cached(settings, settings.models.s1, prompt,     │
+│       fields, questions)                                                     │
+│   162 │                                                                      │
+│   163 │   first = decide([action.question(), *[*line_questions,              │
+│       *cut_questions][:room]])                                               │
+│   164 │   pick = first.answers.choices["action"]                             │
+│                                                                              │
+│ /home/evan/home/coding/rag-with-system-1-model-demo/s1rag/llm/cache.py:223   │
+│ in decide_cached                                                             │
+│                                                                              │
+│   220 │   stored = read_cached_decision(path, key)                           │
+│   221 │   if stored is not None:                                             │
+│   222 │   │   return stored                                                  │
+│ ❱ 223 │   decision = decide(settings, spec, input_text, questions)           │
+│   224 │   store_decision(path, key, decision)                                │
+│   225 │   return decision                                                    │
+│   226                                                                        │
+│                                                                              │
+│ /home/evan/home/coding/rag-with-system-1-model-demo/s1rag/llm/client.py:150  │
+│ in decide                                                                    │
+│                                                                              │
+│   147 ) -> Decision:                                                         │
+│   148 │   """One call to a decision model, which answers each question about │
+│       the text. Latency includes any retries."""                             │
+│   149 │   started = time.perf_counter()                                      │
+│ ❱ 150 │   response = _request_decision(settings, spec, input_text,           │
+│       questions)                                                             │
+│   151 │   latency_s = time.perf_counter() - started                          │
+│   152 │   return Decision(                                                   │
+│   153 │   │   answers=read_decision_answers(response),                       │
+│                                                                              │
+│ /home/evan/home/coding/rag-with-system-1-model-demo/s1rag/llm/client.py:200  │
+│ in _request_decision                                                         │
+│                                                                              │
+│   197 │   attempt = 0                                                        │
+│   198 │   while True:                                                        │
+│   199 │   │   try:                                                           │
+│ ❱ 200 │   │   │   response = litellm.decisions(                              │
+│   201 │   │   │   │   model=f"{spec.provider}/{spec.model}",                 │
+│   202 │   │   │   │   input=input_text,                                      │
+│   203 │   │   │   │   questions=questions,                                   │
+│                                                                              │
+│ /home/evan/home/coding/rag-with-system-1-model-demo/.venv/lib/python3.12/sit │
+│ e-packages/litellm/utils.py:2670 in wrapper                                  │
+│                                                                              │
+│    2667 │   │   │   │   logging_obj.failure_handler(                         │
+│    2668 │   │   │   │   │   e, traceback_exception, start_time, end_time     │
+│    2669 │   │   │   │   )  # DO NOT MAKE THREADED - router retry fallback    │
+│         relies on this!                                                      │
+│ ❱  2670 │   │   │   raise e                                                  │
+│    2671 │                                                                    │
+│    2672 │   @wraps(original_function)                                        │
+│    2673 │   async def wrapper_async(*args, **kwargs):                        │
+│                                                                              │
+│ /home/evan/home/coding/rag-with-system-1-model-demo/.venv/lib/python3.12/sit │
+│ e-packages/litellm/utils.py:2484 in wrapper                                  │
+│                                                                              │
+│    2481 │   │   │   clamp_max_tokens(model, args, kwargs, call_type)         │
+│    2482 │   │   │   # MODEL CALL                                             │
+│    2483 │   │   │   try:                                                     │
+│ ❱  2484 │   │   │   │   result = original_function(*args, **kwargs)          │
+│    2485 │   │   │   except Exception as deployment_error:                    │
+│    2486 │   │   │   │   report_failed_sync_fallback_attempt(kwargs,          │
+│         call_type, deployment_error)                                         │
+│    2487 │   │   │   │   raise                                                │
+│                                                                              │
+│ /home/evan/home/coding/rag-with-system-1-model-demo/.venv/lib/python3.12/sit │
+│ e-packages/litellm/decisions/main.py:196 in decisions                        │
+│                                                                              │
+│   193 │   │   extra_headers=extra_headers,                                   │
+│   194 │   │   kwargs=kwargs,                                                 │
+│   195 │   )                                                                  │
+│ ❱ 196 │   return send(call)                                                  │
+│   197                                                                        │
+│   198                                                                        │
+│   199 __all__ = ["adecisions", "decisions"]                                  │
+│                                                                              │
+│ /home/evan/home/coding/rag-with-system-1-model-demo/.venv/lib/python3.12/sit │
+│ e-packages/litellm/decisions/call.py:1181 in send                            │
+│                                                                              │
+│   1178 │   │   │   litellm_params=inlined.litellm_params,                    │
+│   1179 │   │   )                                                             │
+│   1180 │   except Exception as error:                                        │
+│ ❱ 1181 │   │   raise _map_upstream_exception(error, inlined) from error      │
+│   1182 │   return _format_response(response, inlined)                        │
+│   1183                                                                       │
+│   1184                                                                       │
+│                                                                              │
+│ /home/evan/home/coding/rag-with-system-1-model-demo/.venv/lib/python3.12/sit │
+│ e-packages/litellm/decisions/call.py:1132 in _map_upstream_exception         │
+│                                                                              │
+│   1129 │   │   │   │   message=f"{provider_label} - {error.message}",        │
+│        llm_provider=call.custom_llm_provider, model=model                    │
+│   1130 │   │   │   )                                                         │
+│   1131 │   │   case _:                                                       │
+│ ❱ 1132 │   │   │   return litellm.exception_type(                            │
+│   1133 │   │   │   │   model=model,                                          │
+│        custom_llm_provider=call.custom_llm_provider,                         │
+│        original_exception=error                                              │
+│   1134 │   │   │   )                                                         │
+│   1135                                                                       │
+│                                                                              │
+│ /home/evan/home/coding/rag-with-system-1-model-demo/.venv/lib/python3.12/sit │
+│ e-packages/litellm/litellm_core_utils/exception_mapping_utils.py:3231 in     │
+│ exception_type                                                               │
+│                                                                              │
+│   3228 │   │   │   │   │   setattr(e, "litellm_response_headers",            │
+│        litellm_response_headers)                                             │
+│   3229 │   │   │   │   │   _attach_debug_info(e, request_debug_info)         │
+│   3230 │   │   │   │   │   _attach_provider_origin_status(e,                 │
+│        mappable_exception)                                                   │
+│ ❱ 3231 │   │   │   │   │   raise e  # it's already mapped                    │
+│   3232 │   │   │   raised_exc: Final = APIConnectionError(                   │
+│   3233 │   │   │   │                                                         │
+│        message=f"{original_exception}\n{redact_string(traceback.format_exc() │
+│        )}",                                                                  │
+│   3234 │   │   │   │   llm_provider="",                                      │
+│                                                                              │
+│ /home/evan/home/coding/rag-with-system-1-model-demo/.venv/lib/python3.12/sit │
+│ e-packages/litellm/litellm_core_utils/exception_mapping_utils.py:3143 in     │
+│ exception_type                                                               │
+│                                                                              │
+│   3140 │   │   │   if custom_llm_provider == "bigmodel":                     │
+│   3141 │   │   │   │   raise_bigmodel_business_error(model,                  │
+│        f"{exception_provider} - {error_str}", original_exception)  #         │
+│        pyright: ignore[reportUnknownArgumentType]  # exception_type takes    │
+│        untyped parameters                                                    │
+│   3142 │   │   │   if custom_llm_provider == "openrouter":                   │
+│ ❱ 3143 │   │   │   │   _map_openrouter_exception(                            │
+│   3144 │   │   │   │   │   model=model,                                      │
+│   3145 │   │   │   │   │   original_exception=mappable_exception,            │
+│   3146 │   │   │   │   │   custom_llm_provider=custom_llm_provider,          │
+│                                                                              │
+│ /home/evan/home/coding/rag-with-system-1-model-demo/.venv/lib/python3.12/sit │
+│ e-packages/litellm/litellm_core_utils/exception_mapping_utils.py:2566 in     │
+│ _map_openrouter_exception                                                    │
+│                                                                              │
+│   2563 │   │   │   │   exception_status_code=original_exception.status_code, │
+│   2564 │   │   │   )                                                         │
+│   2565 │   │   else:                                                         │
+│ ❱ 2566 │   │   │   raise APIError(                                           │
+│   2567 │   │   │   │   status_code=original_exception.status_code,           │
+│   2568 │   │   │   │   message=f"APIError: {exception_provider} -            │
+│        {message}",                                                           │
+│   2569 │   │   │   │   llm_provider=custom_llm_provider,                     │
+╰──────────────────────────────────────────────────────────────────────────────╯
+APIError: litellm.APIError: APIError: OpenrouterException - Workspace monthly 
+budget of $5.00 exceeded. Contact your org admin. $5.02 of $5.00 used; resets 
+2027-01-01T00:00:00.000Z. Limit: Workspace budget — manage at 
+https://openrouter.ai/workspaces/default/settings#budgets.

@@ -1,0 +1,11 @@
+Arms: gen_small_with_ingest_s1. Up to 450 runs (150 questions x 3 repeats per arm); saved runs are skipped, and a run another arm saved from the same pipeline is copied. Each other run calls paid APIs.
+gen_small_with_ingest_s1: ran 450, copied 0 from arms with the same pipeline, 0 already saved. Spent: pipeline $0.76, judge $0.00.
+                                 150 questions                                  
+┏━━━━━━━━┳━━━━━━━━┳━━━━━━━━┳━━━━━━━━┳━━━━━━━━┳━━━━━━━┳━━━━━━━━┳━━━━━━━┳━━━━━━━━┓
+┃        ┃        ┃ Unans. ┃        ┃        ┃   Ctx ┃    Gen ┃       ┃  p50 / ┃
+┃ Arm    ┃ Accur… ┃ handl… ┃ Distr… ┃ Recal… ┃ prec… ┃ tokens ┃ $/qu… ┃  p95 s ┃
+┡━━━━━━━━╇━━━━━━━━╇━━━━━━━━╇━━━━━━━━╇━━━━━━━━╇━━━━━━━╇━━━━━━━━╇━━━━━━━╇━━━━━━━━┩
+│ gen_s… │   0.89 │   0.94 │   0.00 │   0.98 │  0.24 │   3438 │ 0.00… │  2.1 / │
+│        │ [0.86, │ [0.83, │ [0.00, │ [0.96, │ [0.2… │ [3250, │ [0.0… │    3.5 │
+│        │  0.93] │  1.00] │  0.01] │  1.00] │ 0.27] │  3622] │ 0.00… │        │
+└────────┴────────┴────────┴────────┴────────┴───────┴────────┴───────┴────────┘

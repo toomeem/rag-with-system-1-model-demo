@@ -1,0 +1,16 @@
+upserted 256 chunks from 157 pages (76231 tokens, $0.0099)
+upserted 512 chunks from 175 pages (158662 tokens, $0.0206)
+upserted 768 chunks from 196 pages (231174 tokens, $0.0301)
+upserted 1024 chunks from 242 pages (289819 tokens, $0.0377)
+stored 200 of 32487 pages; new 1024, already stored 0 (0 with new links); S1 2508 calls, $0.30
+upserted 1280 chunks from 275 pages (388419 tokens, $0.0505)
+upserted 1536 chunks from 309 pages (466360 tokens, $0.0606)
+upserted 1792 chunks from 340 pages (529243 tokens, $0.0688)
+upserted 2048 chunks from 353 pages (593281 tokens, $0.0771)
+upserted 2304 chunks from 385 pages (649321 tokens, $0.0844)
+upserted 2560 chunks from 408 pages (713664 tokens, $0.0928)
+upserted 2816 chunks from 441 pages (777279 tokens, $0.1010)
+stored 400 of 32487 pages; new 2816, already stored 0 (0 with new links); S1 4754 calls, $0.57
+upserted 3072 chunks from 467 pages (871028 tokens, $0.1132)
+upserted 3328 chunks from 482 pages (922841 tokens, $0.1200)
+upserted 3584 chunks from 510 pages (994399 tokens, $0.1293)

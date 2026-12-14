@@ -1,0 +1,296 @@
+reusing the stored index; 85756 chunks already stored
+stored 200 of 32487 pages; new 0, already stored 1989 (0 with new links); S1 1391 calls, $0.17
+stored 400 of 32487 pages; new 0, already stored 3645 (0 with new links); S1 2557 calls, $0.31
+stored 600 of 32487 pages; new 0, already stored 5958 (0 with new links); S1 4104 calls, $0.51
+stored 800 of 32487 pages; new 0, already stored 8234 (0 with new links); S1 5425 calls, $0.66
+stored 1000 of 32487 pages; new 0, already stored 9462 (0 with new links); S1 6419 calls, $0.75
+stored 1200 of 32487 pages; new 0, already stored 10149 (0 with new links); S1 7078 calls, $0.80
+stored 1400 of 32487 pages; new 0, already stored 10920 (0 with new links); S1 7753 calls, $0.85
+stored 1600 of 32487 pages; new 0, already stored 11548 (0 with new links); S1 8389 calls, $0.90
+stored 1800 of 32487 pages; new 0, already stored 12303 (0 with new links); S1 9179 calls, $0.96
+stored 2000 of 32487 pages; new 0, already stored 13096 (0 with new links); S1 9842 calls, $1.01
+stored 2200 of 32487 pages; new 0, already stored 14459 (0 with new links); S1 10835 calls, $1.14
+stored 2400 of 32487 pages; new 0, already stored 15360 (0 with new links); S1 11431 calls, $1.19
+stored 2600 of 32487 pages; new 0, already stored 16393 (0 with new links); S1 12096 calls, $1.25
+stored 2800 of 32487 pages; new 0, already stored 18898 (0 with new links); S1 13676 calls, $1.47
+stored 3000 of 32487 pages; new 0, already stored 22164 (0 with new links); S1 15785 calls, $1.78
+stored 3200 of 32487 pages; new 0, already stored 25144 (0 with new links); S1 17481 calls, $2.02
+stored 3400 of 32487 pages; new 0, already stored 27813 (0 with new links); S1 18945 calls, $2.22
+stored 3600 of 32487 pages; new 0, already stored 28651 (0 with new links); S1 19672 calls, $2.28
+stored 3800 of 32487 pages; new 0, already stored 29586 (0 with new links); S1 20339 calls, $2.35
+stored 4000 of 32487 pages; new 0, already stored 30445 (0 with new links); S1 20924 calls, $2.41
+stored 4200 of 32487 pages; new 0, already stored 31354 (0 with new links); S1 21548 calls, $2.48
+stored 4400 of 32487 pages; new 0, already stored 32765 (0 with new links); S1 22581 calls, $2.59
+stored 4600 of 32487 pages; new 0, already stored 34582 (0 with new links); S1 23874 calls, $2.75
+stored 4800 of 32487 pages; new 0, already stored 35737 (0 with new links); S1 24638 calls, $2.83
+stored 5000 of 32487 pages; new 0, already stored 36720 (0 with new links); S1 25351 calls, $2.89
+stored 5200 of 32487 pages; new 0, already stored 37909 (0 with new links); S1 26133 calls, $2.97
+stored 5400 of 32487 pages; new 0, already stored 39173 (0 with new links); S1 27101 calls, $3.06
+stored 5600 of 32487 pages; new 0, already stored 39887 (0 with new links); S1 27771 calls, $3.11
+stored 5800 of 32487 pages; new 0, already stored 40863 (0 with new links); S1 28591 calls, $3.19
+stored 6000 of 32487 pages; new 0, already stored 41701 (0 with new links); S1 29284 calls, $3.25
+stored 6200 of 32487 pages; new 0, already stored 42245 (0 with new links); S1 29876 calls, $3.29
+stored 6400 of 32487 pages; new 0, already stored 43085 (0 with new links); S1 30603 calls, $3.35
+stored 6600 of 32487 pages; new 0, already stored 43937 (0 with new links); S1 31289 calls, $3.41
+stored 6800 of 32487 pages; new 0, already stored 44434 (0 with new links); S1 31687 calls, $3.44
+stored 7000 of 32487 pages; new 0, already stored 45016 (0 with new links); S1 32147 calls, $3.47
+stored 7200 of 32487 pages; new 0, already stored 45961 (0 with new links); S1 32833 calls, $3.54
+stored 7400 of 32487 pages; new 0, already stored 46350 (0 with new links); S1 33255 calls, $3.56
+stored 7600 of 32487 pages; new 0, already stored 47591 (0 with new links); S1 34109 calls, $3.66
+stored 7800 of 32487 pages; new 0, already stored 48133 (0 with new links); S1 34661 calls, $3.69
+stored 8000 of 32487 pages; new 0, already stored 48618 (0 with new links); S1 35111 calls, $3.72
+stored 8200 of 32487 pages; new 0, already stored 49219 (0 with new links); S1 35669 calls, $3.76
+stored 8400 of 32487 pages; new 0, already stored 50559 (0 with new links); S1 36583 calls, $3.85
+stored 8600 of 32487 pages; new 0, already stored 51085 (0 with new links); S1 37108 calls, $3.89
+stored 8800 of 32487 pages; new 0, already stored 51683 (0 with new links); S1 37631 calls, $3.92
+stored 9000 of 32487 pages; new 0, already stored 52545 (0 with new links); S1 38339 calls, $3.99
+stored 9200 of 32487 pages; new 0, already stored 53391 (0 with new links); S1 39040 calls, $4.04
+stored 9400 of 32487 pages; new 0, already stored 54225 (0 with new links); S1 39698 calls, $4.10
+stored 9600 of 32487 pages; new 0, already stored 54693 (0 with new links); S1 40180 calls, $4.12
+stored 9800 of 32487 pages; new 0, already stored 55227 (0 with new links); S1 40767 calls, $4.16
+stored 10000 of 32487 pages; new 0, already stored 55898 (0 with new links); S1 41370 calls, $4.22
+stored 10200 of 32487 pages; new 0, already stored 56713 (0 with new links); S1 41993 calls, $4.28
+stored 10400 of 32487 pages; new 0, already stored 57445 (0 with new links); S1 42685 calls, $4.32
+stored 10600 of 32487 pages; new 0, already stored 58138 (0 with new links); S1 43384 calls, $4.37
+stored 10800 of 32487 pages; new 0, already stored 60094 (0 with new links); S1 44848 calls, $4.55
+stored 11000 of 32487 pages; new 0, already stored 60625 (0 with new links); S1 45381 calls, $4.58
+stored 11200 of 32487 pages; new 0, already stored 62283 (0 with new links); S1 46345 calls, $4.68
+stored 11400 of 32487 pages; new 0, already stored 63475 (0 with new links); S1 47187 calls, $4.76
+stored 11600 of 32487 pages; new 0, already stored 64214 (0 with new links); S1 47926 calls, $4.82
+stored 11800 of 32487 pages; new 0, already stored 64832 (0 with new links); S1 48684 calls, $4.87
+stored 12000 of 32487 pages; new 0, already stored 65471 (0 with new links); S1 49355 calls, $4.92
+stored 12200 of 32487 pages; new 0, already stored 66293 (0 with new links); S1 50134 calls, $5.00
+stored 12400 of 32487 pages; new 0, already stored 66828 (0 with new links); S1 50702 calls, $5.04
+stored 12600 of 32487 pages; new 0, already stored 67282 (0 with new links); S1 51307 calls, $5.07
+stored 12800 of 32487 pages; new 0, already stored 67861 (0 with new links); S1 51894 calls, $5.11
+stored 13000 of 32487 pages; new 0, already stored 68492 (0 with new links); S1 52430 calls, $5.15
+stored 13200 of 32487 pages; new 0, already stored 69069 (0 with new links); S1 52938 calls, $5.19
+stored 13400 of 32487 pages; new 0, already stored 69660 (0 with new links); S1 53556 calls, $5.22
+stored 13600 of 32487 pages; new 0, already stored 70497 (0 with new links); S1 54191 calls, $5.28
+stored 13800 of 32487 pages; new 0, already stored 71861 (0 with new links); S1 54888 calls, $5.36
+stored 14000 of 32487 pages; new 0, already stored 72474 (0 with new links); S1 55450 calls, $5.40
+stored 14200 of 32487 pages; new 0, already stored 73314 (0 with new links); S1 56154 calls, $5.47
+stored 14400 of 32487 pages; new 0, already stored 73929 (0 with new links); S1 56694 calls, $5.51
+stored 14600 of 32487 pages; new 0, already stored 74675 (0 with new links); S1 57364 calls, $5.57
+stored 14800 of 32487 pages; new 0, already stored 74983 (0 with new links); S1 57767 calls, $5.59
+stored 15000 of 32487 pages; new 0, already stored 75235 (0 with new links); S1 58168 calls, $5.61
+stored 15200 of 32487 pages; new 0, already stored 75796 (0 with new links); S1 58830 calls, $5.67
+stored 15400 of 32487 pages; new 0, already stored 76273 (0 with new links); S1 59321 calls, $5.70
+stored 15600 of 32487 pages; new 0, already stored 76905 (0 with new links); S1 59907 calls, $5.75
+stored 15800 of 32487 pages; new 0, already stored 77328 (0 with new links); S1 60509 calls, $5.79
+stored 16000 of 32487 pages; new 0, already stored 77832 (0 with new links); S1 61148 calls, $5.83
+stored 16200 of 32487 pages; new 0, already stored 78239 (0 with new links); S1 61742 calls, $5.87
+stored 16400 of 32487 pages; new 0, already stored 78658 (0 with new links); S1 62362 calls, $5.90
+stored 16600 of 32487 pages; new 0, already stored 79040 (0 with new links); S1 62972 calls, $5.94
+stored 16800 of 32487 pages; new 0, already stored 80913 (0 with new links); S1 64988 calls, $6.13
+stored 17000 of 32487 pages; new 0, already stored 81261 (0 with new links); S1 65423 calls, $6.16
+stored 17200 of 32487 pages; new 0, already stored 81602 (0 with new links); S1 65838 calls, $6.18
+stored 17400 of 32487 pages; new 0, already stored 82014 (0 with new links); S1 66427 calls, $6.21
+stored 17600 of 32487 pages; new 0, already stored 82598 (0 with new links); S1 67075 calls, $6.27
+stored 17800 of 32487 pages; new 0, already stored 83145 (0 with new links); S1 67757 calls, $6.32
+stored 18000 of 32487 pages; new 0, already stored 83593 (0 with new links); S1 68373 calls, $6.36
+stored 18200 of 32487 pages; new 0, already stored 84029 (0 with new links); S1 69008 calls, $6.41
+stored 18400 of 32487 pages; new 0, already stored 84430 (0 with new links); S1 69593 calls, $6.45
+stored 18600 of 32487 pages; new 0, already stored 84821 (0 with new links); S1 69963 calls, $6.47
+stored 18800 of 32487 pages; new 0, already stored 85165 (0 with new links); S1 70445 calls, $6.49
+stored 19000 of 32487 pages; new 0, already stored 85360 (0 with new links); S1 71174 calls, $6.57
+upserted 256 chunks from 20202 pages (56560 tokens, $0.0074)
+stored 19200 of 32487 pages; new 256, already stored 85360 (0 with new links); S1 71764 calls, $6.62
+upserted 512 chunks from 20281 pages (138007 tokens, $0.0179)
+upserted 768 chunks from 20386 pages (233601 tokens, $0.0304)
+stored 19400 of 32487 pages; new 768, already stored 85360 (0 with new links); S1 72553 calls, $6.68
+upserted 1024 chunks from 20508 pages (286488 tokens, $0.0372)
+upserted 1280 chunks from 20609 pages (352138 tokens, $0.0458)
+stored 19600 of 32487 pages; new 1280, already stored 85360 (0 with new links); S1 73248 calls, $6.73
+upserted 1536 chunks from 20756 pages (424989 tokens, $0.0552)
+stored 19800 of 32487 pages; new 1536, already stored 85360 (0 with new links); S1 73733 calls, $6.75
+upserted 1792 chunks from 20904 pages (472881 tokens, $0.0615)
+stored 20000 of 32487 pages; new 1792, already stored 85360 (0 with new links); S1 74207 calls, $6.78
+upserted 2048 chunks from 21050 pages (519335 tokens, $0.0675)
+upserted 2304 chunks from 21199 pages (570391 tokens, $0.0742)
+stored 20200 of 32487 pages; new 2304, already stored 85360 (0 with new links); S1 74770 calls, $6.81
+upserted 2560 chunks from 21271 pages (610725 tokens, $0.0794)
+upserted 2816 chunks from 21376 pages (642208 tokens, $0.0835)
+stored 20400 of 32487 pages; new 2816, already stored 85360 (0 with new links); S1 75394 calls, $6.86
+upserted 3072 chunks from 21526 pages (680664 tokens, $0.0885)
+upserted 3328 chunks from 21618 pages (716161 tokens, $0.0931)
+stored 20600 of 32487 pages; new 3328, already stored 85360 (0 with new links); S1 75999 calls, $6.90
+upserted 3584 chunks from 21723 pages (800223 tokens, $0.1040)
+stored 20800 of 32487 pages; new 3584, already stored 85360 (0 with new links); S1 76712 calls, $6.95
+upserted 3840 chunks from 21850 pages (860779 tokens, $0.1119)
+upserted 4096 chunks from 21939 pages (911035 tokens, $0.1184)
+stored 21000 of 32487 pages; new 4096, already stored 85360 (0 with new links); S1 77461 calls, $7.01
+upserted 4352 chunks from 22036 pages (968045 tokens, $0.1258)
+stored 21200 of 32487 pages; new 4352, already stored 85360 (0 with new links); S1 77932 calls, $7.03
+upserted 4608 chunks from 22228 pages (1002275 tokens, $0.1303)
+stored 21400 of 32487 pages; new 4608, already stored 85360 (0 with new links); S1 78383 calls, $7.05
+upserted 4864 chunks from 22434 pages (1034688 tokens, $0.1345)
+stored 21600 of 32487 pages; new 4864, already stored 85360 (0 with new links); S1 78822 calls, $7.07
+upserted 5120 chunks from 22638 pages (1082492 tokens, $0.1407)
+upserted 5376 chunks from 22752 pages (1139180 tokens, $0.1481)
+stored 21800 of 32487 pages; new 5376, already stored 85360 (0 with new links); S1 79424 calls, $7.12
+upserted 5632 chunks from 22850 pages (1168652 tokens, $0.1519)
+upserted 5888 chunks from 22931 pages (1196384 tokens, $0.1555)
+stored 22000 of 32487 pages; new 5888, already stored 85360 (0 with new links); S1 80080 calls, $7.16
+upserted 6144 chunks from 23044 pages (1223403 tokens, $0.1590)
+upserted 6400 chunks from 23176 pages (1299627 tokens, $0.1690)
+stored 22200 of 32487 pages; new 6400, already stored 85360 (0 with new links); S1 80565 calls, $7.19
+upserted 6656 chunks from 23309 pages (1339953 tokens, $0.1742)
+upserted 6912 chunks from 23414 pages (1391955 tokens, $0.1810)
+stored 22400 of 32487 pages; new 6912, already stored 85360 (0 with new links); S1 81215 calls, $7.24
+upserted 7168 chunks from 23621 pages (1438838 tokens, $0.1870)
+stored 22600 of 32487 pages; new 7168, already stored 85360 (0 with new links); S1 81747 calls, $7.27
+stored 22800 of 32487 pages; new 7168, already stored 85360 (0 with new links); S1 82267 calls, $7.29
+upserted 7424 chunks from 23845 pages (1481606 tokens, $0.1926)
+stored 23000 of 32487 pages; new 7424, already stored 85360 (0 with new links); S1 82815 calls, $7.32
+upserted 7680 chunks from 24071 pages (1522253 tokens, $0.1979)
+upserted 7936 chunks from 24177 pages (1572575 tokens, $0.2044)
+stored 23200 of 32487 pages; new 7936, already stored 85360 (0 with new links); S1 83405 calls, $7.36
+upserted 8192 chunks from 24340 pages (1599590 tokens, $0.2079)
+stored 23400 of 32487 pages; new 8192, already stored 85360 (0 with new links); S1 83877 calls, $7.39
+upserted 8448 chunks from 24471 pages (1625691 tokens, $0.2113)
+upserted 8704 chunks from 24605 pages (1652419 tokens, $0.2148)
+stored 23600 of 32487 pages; new 8704, already stored 85360 (0 with new links); S1 84469 calls, $7.42
+upserted 8960 chunks from 24730 pages (1712411 tokens, $0.2226)
+upserted 9216 chunks from 24769 pages (1745995 tokens, $0.2270)
+upserted 9472 chunks from 24817 pages (1793412 tokens, $0.2331)
+stored 23800 of 32487 pages; new 9472, already stored 85360 (0 with new links); S1 85235 calls, $7.49
+upserted 9728 chunks from 24995 pages (1839865 tokens, $0.2392)
+stored 24000 of 32487 pages; new 9728, already stored 85360 (0 with new links); S1 85814 calls, $7.52
+upserted 9984 chunks from 25155 pages (1894051 tokens, $0.2462)
+stored 24200 of 32487 pages; new 9984, already stored 85360 (0 with new links); S1 86329 calls, $7.55
+upserted 10240 chunks from 25314 pages (1976037 tokens, $0.2569)
+stored 24400 of 32487 pages; new 10240, already stored 85360 (0 with new links); S1 86851 calls, $7.58
+upserted 10496 chunks from 25470 pages (2014896 tokens, $0.2619)
+upserted 10752 chunks from 25615 pages (2050371 tokens, $0.2665)
+stored 24600 of 32487 pages; new 10752, already stored 85360 (0 with new links); S1 87359 calls, $7.60
+upserted 11008 chunks from 25755 pages (2082061 tokens, $0.2707)
+stored 24800 of 32487 pages; new 11008, already stored 85360 (0 with new links); S1 87909 calls, $7.63
+upserted 11264 chunks from 25922 pages (2128331 tokens, $0.2767)
+stored 25000 of 32487 pages; new 11264, already stored 85360 (0 with new links); S1 88339 calls, $7.66
+upserted 11520 chunks from 26106 pages (2167373 tokens, $0.2818)
+stored 25200 of 32487 pages; new 11520, already stored 85360 (0 with new links); S1 88889 calls, $7.68
+upserted 11776 chunks from 26279 pages (2204764 tokens, $0.2866)
+stored 25400 of 32487 pages; new 11776, already stored 85360 (0 with new links); S1 89412 calls, $7.71
+upserted 12032 chunks from 26455 pages (2241811 tokens, $0.2914)
+upserted 12288 chunks from 26593 pages (2279384 tokens, $0.2963)
+stored 25600 of 32487 pages; new 12288, already stored 85360 (0 with new links); S1 90022 calls, $7.75
+upserted 12544 chunks from 26712 pages (2318703 tokens, $0.3014)
+stored 25800 of 32487 pages; new 12544, already stored 85360 (0 with new links); S1 90679 calls, $7.80
+upserted 12800 chunks from 26860 pages (2359892 tokens, $0.3068)
+stored 26000 of 32487 pages; new 12800, already stored 85360 (0 with new links); S1 91234 calls, $7.83
+upserted 13056 chunks from 27050 pages (2407561 tokens, $0.3130)
+upserted 13312 chunks from 27214 pages (2466492 tokens, $0.3206)
+stored 26200 of 32487 pages; new 13312, already stored 85360 (0 with new links); S1 91820 calls, $7.87
+upserted 13568 chunks from 27379 pages (2542649 tokens, $0.3305)
+stored 26400 of 32487 pages; new 13568, already stored 85360 (0 with new links); S1 92290 calls, $7.89
+upserted 13824 chunks from 27543 pages (2585333 tokens, $0.3361)
+stored 26600 of 32487 pages; new 13824, already stored 85360 (0 with new links); S1 92811 calls, $7.92
+upserted 14080 chunks from 27688 pages (2620751 tokens, $0.3407)
+stored 26800 of 32487 pages; new 14080, already stored 85360 (0 with new links); S1 93315 calls, $7.95
+upserted 14336 chunks from 27863 pages (2663510 tokens, $0.3463)
+stored 27000 of 32487 pages; new 14336, already stored 85360 (0 with new links); S1 93817 calls, $7.98
+upserted 14592 chunks from 28048 pages (2705049 tokens, $0.3517)
+upserted 14848 chunks from 28196 pages (2751999 tokens, $0.3578)
+stored 27200 of 32487 pages; new 14848, already stored 85360 (0 with new links); S1 94411 calls, $8.02
+upserted 15104 chunks from 28320 pages (2799324 tokens, $0.3639)
+upserted 15360 chunks from 28328 pages (2847156 tokens, $0.3701)
+stored 27400 of 32487 pages; new 15360, already stored 85360 (0 with new links); S1 95096 calls, $8.08
+upserted 15616 chunks from 28462 pages (2888575 tokens, $0.3755)
+stored 27600 of 32487 pages; new 15616, already stored 85360 (0 with new links); S1 95575 calls, $8.10
+upserted 15872 chunks from 28677 pages (2937535 tokens, $0.3819)
+stored 27800 of 32487 pages; new 15872, already stored 85360 (0 with new links); S1 96066 calls, $8.12
+upserted 16128 chunks from 28891 pages (3003142 tokens, $0.3904)
+upserted 16384 chunks from 28989 pages (3121351 tokens, $0.4058)
+upserted 16640 chunks from 29019 pages (3181880 tokens, $0.4136)
+stored 28000 of 32487 pages; new 16640, already stored 85360 (0 with new links); S1 96859 calls, $8.20
+upserted 16896 chunks from 29074 pages (3230376 tokens, $0.4199)
+upserted 17152 chunks from 29074 pages (3277671 tokens, $0.4261)
+upserted 17408 chunks from 29074 pages (3367965 tokens, $0.4378)
+upserted 17664 chunks from 29074 pages (3468218 tokens, $0.4509)
+upserted 17920 chunks from 29074 pages (3559286 tokens, $0.4627)
+upserted 18176 chunks from 29074 pages (3688907 tokens, $0.4796)
+upserted 18432 chunks from 29074 pages (3818607 tokens, $0.4964)
+upserted 18688 chunks from 29075 pages (3948185 tokens, $0.5133)
+upserted 18944 chunks from 29075 pages (4077519 tokens, $0.5301)
+upserted 19200 chunks from 29075 pages (4207026 tokens, $0.5469)
+upserted 19456 chunks from 29075 pages (4336557 tokens, $0.5638)
+upserted 19712 chunks from 29129 pages (4466454 tokens, $0.5806)
+stored 28200 of 32487 pages; new 19712, already stored 85360 (0 with new links); S1 99565 calls, $8.55
+embedding rate limit; waiting 57.3s
+embedding rate limit; waiting 57.3s
+upserted 19968 chunks from 29279 pages (4596400 tokens, $0.5975)
+upserted 20224 chunks from 29405 pages (4726467 tokens, $0.6144)
+embedding rate limit; waiting 57.7s
+stored 28400 of 32487 pages; new 20224, already stored 85360 (0 with new links); S1 100209 calls, $8.60
+upserted 20480 chunks from 29499 pages (4856406 tokens, $0.6313)
+stored 28600 of 32487 pages; new 20480, already stored 85360 (0 with new links); S1 100856 calls, $8.65
+upserted 20736 chunks from 29633 pages (4957086 tokens, $0.6444)
+upserted 20992 chunks from 29758 pages (5000187 tokens, $0.6500)
+stored 28800 of 32487 pages; new 20992, already stored 85360 (0 with new links); S1 101348 calls, $8.68
+upserted 21248 chunks from 29895 pages (5081131 tokens, $0.6605)
+stored 29000 of 32487 pages; new 21248, already stored 85360 (0 with new links); S1 101894 calls, $8.72
+upserted 21504 chunks from 30043 pages (5160632 tokens, $0.6709)
+upserted 21760 chunks from 30211 pages (5219968 tokens, $0.6786)
+stored 29200 of 32487 pages; new 21760, already stored 85360 (0 with new links); S1 102437 calls, $8.75
+upserted 22016 chunks from 30319 pages (5272020 tokens, $0.6854)
+upserted 22272 chunks from 30420 pages (5317541 tokens, $0.6913)
+stored 29400 of 32487 pages; new 22272, already stored 85360 (0 with new links); S1 103142 calls, $8.81
+upserted 22528 chunks from 30428 pages (5369202 tokens, $0.6980)
+upserted 22784 chunks from 30428 pages (5404011 tokens, $0.7025)
+upserted 23040 chunks from 30428 pages (5478772 tokens, $0.7122)
+upserted 23296 chunks from 30451 pages (5546913 tokens, $0.7211)
+upserted 23552 chunks from 30466 pages (5676777 tokens, $0.7380)
+upserted 23808 chunks from 30614 pages (5808816 tokens, $0.7551)
+stored 29600 of 32487 pages; new 23808, already stored 85360 (0 with new links); S1 105041 calls, $9.00
+upserted 24064 chunks from 30758 pages (5940911 tokens, $0.7723)
+stored 29800 of 32487 pages; new 24064, already stored 85360 (0 with new links); S1 105470 calls, $9.02
+upserted 24320 chunks from 30857 pages (6025529 tokens, $0.7833)
+stored 30000 of 32487 pages; new 24320, already stored 85360 (0 with new links); S1 106020 calls, $9.05
+upserted 24576 chunks from 31044 pages (6103928 tokens, $0.7935)
+upserted 24832 chunks from 31144 pages (6154917 tokens, $0.8001)
+stored 30200 of 32487 pages; new 24832, already stored 85360 (0 with new links); S1 106671 calls, $9.10
+upserted 25088 chunks from 31250 pages (6193173 tokens, $0.8051)
+stored 30400 of 32487 pages; new 25088, already stored 85360 (0 with new links); S1 107223 calls, $9.15
+upserted 25344 chunks from 31470 pages (6254227 tokens, $0.8130)
+stored 30600 of 32487 pages; new 25344, already stored 85360 (0 with new links); S1 107750 calls, $9.19
+upserted 25600 chunks from 31644 pages (6288703 tokens, $0.8175)
+upserted 25856 chunks from 31743 pages (6362993 tokens, $0.8272)
+stored 30800 of 32487 pages; new 25856, already stored 85360 (0 with new links); S1 108415 calls, $9.25
+upserted 26112 chunks from 31864 pages (6449919 tokens, $0.8385)
+upserted 26368 chunks from 31971 pages (6505850 tokens, $0.8458)
+stored 31000 of 32487 pages; new 26368, already stored 85360 (0 with new links); S1 108967 calls, $9.30
+upserted 26624 chunks from 32047 pages (6566915 tokens, $0.8537)
+upserted 26880 chunks from 32109 pages (6648199 tokens, $0.8643)
+upserted 27136 chunks from 32150 pages (6697965 tokens, $0.8707)
+stored 31200 of 32487 pages; new 27136, already stored 85360 (0 with new links); S1 109788 calls, $9.41
+upserted 27392 chunks from 32291 pages (6759104 tokens, $0.8787)
+upserted 27648 chunks from 32386 pages (6861524 tokens, $0.8920)
+stored 31400 of 32487 pages; new 27648, already stored 85360 (0 with new links); S1 110149 calls, $9.44
+upserted 27904 chunks from 32487 pages (6987570 tokens, $0.9084)
+upserted 28160 chunks from 32487 pages (7077870 tokens, $0.9201)
+stored 31600 of 32487 pages; new 28160, already stored 85360 (0 with new links); S1 110735 calls, $9.51
+upserted 28416 chunks from 32487 pages (7159059 tokens, $0.9307)
+upserted 28672 chunks from 32487 pages (7249011 tokens, $0.9424)
+upserted 28928 chunks from 32487 pages (7323181 tokens, $0.9520)
+upserted 29184 chunks from 32487 pages (7436601 tokens, $0.9668)
+stored 31800 of 32487 pages; new 29184, already stored 85360 (0 with new links); S1 111649 calls, $9.65
+upserted 29440 chunks from 32487 pages (7532261 tokens, $0.9792)
+upserted 29696 chunks from 32487 pages (7660227 tokens, $0.9958)
+upserted 29952 chunks from 32487 pages (7784982 tokens, $1.0120)
+stored 32000 of 32487 pages; new 29952, already stored 85360 (0 with new links); S1 112378 calls, $9.75
+upserted 30208 chunks from 32487 pages (7867799 tokens, $1.0228)
+upserted 30464 chunks from 32487 pages (7895143 tokens, $1.0264)
+stored 32200 of 32487 pages; new 30464, already stored 85360 (0 with new links); S1 112970 calls, $9.82
+upserted 30720 chunks from 32487 pages (7969335 tokens, $1.0360)
+stored 32400 of 32487 pages; new 30720, already stored 85360 (0 with new links); S1 113397 calls, $9.87
+upserted 30976 chunks from 32487 pages (8095771 tokens, $1.0525)
+upserted 31232 chunks from 32487 pages (8218759 tokens, $1.0684)
+upserted 31488 chunks from 32487 pages (8322625 tokens, $1.0819)
+upserted 31744 chunks from 32487 pages (8440519 tokens, $1.0973)
+upserted 32000 chunks from 32487 pages (8556941 tokens, $1.1124)
+upserted 32256 chunks from 32487 pages (8645514 tokens, $1.1239)
+upserted 32304 chunks from 32487 pages (8657669 tokens, $1.1255)
+removing 396 chunks the chunker no longer emits
+Indexed 117664 chunks from 32487 pages (0 pages had no text). Left out 3583 second copies of a page and 42505 repeated chunks. Embeddings: 8657669 tokens, $1.1255. ingest_s1=True
+S1 repair and enrich: 113666 calls, $9.91 at first-call cost.
