@@ -58,9 +58,6 @@ _TABLE_ROW = re.compile(r"^\s*\|", re.MULTILINE)
 DRAFT_TIMEOUT_S = 300
 
 
-# cl100k_base, as chunking counts tokens.
-
-
 @dataclass(frozen=True)
 class SourcePage:
     url: str

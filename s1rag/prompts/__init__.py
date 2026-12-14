@@ -66,13 +66,10 @@ class DecisionPrompt(BaseModel):
 
 
 def load_prompt(version: str) -> Prompt:
-    return Prompt(version=version, **_read_template(version))
+    data = yaml.safe_load((_PROMPT_DIR / f"{version}.yaml").read_text(encoding="utf-8"))
+    return Prompt(version=version, **data)
 
 
 def load_decision_prompt(version: str) -> DecisionPrompt:
-    return DecisionPrompt(version=version, **_read_template(version))
-
-
-def _read_template(version: str) -> dict[str, object]:
-    path = _PROMPT_DIR / f"{version}.yaml"
-    return yaml.safe_load(path.read_text(encoding="utf-8"))
+    data = yaml.safe_load((_PROMPT_DIR / f"{version}.yaml").read_text(encoding="utf-8"))
+    return DecisionPrompt(version=version, **data)

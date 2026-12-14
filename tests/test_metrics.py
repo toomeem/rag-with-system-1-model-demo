@@ -9,7 +9,6 @@ from s1rag.evals.metrics import (
     context_sources,
     distractor_rate,
     generator_tokens,
-    metrics_by_category,
     question_means,
     recall_at_keep,
     unanswerable_handled,
@@ -161,12 +160,6 @@ class AggregationTests(unittest.TestCase):
         self.assertEqual(metrics.estimates["accuracy"].questions, 1)
         self.assertIsNone(metrics.estimates["recall_at_12"])
         self.assertEqual((metrics.latency_p50_s, metrics.latency_p95_s), (2.0, 2.0))
-
-    def test_categories_are_reported_separately(self) -> None:
-        questions = [_question("q-1", "lookup"), _question("q-2", "table")]
-        records = [_record("correct", question_id="q-1"), _record("incorrect", question_id="q-2")]
-        by_category = metrics_by_category("arm", records, questions)
-        self.assertEqual({c: m.estimates["accuracy"].mean for c, m in by_category.items()}, {"lookup": 1, "table": 0})
 
 
 if __name__ == "__main__":

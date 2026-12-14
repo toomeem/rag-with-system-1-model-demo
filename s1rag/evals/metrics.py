@@ -154,13 +154,6 @@ def arm_metrics(arm: str, records: list[RunRecord], questions: list[Question]) -
     )
 
 
-def metrics_by_category(arm: str, records: list[RunRecord], questions: list[Question]) -> dict[str, ArmMetrics]:
-    by_category: dict[str, list[Question]] = defaultdict(list)
-    for question in questions:
-        by_category[question.category].append(question)
-    return {category: arm_metrics(arm, records, members) for category, members in sorted(by_category.items())}
-
-
 def _quantile(values: list[float], fraction: float) -> float:
     """Linear-interpolated quantile, so p50 and p95 exist for a handful of runs too. NaN when there are none."""
     if not values:

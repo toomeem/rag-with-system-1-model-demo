@@ -26,15 +26,15 @@ def open_qdrant(settings: Settings) -> QdrantClient:
     url = settings.store.qdrant_url
     if not url:
         raise RuntimeError("store.qdrant_url is not set")
-    ensure_qdrant_server(url, settings.store.qdrant_path)
+    if not _healthy(url):
+        _spawn_qdrant(_http_port(url), settings.store.qdrant_path)
+        deadline = time.monotonic() + _READY_TIMEOUT_S
+        while not _healthy(url):
+            if time.monotonic() >= deadline:
+                tail = _SERVER_LOG.read_text(errors="replace")[-2000:]
+                raise RuntimeError(f"Qdrant did not become ready at {url}\n{tail}")
+            time.sleep(0.25)
     return QdrantClient(url=url, prefer_grpc=True, grpc_port=_http_port(url) + 1, timeout=120)
-
-
-def ensure_qdrant_server(url: str, storage: Path) -> None:
-    if _healthy(url):
-        return
-    _spawn_qdrant(_http_port(url), storage)
-    _wait_until_ready(url)
 
 
 def _healthy(url: str) -> bool:
@@ -83,13 +83,3 @@ def _spawn_qdrant(http_port: int, storage: Path) -> None:
             stdin=subprocess.DEVNULL,
             start_new_session=True,
         )
-
-
-def _wait_until_ready(url: str) -> None:
-    deadline = time.monotonic() + _READY_TIMEOUT_S
-    while time.monotonic() < deadline:
-        if _healthy(url):
-            return
-        time.sleep(0.25)
-    tail = _SERVER_LOG.read_text(errors="replace")[-2000:]
-    raise RuntimeError(f"Qdrant did not become ready at {url}\n{tail}")
