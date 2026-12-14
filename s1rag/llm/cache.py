@@ -88,26 +88,43 @@ def _completion_key_parts(
     )
 
 
+def _as_text(payload: bytes | str) -> str:
+    return payload.decode("utf-8") if isinstance(payload, bytes) else payload
+
+
+def _usage_meta(entry: Completion | Decision) -> dict[str, object]:
+    return {
+        "input_tokens": entry.input_tokens,
+        "output_tokens": entry.output_tokens,
+        "cost_usd": entry.cost_usd,
+        "latency_s": entry.latency_s,
+    }
+
+
+def _usage_fields(meta: dict[str, object]) -> tuple[int, int, float, float]:
+    return (
+        int(meta["input_tokens"]),  # type: ignore[arg-type]
+        int(meta["output_tokens"]),  # type: ignore[arg-type]
+        float(meta["cost_usd"]),  # type: ignore[arg-type]
+        float(meta["latency_s"]),  # type: ignore[arg-type]
+    )
+
+
 def _decode_completion(payload: bytes | str, meta: dict[str, object], model: str) -> Completion:
-    text = payload.decode("utf-8") if isinstance(payload, bytes) else payload
+    input_tokens, output_tokens, cost_usd, latency_s = _usage_fields(meta)
     return Completion(
-        text=text,
+        text=_as_text(payload),
         model=model,
-        input_tokens=int(meta["input_tokens"]),  # type: ignore[arg-type]
-        output_tokens=int(meta["output_tokens"]),  # type: ignore[arg-type]
-        cost_usd=float(meta["cost_usd"]),  # type: ignore[arg-type]
-        latency_s=float(meta["latency_s"]),  # type: ignore[arg-type]
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+        cost_usd=cost_usd,
+        latency_s=latency_s,
         cached=True,
     )
 
 
 def _encode_completion(completion: Completion) -> tuple[str, dict[str, object]]:
-    return completion.text, {
-        "input_tokens": completion.input_tokens,
-        "output_tokens": completion.output_tokens,
-        "cost_usd": completion.cost_usd,
-        "latency_s": completion.latency_s,
-    }
+    return completion.text, _usage_meta(completion)
 
 
 def decide_cached(
@@ -122,24 +139,11 @@ def decide_cached(
     digest = key_hash(spec.provider, spec.model, prompt.version, questions, input_text)
 
     def decode(payload: bytes | str, meta: dict[str, object]) -> Decision:
-        raw = payload.decode("utf-8") if isinstance(payload, bytes) else payload
-        return Decision(
-            DecisionAnswers.model_validate_json(raw),
-            spec.model,
-            int(meta["input_tokens"]),  # type: ignore[arg-type]
-            int(meta["output_tokens"]),  # type: ignore[arg-type]
-            float(meta["cost_usd"]),  # type: ignore[arg-type]
-            float(meta["latency_s"]),  # type: ignore[arg-type]
-            cached=True,
-        )
+        answers = DecisionAnswers.model_validate_json(_as_text(payload))
+        return Decision(answers, spec.model, *_usage_fields(meta), cached=True)
 
     def encode(decision: Decision) -> tuple[str, dict[str, object]]:
-        return decision.answers.model_dump_json(), {
-            "input_tokens": decision.input_tokens,
-            "output_tokens": decision.output_tokens,
-            "cost_usd": decision.cost_usd,
-            "latency_s": decision.latency_s,
-        }
+        return decision.answers.model_dump_json(), _usage_meta(decision)
 
     return _get_or_compute(
         settings.store.llm_cache_path,
@@ -203,15 +207,19 @@ def rerank_cached(
 ) -> tuple[dict[str, object], float, bool]:
     """Return `(body, latency_s, cached)` for a rerank request."""
     digest = key_hash(model, top_n, query, documents)
-    path = settings.store.llm_cache_path
-    hit = _read_entry(path, "rerank", digest)
-    if hit is not None:
-        payload, meta = hit
-        raw = payload.decode("utf-8") if isinstance(payload, bytes) else payload
-        return json.loads(raw), float(meta["latency_s"]), True  # type: ignore[arg-type]
-    body, latency_s = compute()
-    _store_entry(path, "rerank", digest, json.dumps(body, ensure_ascii=False), {"latency_s": latency_s})
-    return body, latency_s, False
+
+    def run() -> tuple[dict[str, object], float, bool]:
+        body, latency_s = compute()
+        return body, latency_s, False
+
+    def decode(payload: bytes | str, meta: dict[str, object]) -> tuple[dict[str, object], float, bool]:
+        return json.loads(_as_text(payload)), float(meta["latency_s"]), True  # type: ignore[arg-type]
+
+    def encode(result: tuple[dict[str, object], float, bool]) -> tuple[str, dict[str, object]]:
+        body, latency_s, _cached = result
+        return json.dumps(body, ensure_ascii=False), {"latency_s": latency_s}
+
+    return _get_or_compute(settings.store.llm_cache_path, "rerank", digest, run, decode, encode)
 
 
 def embed_query_cached(settings: Settings, client: OpenAI, text: str) -> QueryEmbedding:

@@ -132,12 +132,12 @@ def answer_with_route(
 
 
 def _answer_from_index(
-    question: str,
-    arm: ArmSettings,
-    settings: Settings,
-    clients: QueryClients,
-    generator: ModelSpec,
-    sample: int | None,
+        question: str,
+        arm: ArmSettings,
+        settings: Settings,
+        clients: QueryClients,
+        generator: ModelSpec,
+        sample: int | None,
 ) -> tuple[Answer, list[TraceStep]]:
     candidates, retrieve_step = _retrieve_step(question, settings, clients)
     sources, rerank_step = _rerank_step(question, settings, candidates)
@@ -178,9 +178,9 @@ def _s1_route_step(question: str, settings: Settings) -> S1RouteStep:
 
 
 def _retrieve_step(
-    question: str,
-    settings: Settings,
-    clients: QueryClients,
+        question: str,
+        settings: Settings,
+        clients: QueryClients,
 ) -> tuple[list[RetrievedChunk], RetrieveStep]:
     embedding = embed_query_cached(settings, clients.embedder, question)
     candidates, search_s = timed(lambda: retrieve_chunks(clients.qdrant, settings, question, embedding.vector))
@@ -195,9 +195,9 @@ def _retrieve_step(
 
 
 def _rerank_step(
-    question: str,
-    settings: Settings,
-    candidates: list[RetrievedChunk],
+        question: str,
+        settings: Settings,
+        candidates: list[RetrievedChunk],
 ) -> tuple[list[RerankedChunk], RerankStep]:
     reranking = request_rerank(settings, question, candidates)
     step = RerankStep(
@@ -222,9 +222,9 @@ def _source_record(ranked: RerankedChunk) -> SourceRecord:
 
 
 def _filter_step(
-    question: str,
-    settings: Settings,
-    reranked: list[RerankedChunk],
+        question: str,
+        settings: Settings,
+        reranked: list[RerankedChunk],
 ) -> tuple[Filtering, FilterStep]:
     filtering = request_filter(settings, question, reranked)
     step = FilterStep(
@@ -253,12 +253,12 @@ def _context_step(sources: list[RerankedChunk]) -> tuple[str, ContextStep]:
 
 
 def _generate_step(
-    question: str,
-    settings: Settings,
-    generator: ModelSpec,
-    context: str,
-    sources: list[RerankedChunk],
-    sample: int | None,
+        question: str,
+        settings: Settings,
+        generator: ModelSpec,
+        context: str,
+        sources: list[RerankedChunk],
+        sample: int | None,
 ) -> tuple[Answer, GenerateStep]:
     completion = request_generation(settings, generator, question, context, sample)
     result = read_answer(completion.text, sources)

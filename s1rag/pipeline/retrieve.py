@@ -46,10 +46,10 @@ def reciprocal_rank_fusion(rankings: list[list[str]], *, k: int = RRF_K) -> list
 
 
 def merge_hits(
-    dense_points: list[_Point],
-    sparse_points: list[_Point],
-    *,
-    k: int = RRF_K,
+        dense_points: list[_Point],
+        sparse_points: list[_Point],
+        *,
+        k: int = RRF_K,
 ) -> list[RetrievedChunk]:
     by_id = _points_by_id(dense_points, sparse_points)
     fused = reciprocal_rank_fusion(
@@ -60,10 +60,10 @@ def merge_hits(
 
 
 def retrieve_chunks(
-    qdrant: QdrantClient,
-    settings: Settings,
-    question: str,
-    query_vector: list[float],
+        qdrant: QdrantClient,
+        settings: Settings,
+        question: str,
+        query_vector: list[float],
 ) -> list[RetrievedChunk]:
     """Search the dense index with the question's embedding and the sparse one with its terms, then fuse the lists."""
     dense_points = _search(qdrant, query_vector, DENSE_VECTOR, settings.retrieval.dense_k)

@@ -16,13 +16,11 @@ from s1rag.config import REPO_ROOT, Settings
 from s1rag.evals.gen_questions import (
     DRAFTS_PATH,
     QuestionDraft,
-    append_question,
     category_quotas,
-    read_drafts,
-    read_questions,
 )
 from s1rag.ingest.extract import extract_markdown
 from s1rag.ingest.snapshot import html_path_for_url
+from s1rag.jsonl import append_jsonl, read_models
 from s1rag.schemas import Question, QuestionCategory
 
 ACCEPTED_TARGET = 150
@@ -86,7 +84,9 @@ def review_drafts_interactively(settings: Settings, console: Console) -> int:
     Each decision is written at once, so quitting loses nothing. Returns the number accepted so far.
     """
     path = settings.runs.questions
-    drafts, rejected, accepted = read_drafts(DRAFTS_PATH), read_rejected(REJECTED_PATH), read_questions(path)
+    drafts = read_models(DRAFTS_PATH, QuestionDraft)
+    rejected = read_rejected(REJECTED_PATH)
+    accepted = read_models(path, Question)
     while len(accepted) < ACCEPTED_TARGET:
         pending = pending_drafts(drafts, rejected, accepted)
         if not pending:
@@ -101,7 +101,7 @@ def review_drafts_interactively(settings: Settings, console: Console) -> int:
             rejected.add(draft.id)
             continue
         question = _ask_labels(draft, edit=action == "edit")
-        append_question(question, path)
+        append_jsonl(path, question)
         accepted.append(question)
     return len(accepted)
 

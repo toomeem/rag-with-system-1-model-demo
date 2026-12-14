@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, SecretStr, field_validator
 from pydantic_settings import (
     BaseSettings,
     PydanticBaseSettingsSource,
@@ -22,6 +22,9 @@ def _resolve_repo_path(path: Path) -> Path:
     if path.is_absolute():
         return path
     return REPO_ROOT / path
+
+
+RepoPath = Annotated[Path, AfterValidator(_resolve_repo_path)]
 
 
 class ModelSpec(BaseModel):
@@ -97,29 +100,19 @@ class IngestSettings(BaseModel):
 
 class StoreSettings(BaseModel):
     # On-disk storage for the local Qdrant server. This is the index.
-    qdrant_path: Path = Field(
+    qdrant_path: RepoPath = Field(
         default=Path("s1rag/store/qdrant-server/storage"),
         validate_default=True,
     )
     qdrant_url: str | None = None
-    llm_cache_path: Path = Field(default=Path("s1rag/data/llm_cache.sqlite"), validate_default=True)
+    llm_cache_path: RepoPath = Field(default=Path("s1rag/data/llm_cache.sqlite"), validate_default=True)
     # What S1 repair did to each flagged chunk, written by a build with ingest.s1 on.
-    lineage_path: Path = Field(default=Path("s1rag/data/chunk_lineage.sqlite"), validate_default=True)
-
-    @field_validator("qdrant_path", "llm_cache_path", "lineage_path", mode="after")
-    @classmethod
-    def resolve_repo_paths(cls, path: Path) -> Path:
-        return _resolve_repo_path(path)
+    lineage_path: RepoPath = Field(default=Path("s1rag/data/chunk_lineage.sqlite"), validate_default=True)
 
 
 class RunsSettings(BaseModel):
     repeats: int
-    questions: Path
-
-    @field_validator("questions", mode="after")
-    @classmethod
-    def resolve_repo_path(cls, path: Path) -> Path:
-        return _resolve_repo_path(path)
+    questions: RepoPath
 
 
 class ArmSettings(BaseModel):

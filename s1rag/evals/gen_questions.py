@@ -22,11 +22,11 @@ from s1rag.ingest.dedupe import canonical_pages
 from s1rag.ingest.enrich import page_title
 from s1rag.ingest.extract import canonical_url, extract_markdown
 from s1rag.ingest.snapshot import iter_snapshot_pages, normalize_url
-from s1rag.jsonl import append_jsonl, read_jsonl, write_jsonl
+from s1rag.jsonl import append_jsonl, read_models
 from s1rag.llm.client import Completion, complete_structured, input_cost_usd
 from s1rag.parallel import map_and_save
 from s1rag.prompts import load_prompt
-from s1rag.schemas import DraftedQuestion, Question, QuestionCategory
+from s1rag.schemas import DraftedQuestion, QuestionCategory
 
 PROMPT_VERSION = "draft_question_v1"
 DRAFTS_PATH = REPO_ROOT / "s1rag" / "data" / "question_drafts.jsonl"
@@ -56,6 +56,8 @@ _TABLE_ROW = re.compile(r"^\s*\|", re.MULTILINE)
 # gen_large reads up to two whole pages with reasoning on, which takes far longer than a query's
 # models.defaults.timeout_s allows. The live demo keeps the short default.
 DRAFT_TIMEOUT_S = 300
+
+
 # cl100k_base, as chunking counts tokens.
 
 
@@ -256,27 +258,6 @@ def request_draft(
     return draft, completion
 
 
-def read_drafts(path: Path) -> list[QuestionDraft]:
-    return [QuestionDraft.model_validate(row) for row in read_jsonl(path)]
-
-
-def append_draft(draft: QuestionDraft, path: Path) -> None:
-    append_jsonl(path, draft)
-
-
-def read_questions(path: Path) -> list[Question]:
-    return [Question.model_validate(row) for row in read_jsonl(path)]
-
-
-def append_question(question: Question, path: Path) -> None:
-    append_jsonl(path, question)
-
-
-def write_questions(questions: list[Question], path: Path) -> None:
-    """Replace the file. Written aside first, so a crash cannot leave half a question set."""
-    write_jsonl(path, questions)
-
-
 def draft_and_save_questions(
         settings: Settings,
         plans: list[DraftPlan],
@@ -285,14 +266,14 @@ def draft_and_save_questions(
         path: Path = DRAFTS_PATH,
 ) -> DraftingRun:
     """Draft every plan not already in the drafts file, appending each draft as it arrives."""
-    done = {draft.id for draft in read_drafts(path)}
+    done = {draft.id for draft in read_models(path, QuestionDraft)}
     todo = [plan for plan in plans if plan.id not in done]
     cost_usd = 0.0
 
     def save(result: tuple[QuestionDraft, Completion]) -> None:
         nonlocal cost_usd
         draft, completion = result
-        append_draft(draft, path)
+        append_jsonl(path, draft)
         cost_usd += completion.cost_usd
 
     map_and_save(

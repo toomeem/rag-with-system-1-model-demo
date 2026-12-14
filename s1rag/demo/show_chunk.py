@@ -43,7 +43,7 @@ def helped_questions(
         record.question_id
         for record in records
         if record.trace.ingest_s1
-        and any(chunk.relevant and chunk.id in result_ids for chunk in record.judgment.chunks)
+           and any(chunk.relevant and chunk.id in result_ids for chunk in record.judgment.chunks)
     }
     return [question for question in questions if question.id in helped]
 
@@ -52,13 +52,25 @@ def chunk_view(repair: Repair, after: list[StoredChunk], helped: list[Question])
     """What show-chunk prints, top to bottom: the chunk, S1's answers, before, after, and the questions."""
     chunk = repair.chunk
     passage, _lines, _cuts = numbered_passage(chunk.text)
+    if after:
+        chunks = (
+            "\n".join(line for line in (f"Chunk {stored.id}", stored.header, stored.text) if line) for stored in after
+        )
+        after_text = "\n\n".join([f"After, {len(after)} stored {'chunk' if len(after) == 1 else 'chunks'}:", *chunks])
+    else:
+        after_text = "After: not in the index."
+    if helped:
+        helped_lines = [f"- {question.id}: {question.question}" for question in helped]
+        question_text = "\n".join(["Golden questions it now helps answer:", *helped_lines])
+    else:
+        question_text = "No saved run on a repaired index used this chunk to answer a golden question."
     parts = [
         f"{chunk.url}\n{SECTION_SEPARATOR.join(chunk.section_path)}\nChunk {chunk.id}. "
         f"QC flags: {', '.join(chunk.qc_flags)}.",
         _verdict_lines(repair),
         f"Before, with the line numbers and cut marks S1 saw:\n{passage}",
-        _after_lines(after),
-        _question_lines(helped),
+        after_text,
+        question_text,
     ]
     return "\n\n".join(parts)
 
@@ -77,22 +89,6 @@ def _verdict_lines(repair: Repair) -> str:
             f"Cut marks S1 said start a new subject: {', '.join(str(n) for n in verdict.split_after_sentence)}."
         )
     return "\n".join(lines)
-
-
-def _after_lines(after: list[StoredChunk]) -> str:
-    if not after:
-        return "After: not in the index."
-    chunks = (
-        "\n".join(line for line in (f"Chunk {chunk.id}", chunk.header, chunk.text) if line) for chunk in after
-    )
-    return "\n\n".join([f"After, {len(after)} stored {'chunk' if len(after) == 1 else 'chunks'}:", *chunks])
-
-
-def _question_lines(helped: list[Question]) -> str:
-    if not helped:
-        return "No saved run on a repaired index used this chunk to answer a golden question."
-    lines = [f"- {question.id}: {question.question}" for question in helped]
-    return "\n".join(["Golden questions it now helps answer:", *lines])
 
 
 def page_listing(repairs: list[Repair]) -> str:

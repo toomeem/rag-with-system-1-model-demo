@@ -7,7 +7,7 @@ from unittest.mock import patch
 from rich.console import Console
 
 from s1rag.evals import review
-from s1rag.evals.gen_questions import QuestionDraft, append_draft, read_questions
+from s1rag.evals.gen_questions import QuestionDraft
 from s1rag.evals.review import (
     accepted_question,
     append_rejected,
@@ -16,6 +16,8 @@ from s1rag.evals.review import (
     read_rejected,
     review_drafts_interactively,
 )
+from s1rag.jsonl import append_jsonl, read_models
+from s1rag.schemas import Question
 from tests.support import settings_with_fake_keys
 
 
@@ -88,7 +90,7 @@ class ReviewLoopTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             for draft_id in ("a", "b", "c", "d"):
-                append_draft(_draft(draft_id), root / "drafts.jsonl")
+                append_jsonl(root / "drafts.jsonl", _draft(draft_id))
             settings = settings_with_fake_keys()
             settings.runs.questions = root / "questions.jsonl"
             answers = ["a", "easy", "r", "e", "Corrected.", "hard", "q"]
@@ -98,7 +100,7 @@ class ReviewLoopTests(unittest.TestCase):
                 review.Confirm, "ask", side_effect=[False, True]
             ):
                 accepted = review_drafts_interactively(settings, Console(file=StringIO()))
-            questions = read_questions(settings.runs.questions)
+            questions = read_models(settings.runs.questions, Question)
             self.assertEqual(accepted, 2)
             self.assertEqual(read_rejected(root / "rejected.txt"), {"b"})
             self.assertEqual(

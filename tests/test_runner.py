@@ -17,7 +17,6 @@ from s1rag.experiments.runner import (
     pending_tasks,
     pilot_questions,
     record_generator,
-    read_records,
     read_studies,
     routes_for_repeat,
     run_and_save_arm,
@@ -25,6 +24,7 @@ from s1rag.experiments.runner import (
     selected_arms,
     settings_with_arms,
 )
+from s1rag.jsonl import append_jsonl, read_models
 from s1rag.pipeline.generate import Answer
 from s1rag.pipeline.route import AssignedRoute, FixedRoute, S1Route
 from s1rag.pipeline.trace import AssignedRouteStep, GenerateStep, Trace
@@ -189,9 +189,9 @@ class RunAndSaveTests(unittest.TestCase):
 
     def test_runs_only_missing_repeats_and_appends_them(self) -> None:
         questions = [_question("a"), _question("b")]
-        runner.append_record(_record("closed_book_small", "a", 0), self.results / "closed_book_small.jsonl")
+        append_jsonl(self.results / "closed_book_small.jsonl", _record("closed_book_small", "a", 0))
         arm_run = self._run("closed_book_small", questions)
-        saved = read_records(self.results / "closed_book_small.jsonl")
+        saved = read_models(self.results / "closed_book_small.jsonl", RunRecord)
         repeats = self.settings.runs.repeats
         self.assertEqual(self.answer.call_count, 2 * repeats - 1)
         self.assertEqual((arm_run.already_run, arm_run.ran, arm_run.reused), (1, 2 * repeats - 1, 0))
@@ -208,7 +208,7 @@ class RunAndSaveTests(unittest.TestCase):
         arm_run = self._run("always_small", questions)
         self.answer.assert_not_called()
         self.assertEqual((arm_run.ran, arm_run.reused, arm_run.pipeline_cost_usd), (0, self.settings.runs.repeats, 0))
-        copied = read_records(self.results / "always_small.jsonl")
+        copied = read_models(self.results / "always_small.jsonl", RunRecord)
         self.assertEqual({(r.arm, r.trace.arm) for r in copied}, {("always_small", "always_small")})
 
     def test_a_routed_arm_copies_the_fixed_arm_on_its_route_and_pays_for_the_rest(self) -> None:
@@ -219,20 +219,21 @@ class RunAndSaveTests(unittest.TestCase):
         repeats = self.settings.runs.repeats
         self.assertEqual((arm_run.ran, arm_run.reused), (repeats, repeats))
         self.assertEqual({call.args[4] for call in self.answer.call_args_list}, {"large"})
-        saved = {r.question_id: r for r in read_records(self.results / "oracle_routing.jsonl") if r.repeat == 0}
+        saved = {r.question_id: r for r in read_models(self.results / "oracle_routing.jsonl", RunRecord) if
+                 r.repeat == 0}
         self.assertEqual([step.name for step in saved["a"].trace.steps], ["route", "generate"])
         self.assertEqual(saved["a"].trace.steps[0].generator, "small")
         self.assertEqual(saved["a"].trace.steps[1].answer, "small")
 
     def test_a_record_from_another_build_is_not_copied(self) -> None:
         stale = _record("rerank_s1_filter", "a", 0, ingest_s1=True)
-        runner.append_record(stale, self.results / "rerank_s1_filter.jsonl")
+        append_jsonl(self.results / "rerank_s1_filter.jsonl", stale)
         arm_run = self._run("always_small", [_question("a")])
         self.assertEqual((arm_run.ran, arm_run.reused), (self.settings.runs.repeats, 0))
 
     def test_a_pilot_runs_only_the_first_questions_by_id(self) -> None:
         arm_run = self._run("closed_book_small", [_question("b"), _question("a")], limit=1)
-        saved = read_records(self.results / "closed_book_small.jsonl")
+        saved = read_models(self.results / "closed_book_small.jsonl", RunRecord)
         self.assertEqual(arm_run.ran, self.settings.runs.repeats)
         self.assertEqual({r.question_id for r in saved}, {"a"})
 

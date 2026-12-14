@@ -19,7 +19,6 @@ QcFlag = Literal[
     "short", "mid_sentence", "heading_only", "link_heavy", "split_table", "navbox", "near_duplicate"
 ]
 
-
 RepairAction = Literal["ok", "merge_prev", "merge_next", "split", "clean", "drop"]
 
 

@@ -20,20 +20,17 @@ from s1rag.evals.gen_questions import (
     plan_input_cost_usd,
     plan_input_tokens,
     read_gta_vi_pages,
-    read_questions,
-    write_questions,
 )
 from s1rag.evals.metrics import arm_metrics
 from s1rag.evals.review import review_drafts_interactively
 from s1rag.experiments.runner import (
     CLOSED_BOOK_ARMS,
     RESULTS_DIR,
-    ArmRun,
+    RunRecord,
     known_closed_book_ids,
     mark_known_closed_book,
     metrics_table,
     pilot_questions,
-    read_records,
     read_studies,
     results_path,
     run_and_save_arms,
@@ -43,10 +40,11 @@ from s1rag.experiments.runner import (
 from s1rag.ingest.index import IndexBuild, read_build_complete, read_ingest_s1, rebuild_index
 from s1rag.ingest.lineage import read_page_repairs, read_repair
 from s1rag.ingest.qdrant_server import open_qdrant
+from s1rag.jsonl import read_models, write_jsonl
 from s1rag.pipeline.generate import Answer
 from s1rag.pipeline.route import config_arm
 from s1rag.pipeline.run import answer, open_query_clients
-from s1rag.pipeline.trace import Trace, TraceStep
+from s1rag.pipeline.trace import Trace
 from s1rag.schemas import Question, QuestionCategory
 
 # The query baseline: no S1 anywhere, always gen_large.
@@ -73,8 +71,8 @@ def ingest() -> None:
 
 @app.command("ask")
 def ask(
-    question: str,
-    show_trace: bool = typer.Option(False, "--trace", help="Print the full trace as JSON instead."),
+        question: str,
+        show_trace: bool = typer.Option(False, "--trace", help="Print the full trace as JSON instead."),
 ) -> None:
     """Answer one question from the index with gen_large, citing numbered sources."""
     settings = load_settings()
@@ -148,7 +146,11 @@ def run(
     questions = _reviewed_questions(settings)
     _confirm_run(settings, arm_names, pilot_questions(questions, limit), yes)
     for arm_run in run_and_save_arms(settings, arm_names, questions, workers, limit=limit):
-        typer.echo(format_arm_run(arm_run))
+        typer.echo(
+            f"{arm_run.arm}: ran {arm_run.ran}, copied {arm_run.reused} from arms with the same pipeline, "
+            f"{arm_run.already_run} already saved. Spent: pipeline ${arm_run.pipeline_cost_usd:.2f}, "
+            f"judge ${arm_run.judge_cost_usd:.2f}."
+        )
     summarized = [
         question for question in pilot_questions(questions, limit) if not (unknown_only and question.known_closed_book)
     ]
@@ -166,9 +168,9 @@ def contamination(
     arm_names = list(CLOSED_BOOK_ARMS)
     _confirm_run(settings, arm_names, questions, yes)
     run_and_save_arms(settings, arm_names, questions, workers)
-    records = [record for name in arm_names for record in read_records(results_path(RESULTS_DIR, name))]
+    records = [record for name in arm_names for record in read_models(results_path(RESULTS_DIR, name), RunRecord)]
     known = known_closed_book_ids(records)
-    write_questions(mark_known_closed_book(questions, known), settings.runs.questions)
+    write_jsonl(settings.runs.questions, mark_known_closed_book(questions, known))
     typer.echo(f"{len(known & {question.id for question in questions})} of {len(questions)} known closed book.")
     _print_metrics("Closed book, all questions", arm_names, questions)
 
@@ -192,13 +194,13 @@ def show_chunk(
         after = read_stored_chunks(qdrant, repair.result_ids)
     finally:
         qdrant.close()
-    records = (record for path in sorted(RESULTS_DIR.glob("*.jsonl")) for record in read_records(path))
-    helped = helped_questions(repair.result_ids, records, read_questions(settings.runs.questions))
+    records = (record for path in sorted(RESULTS_DIR.glob("*.jsonl")) for record in read_models(path, RunRecord))
+    helped = helped_questions(repair.result_ids, records, read_models(settings.runs.questions, Question))
     typer.echo(chunk_view(repair, after, helped))
 
 
 def _reviewed_questions(settings: Settings) -> list[Question]:
-    questions = read_questions(settings.runs.questions)
+    questions = read_models(settings.runs.questions, Question)
     if not questions:
         raise typer.BadParameter(f"no reviewed questions in {settings.runs.questions}; run review first")
     return questions
@@ -227,16 +229,8 @@ def format_build(build: IndexBuild) -> str:
     return "\n".join(lines)
 
 
-def format_arm_run(arm_run: ArmRun) -> str:
-    return (
-        f"{arm_run.arm}: ran {arm_run.ran}, copied {arm_run.reused} from arms with the same pipeline, "
-        f"{arm_run.already_run} already saved. Spent: pipeline ${arm_run.pipeline_cost_usd:.2f}, "
-        f"judge ${arm_run.judge_cost_usd:.2f}."
-    )
-
-
 def _print_metrics(title: str, arm_names: list[str], questions: list[Question]) -> None:
-    rows = [arm_metrics(name, read_records(results_path(RESULTS_DIR, name)), questions) for name in arm_names]
+    rows = [arm_metrics(name, read_models(results_path(RESULTS_DIR, name), RunRecord), questions) for name in arm_names]
     Console().print(metrics_table(title, rows))
 
 
@@ -265,17 +259,13 @@ def format_answer(result: Answer, trace: Trace) -> str:
         f"{'*' if number in result.citations else ' '} {f'[{number}]':>4} {ranked.relevance:.2f}  {ranked.chunk.url}"
         for number, ranked in enumerate(result.sources, start=1)
     ]
-    total = f"Total ${trace.cost_usd:.4f} in {trace.latency_s:.1f}s. Index build ingest_s1={trace.ingest_s1}."
-    return "\n".join(
-        [result.text, "", "Sources (* cited):", *sources, "", *map(_format_step, trace.steps), total]
-    )
-
-
-def _format_step(step: TraceStep) -> str:
-    return (
+    steps = [
         f"{step.name:<9} {step.model or '-':<24} {step.input_tokens:>6} in {step.output_tokens:>5} out  "
         f"${step.cost_usd:.4f}  {step.latency_s:.2f}s"
-    )
+        for step in trace.steps
+    ]
+    total = f"Total ${trace.cost_usd:.4f} in {trace.latency_s:.1f}s. Index build ingest_s1={trace.ingest_s1}."
+    return "\n".join([result.text, "", "Sources (* cited):", *sources, "", *steps, total])
 
 
 if __name__ == "__main__":

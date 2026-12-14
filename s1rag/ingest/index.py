@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import multiprocessing
 import re
-import sqlite3
 from collections import deque
 from collections.abc import Iterator
 from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor
@@ -114,8 +113,12 @@ def recreate_chunks_collection(client: QdrantClient, *, ingest_s1: bool, embedde
         hnsw_config=_HNSW_CONFIG,
         optimizers_config=models.OptimizersConfigDiff(max_optimization_threads=1),
         on_disk_payload=True,
-        metadata={"ingest_s1": ingest_s1, "embedder": embedder},
+        metadata=_collection_metadata(ingest_s1, embedder),
     )
+
+
+def _collection_metadata(ingest_s1: bool, embedder: str, **extra: object) -> dict[str, object]:
+    return {"ingest_s1": ingest_s1, "embedder": embedder, **extra}
 
 
 def read_ingest_s1(client: QdrantClient) -> bool:
@@ -129,13 +132,6 @@ def read_build_complete(client: QdrantClient) -> bool:
     """False while a build is still writing, or after one stopped partway."""
     metadata = _metadata(client)
     return isinstance(metadata, dict) and metadata.get("complete") is True
-
-
-def record_index_counts(client: QdrantClient, *, ingest_s1: bool, embedder: str, pages: int, chunks: int) -> None:
-    client.update_collection(
-        collection_name=COLLECTION_NAME,
-        metadata={"ingest_s1": ingest_s1, "embedder": embedder, "pages": pages, "chunks": chunks, "complete": True},
-    )
 
 
 def upsert_chunks(client: QdrantClient, chunks: list[Chunk], vectors: list[list[float]]) -> None:
@@ -181,9 +177,11 @@ def rebuild_index() -> IndexBuild:
         stats, emitted = _write_pages(qdrant, settings, pages, roles, stored)
         _delete_point_ids(qdrant, stored - emitted)
         total_chunks = int(qdrant.count(collection_name=COLLECTION_NAME, exact=True).count)
-        record_index_counts(
-            qdrant, ingest_s1=settings.ingest.s1, embedder=settings.embedder.model, pages=stats.pages,
-            chunks=total_chunks,
+        qdrant.update_collection(
+            collection_name=COLLECTION_NAME,
+            metadata=_collection_metadata(
+                settings.ingest.s1, settings.embedder.model, pages=stats.pages, chunks=total_chunks, complete=True
+            ),
         )
     finally:
         qdrant.close()
@@ -217,7 +215,7 @@ def _open_collection(client: QdrantClient, ingest_s1: bool, embedder: str) -> se
     if client.collection_exists(COLLECTION_NAME) and reusable_build(_metadata(client), ingest_s1, embedder):
         client.update_collection(
             collection_name=COLLECTION_NAME,
-            metadata={"ingest_s1": ingest_s1, "embedder": embedder, "complete": False},
+            metadata=_collection_metadata(ingest_s1, embedder, complete=False),
         )
         stored = _stored_point_ids(client)
         print(f"reusing the stored index; {len(stored)} chunks already stored", flush=True)
@@ -255,11 +253,11 @@ def _stored_point_ids(client: QdrantClient) -> set[str]:
 
 
 def _write_pages(
-    qdrant: QdrantClient,
-    settings: Settings,
-    pages: list[tuple[str, Path]],
-    roles: dict[str, str | None],
-    stored: set[str],
+        qdrant: QdrantClient,
+        settings: Settings,
+        pages: list[tuple[str, Path]],
+        roles: dict[str, str | None],
+        stored: set[str],
 ) -> tuple[_Stats, set[str]]:
     """Extract pages in worker processes and embed in threads, while this thread dedupes and writes to Qdrant.
 
@@ -377,31 +375,31 @@ def _request_repaired_pages(pages: Iterator[list[Chunk]], settings: Settings, st
     pool = ThreadPoolExecutor(max_workers=settings.ingest.s1_in_flight)
     try:
         with open_new_lineage(settings.store.lineage_path) as lineage:
+            def next_page() -> list[Chunk]:
+                page = running.popleft().result()
+                store_repairs(lineage, page.repairs)
+                stats.s1_calls += page.calls
+                stats.s1_cost_usd += page.cost_usd
+                return page.chunks
+
             for chunks in pages:
                 running.append(pool.submit(request_s1_page, settings, chunks))
                 if len(running) >= read_ahead:
-                    yield _record_s1_page(running.popleft().result(), stats, lineage)
+                    yield next_page()
             while running:
-                yield _record_s1_page(running.popleft().result(), stats, lineage)
+                yield next_page()
     finally:
         # A build that failed stops paying for the pages it had read ahead.
         pool.shutdown(cancel_futures=True)
 
 
-def _record_s1_page(page: _S1Page, stats: _Stats, lineage: sqlite3.Connection) -> list[Chunk]:
-    store_repairs(lineage, page.repairs)
-    stats.s1_calls += page.calls
-    stats.s1_cost_usd += page.cost_usd
-    return page.chunks
-
-
 def _queue_chunks(
-    qdrant: QdrantClient,
-    chunks: list[Chunk],
-    pending: list[Chunk],
-    stats: _Stats,
-    stored: set[str],
-    emitted: _Emitted,
+        qdrant: QdrantClient,
+        chunks: list[Chunk],
+        pending: list[Chunk],
+        stats: _Stats,
+        stored: set[str],
+        emitted: _Emitted,
 ) -> None:
     """Queue one page's chunks for embedding, less the ones the stored index already holds unchanged."""
     emitted.ids.update(chunk.id for chunk in chunks)
@@ -472,7 +470,7 @@ def _delete_point_ids(client: QdrantClient, point_ids: set[str]) -> None:
     for start in range(0, len(ids), _DELETE_BATCH):
         client.delete(
             collection_name=COLLECTION_NAME,
-            points_selector=models.PointIdsList(points=ids[start : start + _DELETE_BATCH]),
+            points_selector=models.PointIdsList(points=ids[start: start + _DELETE_BATCH]),
             wait=True,
         )
 

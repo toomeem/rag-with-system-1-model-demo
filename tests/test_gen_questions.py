@@ -8,6 +8,7 @@ from s1rag.evals import gen_questions
 from s1rag.evals.gen_questions import (
     RETURNING_CATEGORY,
     DraftPlan,
+    QuestionDraft,
     SourcePage,
     category_quotas,
     draft_and_save_questions,
@@ -16,10 +17,10 @@ from s1rag.evals.gen_questions import (
     page_title,
     plan_drafts,
     plan_input_cost_usd,
-    read_drafts,
     request_draft,
     wiki_links,
 )
+from s1rag.jsonl import read_models
 from s1rag.llm.client import Completion, input_cost_usd
 from s1rag.schemas import DraftedQuestion
 from tests.support import settings_with_fake_keys
@@ -155,7 +156,7 @@ class DraftAndSaveTests(unittest.TestCase):
             path = Path(directory) / "drafts.jsonl"
             draft_and_save_questions(settings_with_fake_keys(), plans[:1], pages, workers=2, path=path)
             run = draft_and_save_questions(settings_with_fake_keys(), plans, pages, workers=2, path=path)
-            saved = read_drafts(path)
+            saved = read_models(path, QuestionDraft)
         self.assertEqual(call.call_count, 2)
         self.assertEqual((run.planned, run.already_drafted, run.drafted, run.cost_usd), (2, 1, 1, 0.03))
         self.assertEqual([draft.id for draft in saved], [plan.id for plan in plans])
@@ -170,7 +171,7 @@ class DraftAndSaveTests(unittest.TestCase):
             path = Path(directory) / "drafts.jsonl"
             with self.assertRaises(ExceptionGroup):
                 draft_and_save_questions(settings_with_fake_keys(), plans, pages, workers=1, path=path)
-            self.assertEqual(len(read_drafts(path)), 1)
+            self.assertEqual(len(read_models(path, QuestionDraft)), 1)
 
 
 class PlanCostTests(unittest.TestCase):

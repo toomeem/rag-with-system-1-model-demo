@@ -18,17 +18,18 @@ from s1rag.ingest.repair import Repair
 from s1rag.schemas import ChunkVerdict
 
 _TABLE = """
-    CREATE TABLE chunk_lineage (
-        chunk_id TEXT PRIMARY KEY,
-        page_url TEXT NOT NULL,
-        position INTEGER NOT NULL,
-        chunk TEXT NOT NULL,
-        verdict TEXT NOT NULL,
-        applied TEXT NOT NULL,
-        note TEXT NOT NULL,
-        result_ids TEXT NOT NULL
-    )
-"""
+         CREATE TABLE chunk_lineage
+         (
+             chunk_id   TEXT PRIMARY KEY,
+             page_url   TEXT    NOT NULL,
+             position   INTEGER NOT NULL,
+             chunk      TEXT    NOT NULL,
+             verdict    TEXT    NOT NULL,
+             applied    TEXT    NOT NULL,
+             note       TEXT    NOT NULL,
+             result_ids TEXT    NOT NULL
+         ) \
+         """
 _COLUMNS = "chunk, verdict, applied, note, result_ids"
 
 

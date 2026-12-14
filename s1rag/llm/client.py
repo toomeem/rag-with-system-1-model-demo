@@ -75,10 +75,10 @@ def complete(settings: Settings, spec: ModelSpec, messages: list[dict[str, str]]
 
 
 def complete_structured(
-    settings: Settings,
-    spec: ModelSpec,
-    messages: list[dict[str, str]],
-    schema: type[_Schema],
+        settings: Settings,
+        spec: ModelSpec,
+        messages: list[dict[str, str]],
+        schema: type[_Schema],
         timeout_s: float | None = None,
 ) -> tuple[_Schema, Completion]:
     """One chat call whose reply is JSON for the schema. A reply that does not fit raises.
@@ -106,10 +106,10 @@ def input_cost_usd(spec: ModelSpec, tokens: int) -> float:
 
 
 def _request_completion(
-    settings: Settings,
-    spec: ModelSpec,
-    messages: list[dict[str, str]],
-    extra: dict[str, Any],
+        settings: Settings,
+        spec: ModelSpec,
+        messages: list[dict[str, str]],
+        extra: dict[str, Any],
 ) -> Completion:
     defaults = settings.models.defaults
     if spec.reasoning_effort is not None:

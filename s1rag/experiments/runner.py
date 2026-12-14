@@ -20,15 +20,15 @@ from rich.table import Table
 from s1rag.config import REPO_ROOT, ArmSettings, Settings
 from s1rag.evals.judge import Judgment, request_judgment
 from s1rag.ingest.index import read_build_complete, read_ingest_s1
-from s1rag.jsonl import append_jsonl, read_jsonl
+from s1rag.jsonl import append_jsonl, read_models
 from s1rag.parallel import map_and_save
 from s1rag.pipeline.route import RoutedArm, assigned_arm, config_arm, generator_for, random_routes, request_route
 from s1rag.pipeline.run import QueryClients, answer_with_route, open_query_clients, request_route_steps
-from s1rag.pipeline.trace import AssignedRouteStep, ContextStep, S1RouteStep, Trace, TraceStep
+from s1rag.pipeline.trace import AssignedRouteStep, ContextStep, S1RouteStep, Trace
 from s1rag.schemas import Generator, Question
 
 if TYPE_CHECKING:
-    from s1rag.evals.metrics import ArmMetrics, Estimate
+    from s1rag.evals.metrics import ArmMetrics
 
 ARMS_PATH = Path(__file__).resolve().parent / "arms.yaml"
 RESULTS_DIR = REPO_ROOT / "s1rag" / "data" / "results"
@@ -125,11 +125,6 @@ def read_current_build(clients: QueryClients | None) -> bool | None:
     return read_ingest_s1(clients.qdrant)
 
 
-def request_s1_large_count(settings: Settings, questions: list[Question]) -> int:
-    """How many questions the S1 router sends to gen_large. Random routing sends the same number."""
-    return sum(generator_for(request_route(settings, question.question)[0]) == "large" for question in questions)
-
-
 def routes_for_repeat(
         settings: Settings,
         arm: ArmSettings,
@@ -185,13 +180,6 @@ def donor_records(arms: dict[str, ArmSettings], records_by_arm: dict[str, list[R
     return donors
 
 
-def reused_record(donor: RunRecord, arm_name: str, route_steps: list[TraceStep]) -> RunRecord:
-    """The donor's answer and judgment filed under this arm, with this arm's route step in front."""
-    steps = [*route_steps, *(step for step in donor.trace.steps if step.name != "route")]
-    trace = donor.trace.model_copy(update={"arm": arm_name, "steps": steps})
-    return donor.model_copy(update={"arm": arm_name, "trace": trace})
-
-
 def pending_tasks(questions: list[Question], repeats: int, done: set[tuple[str, int]]) -> list[tuple[Question, int]]:
     return [
         (question, repeat)
@@ -218,7 +206,9 @@ def request_judged_answer(
     generator, route_steps = request_route_steps(question.question, settings, routed.routing)
     donor = donors.get((pipeline_key(routed.arm, build_ingest_s1, generator), question.id, repeat))
     if donor is not None:
-        return TaskResult(reused_record(donor, routed.name, route_steps), reused=True)
+        steps = [*route_steps, *(step for step in donor.trace.steps if step.name != "route")]
+        trace = donor.trace.model_copy(update={"arm": routed.name, "steps": steps})
+        return TaskResult(donor.model_copy(update={"arm": routed.name, "trace": trace}), reused=True)
     result, trace = answer_with_route(
         question.question, routed, settings, clients, generator, route_steps, sample=repeat
     )
@@ -230,14 +220,6 @@ def request_judged_answer(
 
 def results_path(results_dir: Path, arm_name: str) -> Path:
     return results_dir / f"{arm_name}.jsonl"
-
-
-def read_records(path: Path) -> list[RunRecord]:
-    return [RunRecord.model_validate(row) for row in read_jsonl(path)]
-
-
-def append_record(record: RunRecord, path: Path) -> None:
-    append_jsonl(path, record)
 
 
 def run_and_save_arm(
@@ -258,16 +240,23 @@ def run_and_save_arm(
     build = read_current_build(clients)
     check_build(arm, build)
     path = results_path(results_dir, arm_name)
-    done = {(record.question_id, record.repeat) for record in read_records(path)}
+    done = {(record.question_id, record.repeat) for record in read_models(path, RunRecord)}
     todo = pending_tasks(pilot_questions(questions, limit), settings.runs.repeats, done)
-    routes = _routes_by_repeat(settings, arm, questions, {repeat for _question, repeat in todo})
-    donors = donor_records(settings.arms, read_records_by_arm(list(settings.arms), results_dir))
+    repeats = {repeat for _question, repeat in todo}
+    large_count = (
+        sum(generator_for(request_route(settings, q.question)[0]) == "large" for q in questions)
+        if arm.routing == "random" and repeats
+        else None
+    )
+    routes = {repeat: routes_for_repeat(settings, arm, questions, repeat, large_count) for repeat in repeats}
+    records_by_arm = {name: read_models(results_path(results_dir, name), RunRecord) for name in settings.arms}
+    donors = donor_records(settings.arms, records_by_arm)
     results = map_and_save(
         todo,
         lambda task: request_judged_answer(
             task[0], task[1], routes[task[1]][task[0].id], settings, clients, build, donors
         ),
-        lambda result: append_record(result.record, path),
+        lambda result: append_jsonl(path, result.record),
         max_workers=workers,
         error_label="runs",
     )
@@ -280,20 +269,6 @@ def run_and_save_arm(
         pipeline_cost_usd=sum(record.trace.cost_usd for record in paid),
         judge_cost_usd=sum(record.judgment.cost_usd for record in paid),
     )
-
-
-def read_records_by_arm(arm_names: list[str], results_dir: Path) -> dict[str, list[RunRecord]]:
-    return {name: read_records(results_path(results_dir, name)) for name in arm_names}
-
-
-def _routes_by_repeat(
-        settings: Settings,
-        arm: ArmSettings,
-        questions: list[Question],
-        repeats: set[int],
-) -> dict[int, dict[str, RoutedArm]]:
-    large_count = request_s1_large_count(settings, questions) if arm.routing == "random" and repeats else None
-    return {repeat: routes_for_repeat(settings, arm, questions, repeat, large_count) for repeat in repeats}
 
 
 def oracle_route(question: Question) -> Generator:
@@ -336,16 +311,14 @@ def metrics_table(title: str, rows: list[ArmMetrics]) -> Table:
         table.add_column(header, justify="right")
     table.add_column("p50 / p95 s", justify="right")
     for row in rows:
-        cells = [format_estimate(row.estimates[name], decimals) for name, _header, decimals in _SUMMARY_COLUMNS]
+        cells = [
+            "-"
+            if (est := row.estimates[name]) is None
+            else f"{est.mean:.{decimals}f}\n[{est.low:.{decimals}f}, {est.high:.{decimals}f}]"
+            for name, _header, decimals in _SUMMARY_COLUMNS
+        ]
         table.add_row(row.arm, *cells, f"{row.latency_p50_s:.1f} / {row.latency_p95_s:.1f}")
     return table
-
-
-def format_estimate(estimate: Estimate | None, decimals: int) -> str:
-    """The mean with its 95% interval below it. A dash when the metric applies to no question."""
-    if estimate is None:
-        return "-"
-    return f"{estimate.mean:.{decimals}f}\n[{estimate.low:.{decimals}f}, {estimate.high:.{decimals}f}]"
 
 
 def run_and_save_arms(

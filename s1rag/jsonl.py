@@ -5,8 +5,11 @@ from __future__ import annotations
 import json
 from collections.abc import Iterable
 from pathlib import Path
+from typing import TypeVar
 
 from pydantic import BaseModel
+
+ModelT = TypeVar("ModelT", bound=BaseModel)
 
 
 def read_jsonl(path: Path) -> list[dict]:
@@ -15,6 +18,11 @@ def read_jsonl(path: Path) -> list[dict]:
         return []
     with path.open(encoding="utf-8") as fh:
         return [json.loads(line) for line in fh if line.strip()]
+
+
+def read_models(path: Path, model_cls: type[ModelT]) -> list[ModelT]:
+    """Read and validate each JSON line in `path` as `model_cls`."""
+    return [model_cls.model_validate(row) for row in read_jsonl(path)]
 
 
 def append_jsonl(path: Path, item: dict | BaseModel) -> None:
