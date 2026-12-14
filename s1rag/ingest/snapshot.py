@@ -9,7 +9,7 @@ import time
 import urllib.error
 import urllib.request
 from collections import deque
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import Enum
@@ -18,6 +18,7 @@ from urllib.parse import quote, urldefrag, urljoin, urlparse
 
 from bs4 import BeautifulSoup
 
+from s1rag.config import CrawlSourceSettings, Settings, load_settings
 from s1rag.ingest import crawl_settings as cfg
 
 HEADERS = {"User-Agent": cfg.USER_AGENT}
@@ -34,6 +35,39 @@ class FetchResult:
     status: FetchStatus
     html: bytes | None = None
     final_url: str | None = None
+
+
+@dataclass
+class RateLimitState:
+    consecutive: int = 0
+
+
+@dataclass
+class CrawlStats:
+    saved: int = 0
+    skipped_existing: int = 0
+    skipped_forbidden: int = 0
+    fetch_errors: int = 0
+    not_found: int = 0
+
+
+@dataclass
+class CrawlState:
+    base_url: str
+    source_role: str
+    max_pages: int | None
+    url_contains: tuple[str, ...]
+    exclude_patterns: tuple[str, ...]
+    min_request_interval_s: float
+    queue: deque[str]
+    seen: set[str]
+    saved_urls: set[str]
+    roles: dict[str, str | None]
+    pending: dict[str, str]
+    forbidden: set[str]
+    stats: CrawlStats
+    rate_state: RateLimitState
+    manifest_rows: list[dict]
 
 
 def url_to_storage_key(url: str) -> str:
@@ -78,7 +112,7 @@ def _token_in_path(path: str, token: str) -> bool:
     return re.search(pattern, path) is not None
 
 
-def url_is_excluded(url: str) -> bool:
+def url_is_excluded(url: str, exclude_patterns: Sequence[str]) -> bool:
     """True when an exclude pattern matches this URL, ignoring case.
 
     A slash pattern matches a path token, so "/beta" does not match Elizabeta.
@@ -86,7 +120,7 @@ def url_is_excluded(url: str) -> bool:
     """
     folded = url.casefold()
     path = urlparse(url).path.casefold()
-    for pattern in cfg.EXCLUDE_PATTERNS:
+    for pattern in exclude_patterns:
         needle = pattern.casefold()
         if needle.startswith("?"):
             if needle in folded:
@@ -97,9 +131,9 @@ def url_is_excluded(url: str) -> bool:
     return False
 
 
-def should_skip_link(url: str) -> bool:
+def should_skip_link(url: str, exclude_patterns: Sequence[str]) -> bool:
     normalized = normalize_url(url)
-    if url_is_excluded(normalized):
+    if url_is_excluded(normalized, exclude_patterns):
         return True
     parsed = urlparse(normalized)
     path = parsed.path.lower()
@@ -111,27 +145,24 @@ def should_skip_link(url: str) -> bool:
     )
 
 
-def purge_excluded_urls(queue: deque[str], seen: set[str]) -> int:
+def purge_excluded_urls(
+        queue: deque[str],
+        seen: set[str],
+        exclude_patterns: Sequence[str],
+) -> int:
     """Drop excluded URLs from the queue and seen set; return count removed from queue."""
     removed = 0
     kept: deque[str] = deque()
     for url in queue:
-        if should_skip_link(url):
+        if should_skip_link(url, exclude_patterns):
             removed += 1
             seen.discard(normalize_url(url))
             continue
         kept.append(normalize_url(url))
     queue.clear()
     queue.extend(kept)
-
-    excluded_seen = {normalize_url(u) for u in seen if should_skip_link(u)}
-    seen -= excluded_seen
+    seen -= {normalize_url(u) for u in seen if should_skip_link(u, exclude_patterns)}
     return removed
-
-
-@dataclass
-class RateLimitState:
-    consecutive: int = 0
 
 
 def parse_retry_after(headers: object) -> float | None:
@@ -158,9 +189,8 @@ def exponential_backoff_sleep(state: RateLimitState, retry_after: float | None) 
     return delay
 
 
-def pace_after_page(page_started_at: float) -> None:
-    elapsed = time.monotonic() - page_started_at
-    remaining = cfg.MIN_REQUEST_INTERVAL_S - elapsed
+def pace_after_page(page_started_at: float, min_interval_s: float) -> None:
+    remaining = min_interval_s - (time.monotonic() - page_started_at)
     if remaining > 0:
         time.sleep(remaining)
 
@@ -174,11 +204,7 @@ def fetch_page_bytes(url: str, rate_state: RateLimitState) -> FetchResult:
                     rate_state.consecutive = 0
                     return FetchResult(FetchStatus.ERROR)
                 rate_state.consecutive = 0
-                return FetchResult(
-                    FetchStatus.OK,
-                    html=page.read(),
-                    final_url=page.geturl(),
-                )
+                return FetchResult(FetchStatus.OK, html=page.read(), final_url=page.geturl())
         except urllib.error.HTTPError as exc:
             if exc.code in (403, 404):
                 return FetchResult(FetchStatus.FORBIDDEN)
@@ -198,10 +224,15 @@ def is_not_found_page(soup: BeautifulSoup) -> bool:
     return soup.title is not None and "not found" in soup.title.get_text().lower()
 
 
-def extract_links(soup: BeautifulSoup, page_url: str, base_url: str) -> Iterator[str]:
+def extract_links(
+        soup: BeautifulSoup,
+        page_url: str,
+        base_url: str,
+        exclude_patterns: Sequence[str],
+) -> Iterator[str]:
     for anchor in soup.find_all("a", href=True):
         link = normalize_url(anchor["href"], page_url)
-        if is_same_site(link, base_url) and not should_skip_link(link):
+        if is_same_site(link, base_url) and not should_skip_link(link, exclude_patterns):
             yield link
 
 
@@ -260,13 +291,17 @@ def _group_by_final_url(rows: list[dict]) -> list[tuple[str, list[dict]]]:
     return [(final_url, groups[final_url]) for final_url in order]
 
 
-def _rows_for_kept_page(group: list[dict], final_url: str) -> tuple[list[dict], int, bool]:
+def _rows_for_kept_page(
+        group: list[dict],
+        final_url: str,
+        exclude_patterns: Sequence[str],
+) -> tuple[list[dict], int, bool]:
     """Drop junk requests unless that row is the only record of a kept page."""
     real: list[dict] = []
     junk: list[dict] = []
     for row in group:
         request_url = normalize_url(row.get("url") or final_url)
-        if request_url != final_url and url_is_excluded(request_url):
+        if request_url != final_url and url_is_excluded(request_url, exclude_patterns):
             junk.append(row)
         else:
             real.append(row)
@@ -295,27 +330,21 @@ def _delete_unreferenced(excluded: set[Path], kept: list[dict]) -> int:
     return deleted
 
 
-def reconcile_manifest() -> None:
-    """Drop excluded stored pages. Do not assign source_role.
-
-    HTML is deleted only when final_url is excluded and no kept row uses that
-    file. A junk request is kept, rewritten to the stored page, when it is the
-    only record of a page that stays.
-    """
-    rows = list(iter_manifest_rows())
+def reconcile_manifest(rows: list[dict], exclude_patterns: Sequence[str]) -> list[dict]:
+    """Drop excluded stored pages. Do not assign source_role."""
     if not rows:
-        return
+        return rows
     kept: list[dict] = []
     excluded: set[Path] = set()
     dropped = 0
     changed = False
     for final_url, group in _group_by_final_url(rows):
-        if url_is_excluded(final_url):
+        if url_is_excluded(final_url, exclude_patterns):
             excluded.add(html_path_for_url(final_url))
             dropped += len(group)
             changed = True
             continue
-        page_rows, page_dropped, page_changed = _rows_for_kept_page(group, final_url)
+        page_rows, page_dropped, page_changed = _rows_for_kept_page(group, final_url, exclude_patterns)
         kept.extend(page_rows)
         dropped += page_dropped
         changed = changed or page_changed
@@ -324,14 +353,15 @@ def reconcile_manifest() -> None:
         write_manifest_rows(kept)
     if dropped or deleted:
         print(f"Manifest reconcile: dropped {dropped} row(s), deleted {deleted} HTML file(s)")
+    return kept
 
 
-def record_snapshot() -> None:
+def record_snapshot(settings: Settings) -> None:
     """Write the snapshot date, sources, and index path next to the manifest."""
     cfg.SNAPSHOT_DIR.mkdir(parents=True, exist_ok=True)
     payload = {
-        "snapshot_date": cfg.SNAPSHOT_DATE,
-        "qdrant_path": str(cfg.QDRANT_PATH),
+        "snapshot_date": settings.crawl.snapshot_date,
+        "qdrant_path": str(settings.store.qdrant_path),
         "sources": [
             {
                 "name": source.name,
@@ -339,31 +369,22 @@ def record_snapshot() -> None:
                 "role": source.role,
                 "max_pages": source.max_pages,
             }
-            for source in cfg.SOURCES
+            for source in settings.crawl.sources
         ],
     }
-    path = cfg.SNAPSHOT_DIR / "snapshot.json"
-    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    (cfg.SNAPSHOT_DIR / "snapshot.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
 
 
 def iter_snapshot_pages() -> Iterator[tuple[str, Path]]:
     """Yield (final_url, html_path) for manifest rows whose HTML file exists."""
-    if not cfg.MANIFEST_PATH.is_file():
-        return
     seen: set[str] = set()
-    with cfg.MANIFEST_PATH.open(encoding="utf-8") as fh:
-        for line in fh:
-            line = line.strip()
-            if not line:
-                continue
-            row = json.loads(line)
-            final_url = normalize_url(row["final_url"])
-            if final_url in seen:
-                continue
-            seen.add(final_url)
-            html_path = html_path_for_url(final_url)
-            if not html_path.is_file():
-                continue
+    for row in iter_manifest_rows():
+        final_url = normalize_url(row["final_url"])
+        if final_url in seen:
+            continue
+        seen.add(final_url)
+        html_path = html_path_for_url(final_url)
+        if html_path.is_file():
             yield final_url, html_path
 
 
@@ -398,11 +419,8 @@ def load_crawl_queue_state(base_url: str) -> tuple[deque[str], set[str]] | None:
     base_url = normalize_url(base_url)
     for path in (crawl_queue_path(base_url), cfg.CRAWL_QUEUE_STATE_PATH):
         payload = _queue_payload(path)
-        if payload is None:
-            continue
-        if normalize_url(payload.get("base_url", "")) != base_url:
-            continue
-        return deque(payload["queue"]), set(payload["seen"])
+        if payload is not None and normalize_url(payload.get("base_url", "")) == base_url:
+            return deque(payload["queue"]), set(payload["seen"])
     return None
 
 
@@ -417,30 +435,12 @@ def clear_crawl_queue_state(base_url: str) -> None:
         legacy.with_suffix(".tmp").unlink(missing_ok=True)
 
 
-def rebuild_queue_from_saved_html(
-        base_url: str,
-        saved_urls: set[str],
-) -> tuple[deque[str], set[str]]:
-    seen = set(saved_urls)
-    queue: deque[str] = deque()
-    for url in sorted(saved_urls):
-        path = html_path_for_url(url)
-        if not path.is_file():
-            continue
-        soup = BeautifulSoup(path.read_bytes(), "html.parser")
-        for link in extract_links(soup, url, base_url):
-            if _keep_source_link(link, base_url, seen):
-                seen.add(link)
-                queue.append(link)
-    return queue, seen
-
-
-def url_contains_for(base_url: str) -> tuple[str, ...]:
+def url_contains_for(base_url: str, sources: Sequence[CrawlSourceSettings]) -> tuple[str, ...]:
     """URL text this seed counts toward its cap. Empty means every same-site page."""
     normalized = normalize_url(base_url)
-    for source in cfg.SOURCES:
+    for source in sources:
         if any(normalize_url(seed) == normalized for seed in source.seeds):
-            return source.url_contains
+            return tuple(source.url_contains)
     return ()
 
 
@@ -448,24 +448,55 @@ def url_in_source(url: str, parts: tuple[str, ...]) -> bool:
     return not parts or any(part in url for part in parts)
 
 
-def _keep_source_link(link: str, base_url: str, seen: set[str]) -> bool:
-    return link not in seen and url_in_source(link, url_contains_for(base_url))
-
-
-def enqueue_links_from_disk(
+def _enqueue_saved_links(
         url: str,
         base_url: str,
         queue: deque[str],
         seen: set[str],
+        exclude_patterns: Sequence[str],
+        url_contains: tuple[str, ...],
 ) -> None:
     path = html_path_for_url(url)
     if not path.is_file():
         return
     soup = BeautifulSoup(path.read_bytes(), "html.parser")
-    for link in extract_links(soup, url, base_url):
-        if _keep_source_link(link, base_url, seen):
+    for link in extract_links(soup, url, base_url, exclude_patterns):
+        if link not in seen and url_in_source(link, url_contains):
             seen.add(link)
             queue.append(link)
+
+
+def _walk_saved_html(
+        base_url: str,
+        exclude_patterns: Sequence[str],
+        url_contains: tuple[str, ...],
+        visit: Callable[[str], bool],
+        should_continue: Callable[[], bool],
+) -> None:
+    """BFS over on-disk HTML pages reachable from base_url while should_continue() holds."""
+    queue: deque[str] = deque([normalize_url(base_url)])
+    seen = {queue[0]}
+    while queue and should_continue():
+        url = queue.popleft()
+        if not url_in_source(url, url_contains) or should_skip_link(url, exclude_patterns):
+            continue
+        if not html_path_for_url(url).is_file():
+            continue
+        if visit(url):
+            _enqueue_saved_links(url, base_url, queue, seen, exclude_patterns, url_contains)
+
+
+def rebuild_queue_from_saved_html(
+        base_url: str,
+        saved_urls: set[str],
+        exclude_patterns: Sequence[str],
+        url_contains: tuple[str, ...],
+) -> tuple[deque[str], set[str]]:
+    seen = set(saved_urls)
+    queue: deque[str] = deque()
+    for url in sorted(saved_urls):
+        _enqueue_saved_links(url, base_url, queue, seen, exclude_patterns, url_contains)
+    return queue, seen
 
 
 def write_html(url: str, html: bytes) -> Path:
@@ -475,23 +506,15 @@ def write_html(url: str, html: bytes) -> Path:
     return path
 
 
-@dataclass
-class CrawlStats:
-    saved: int = 0
-    skipped_existing: int = 0
-    skipped_forbidden: int = 0
-    fetch_errors: int = 0
-    not_found: int = 0
-
-
 def _under_page_cap(max_pages: int | None, count: int) -> bool:
     return max_pages is None or count < max_pages
 
 
-def saved_urls_for_role(role: str) -> set[str]:
+def saved_urls_for_role(role: str, rows: list[dict] | None = None) -> set[str]:
     """Pages this source already recorded. Other sources' files are not included."""
+    source_rows = iter_manifest_rows() if rows is None else rows
     saved: set[str] = set()
-    for row in iter_manifest_rows():
+    for row in source_rows:
         if row.get("source_role") != role:
             continue
         final_url = normalize_url(row["final_url"])
@@ -500,9 +523,10 @@ def saved_urls_for_role(role: str) -> set[str]:
     return saved
 
 
-def roles_by_url() -> dict[str, str | None]:
+def roles_by_url(rows: list[dict] | None = None) -> dict[str, str | None]:
+    source_rows = iter_manifest_rows() if rows is None else rows
     roles: dict[str, str | None] = {}
-    for row in iter_manifest_rows():
+    for row in source_rows:
         final_url = normalize_url(row["final_url"])
         role = row.get("source_role") or None
         if final_url not in roles or roles[final_url] is None:
@@ -510,11 +534,10 @@ def roles_by_url() -> dict[str, str | None]:
     return roles
 
 
-def apply_pending_roles(pending: dict[str, str]) -> None:
+def apply_pending_roles(rows: list[dict], pending: dict[str, str]) -> None:
     """Fill source_role where it is missing. Never replace a stored role."""
     if not pending:
         return
-    rows = list(iter_manifest_rows())
     changed = False
     for row in rows:
         role = pending.get(normalize_url(row["final_url"]))
@@ -543,87 +566,84 @@ def _note_saved_page(
     return True
 
 
-def _has_missing_role() -> bool:
-    return any(not row.get("source_role") for row in iter_manifest_rows())
-
-
-def assign_reachable_roles(base_url: str, role: str, max_pages: int | None) -> int:
+def assign_reachable_roles(
+        base_url: str,
+        role: str,
+        max_pages: int | None,
+        manifest_rows: list[dict],
+        exclude_patterns: Sequence[str],
+        url_contains: tuple[str, ...],
+) -> int:
     """Record this source's role for on-disk pages it reaches. Does not fetch."""
-    owned = saved_urls_for_role(role)
-    if not _under_page_cap(max_pages, len(owned)) or not _has_missing_role():
+    owned = saved_urls_for_role(role, manifest_rows)
+    if not _under_page_cap(max_pages, len(owned)) or not any(not r.get("source_role") for r in manifest_rows):
         return 0
-    roles = roles_by_url()
+    roles = roles_by_url(manifest_rows)
     pending: dict[str, str] = {}
-    queue: deque[str] = deque([normalize_url(base_url)])
-    seen = {queue[0]}
-    parts = url_contains_for(base_url)
-    while queue and _under_page_cap(max_pages, len(owned)):
-        url = queue.popleft()
-        if not url_in_source(url, parts) or should_skip_link(url) or not html_path_for_url(url).is_file():
-            continue
+
+    def visit(url: str) -> bool:
         if not _note_saved_page(url, role, roles, pending, owned):
-            continue
+            return False
         if len(pending) and len(pending) % 5000 == 0:
             print(f"Recording {role}: {len(pending)}")
-        enqueue_links_from_disk(url, base_url, queue, seen)
-    apply_pending_roles(pending)
+        return True
+
+    _walk_saved_html(
+        base_url,
+        exclude_patterns,
+        url_contains,
+        visit,
+        lambda: _under_page_cap(max_pages, len(owned)),
+    )
+    apply_pending_roles(manifest_rows, pending)
     if pending:
         print(f"Recorded {role} on {len(pending)} saved page(s)")
     return len(pending)
 
 
-def frontier_for_source(base_url: str, saved_urls: set[str]) -> tuple[deque[str], set[str]]:
+def _open_frontier(
+        base_url: str,
+        saved_urls: set[str],
+        exclude_patterns: Sequence[str],
+        url_contains: tuple[str, ...],
+) -> tuple[deque[str], set[str]]:
     loaded = load_crawl_queue_state(base_url)
     if loaded is not None:
         queue, seen = loaded
         print(f"Resumed {base_url}: queue={len(queue)} seen={len(seen)} saved={len(saved_urls)}")
-        return queue, seen
-    if saved_urls:
-        queue, seen = rebuild_queue_from_saved_html(base_url, saved_urls)
+    elif saved_urls:
+        queue, seen = rebuild_queue_from_saved_html(base_url, saved_urls, exclude_patterns, url_contains)
         print(f"Rebuilt {base_url} from {len(saved_urls)} saved pages: queue={len(queue)}")
-        return queue, seen
-    print(f"Starting fresh crawl from {base_url}")
-    return deque([base_url]), {base_url}
-
-
-def _open_frontier(base_url: str, saved_urls: set[str]) -> tuple[deque[str], set[str]]:
-    queue, seen = frontier_for_source(base_url, saved_urls)
-    removed = purge_excluded_urls(queue, seen)
+    else:
+        print(f"Starting fresh crawl from {base_url}")
+        queue, seen = deque([base_url]), {base_url}
+    removed = purge_excluded_urls(queue, seen, exclude_patterns)
     if removed:
         print(f"Purged {removed} excluded URL(s) from queue on startup")
         save_crawl_queue_state(base_url, queue, seen)
     return queue, seen
 
 
-def _persist_queue(base_url: str, queue: deque[str], seen: set[str], loop_iterations: int) -> None:
-    if cfg.CRAWL_STATE_SAVE_EVERY <= 0:
+def _persist_queue(state: CrawlState, loop_iterations: int) -> None:
+    if cfg.CRAWL_STATE_SAVE_EVERY <= 0 or loop_iterations % cfg.CRAWL_STATE_SAVE_EVERY != 0:
         return
-    if loop_iterations % cfg.CRAWL_STATE_SAVE_EVERY != 0:
-        return
-    save_crawl_queue_state(base_url, queue, seen)
+    save_crawl_queue_state(state.base_url, state.queue, state.seen)
 
 
-def _remember_existing(
-        url: str,
-        role: str,
-        roles: dict[str, str | None],
-        pending: dict[str, str],
-        saved_urls: set[str],
-        base_url: str,
-        queue: deque[str],
-        seen: set[str],
-) -> None:
-    if _note_saved_page(url, role, roles, pending, saved_urls):
-        enqueue_links_from_disk(url, base_url, queue, seen)
+def _remember_existing(url: str, state: CrawlState) -> None:
+    if _note_saved_page(url, state.source_role, state.roles, state.pending, state.saved_urls):
+        _enqueue_saved_links(
+            url, state.base_url, state.queue, state.seen, state.exclude_patterns, state.url_contains
+        )
 
 
-def _final_is_new(url: str, final_url: str, base_url: str, forbidden: set[str]) -> bool:
+def _final_is_new(url: str, final_url: str, state: CrawlState) -> bool:
     if final_url == url:
         return True
     return (
-            is_same_site(final_url, base_url)
-            and not should_skip_link(final_url)
-            and final_url not in forbidden
+            is_same_site(final_url, state.base_url)
+            and not should_skip_link(final_url, state.exclude_patterns)
+            and final_url not in state.forbidden
             and not html_path_for_url(final_url).is_file()
     )
 
@@ -633,177 +653,176 @@ def _store_new_page(
         final_url: str,
         html_bytes: bytes,
         soup: BeautifulSoup,
-        source_role: str,
-        base_url: str,
-        queue: deque[str],
-        seen: set[str],
-        saved_urls: set[str],
-        stats: CrawlStats,
-        roles: dict[str, str | None],
-        forbidden: set[str],
+        state: CrawlState,
 ) -> None:
     path = write_html(final_url, html_bytes)
-    append_manifest(
-        {
-            "url": url,
-            "final_url": final_url,
-            "file": path.name,
-            "storage_key": url_to_storage_key(final_url),
-            "size_bytes": len(html_bytes),
-            "fetched_at": datetime.now(UTC).isoformat(),
-            "source_role": source_role,
-        }
-    )
-    saved_urls.add(final_url)
-    roles[final_url] = source_role
-    stats.saved += 1
-    seen.add(final_url)
-    print(f"[{len(queue)}] {final_url} -> {path.name} ({len(html_bytes)} bytes)")
-    for link in extract_links(soup, final_url, base_url):
-        if link not in seen and link not in forbidden:
-            seen.add(link)
-            queue.append(link)
+    record = {
+        "url": url,
+        "final_url": final_url,
+        "file": path.name,
+        "storage_key": url_to_storage_key(final_url),
+        "size_bytes": len(html_bytes),
+        "fetched_at": datetime.now(UTC).isoformat(),
+        "source_role": state.source_role,
+    }
+    append_manifest(record)
+    state.manifest_rows.append(record)
+    state.saved_urls.add(final_url)
+    state.roles[final_url] = state.source_role
+    state.stats.saved += 1
+    state.seen.add(final_url)
+    print(f"[{len(state.queue)}] {final_url} -> {path.name} ({len(html_bytes)} bytes)")
+    for link in extract_links(soup, final_url, state.base_url, state.exclude_patterns):
+        if link not in state.seen and link not in state.forbidden:
+            state.seen.add(link)
+            state.queue.append(link)
 
 
-def _fetch_and_save(
-        url: str,
-        base_url: str,
-        source_role: str,
-        queue: deque[str],
-        seen: set[str],
-        saved_urls: set[str],
-        stats: CrawlStats,
-        roles: dict[str, str | None],
-        pending: dict[str, str],
-        rate_state: RateLimitState,
-        forbidden: set[str],
-) -> None:
+def _fetch_and_save(url: str, state: CrawlState) -> None:
     started = time.monotonic()
-    result = fetch_page_bytes(url, rate_state)
+    result = fetch_page_bytes(url, state.rate_state)
     if result.status is FetchStatus.FORBIDDEN:
-        record_forbidden_url(url, forbidden)
-        stats.skipped_forbidden += 1
-        seen.add(url)
-        pace_after_page(started)
-        return
-    if result.status is not FetchStatus.OK or result.html is None or result.final_url is None:
-        stats.fetch_errors += 1
-        pace_after_page(started)
-        return
-    final_url = normalize_url(result.final_url)
-    if not _final_is_new(url, final_url, base_url, forbidden):
+        record_forbidden_url(url, state.forbidden)
+        state.stats.skipped_forbidden += 1
+        state.seen.add(url)
+    elif result.status is not FetchStatus.OK or result.html is None or result.final_url is None:
+        state.stats.fetch_errors += 1
+    else:
+        _handle_fetched_ok(url, normalize_url(result.final_url), result.html, state)
+    pace_after_page(started, state.min_request_interval_s)
+
+
+def _handle_fetched_ok(url: str, final_url: str, html_bytes: bytes, state: CrawlState) -> None:
+    if not _final_is_new(url, final_url, state):
         if html_path_for_url(final_url).is_file():
-            _note_saved_page(final_url, source_role, roles, pending, saved_urls)
-        pace_after_page(started)
+            _note_saved_page(final_url, state.source_role, state.roles, state.pending, state.saved_urls)
         return
     if html_path_for_url(final_url).is_file():
-        stats.skipped_existing += 1
-        _remember_existing(final_url, source_role, roles, pending, saved_urls, base_url, queue, seen)
-        pace_after_page(started)
+        state.stats.skipped_existing += 1
+        _remember_existing(final_url, state)
         return
-    soup = BeautifulSoup(result.html, "html.parser")
+    soup = BeautifulSoup(html_bytes, "html.parser")
     if is_not_found_page(soup):
-        record_forbidden_url(final_url, forbidden)
-        stats.not_found += 1
-        stats.skipped_forbidden += 1
-        seen.add(final_url)
-        pace_after_page(started)
+        record_forbidden_url(final_url, state.forbidden)
+        state.stats.not_found += 1
+        state.stats.skipped_forbidden += 1
+        state.seen.add(final_url)
         return
-    _store_new_page(
-        url, final_url, result.html, soup, source_role, base_url,
-        queue, seen, saved_urls, stats, roles, forbidden,
-    )
-    pace_after_page(started)
+    _store_new_page(url, final_url, html_bytes, soup, state)
 
 
-def _crawl_frontier(
-        base_url: str,
-        source_role: str,
-        max_pages: int | None,
-        queue: deque[str],
-        seen: set[str],
-        saved_urls: set[str],
-        stats: CrawlStats,
-        roles: dict[str, str | None],
-        pending: dict[str, str],
-        rate_state: RateLimitState,
-        forbidden: set[str],
-) -> None:
+def _crawl_frontier(state: CrawlState) -> None:
     loop_iterations = 0
-    parts = url_contains_for(base_url)
-    while queue and _under_page_cap(max_pages, len(saved_urls)):
+    while state.queue and _under_page_cap(state.max_pages, len(state.saved_urls)):
         loop_iterations += 1
-        url = normalize_url(queue.popleft())
-        if not url_in_source(url, parts):
+        url = normalize_url(state.queue.popleft())
+        if not url_in_source(url, state.url_contains):
             continue
-        if url in forbidden:
-            stats.skipped_forbidden += 1
-            _persist_queue(base_url, queue, seen, loop_iterations)
-            continue
-        if should_skip_link(url):
-            seen.add(url)
-            _persist_queue(base_url, queue, seen, loop_iterations)
-            continue
-        if html_path_for_url(url).is_file():
-            stats.skipped_existing += 1
-            _remember_existing(url, source_role, roles, pending, saved_urls, base_url, queue, seen)
-            _persist_queue(base_url, queue, seen, loop_iterations)
-            continue
-        _fetch_and_save(
-            url, base_url, source_role, queue, seen, saved_urls, stats,
-            roles, pending, rate_state, forbidden,
-        )
-        _persist_queue(base_url, queue, seen, loop_iterations)
+        if url in state.forbidden:
+            state.stats.skipped_forbidden += 1
+        elif should_skip_link(url, state.exclude_patterns):
+            state.seen.add(url)
+        elif html_path_for_url(url).is_file():
+            state.stats.skipped_existing += 1
+            _remember_existing(url, state)
+        else:
+            _fetch_and_save(url, state)
+        _persist_queue(state, loop_iterations)
+
+
+def _primary_role(sources: Sequence[CrawlSourceSettings]) -> str:
+    return next(source.role for source in sources if source.role == "primary")
 
 
 def crawl_and_save(
         base_url: str,
-        source_role: str = cfg.PRIMARY_ROLE,
+        source_role: str | None = None,
         max_pages: int | None = None,
+        *,
+        settings: Settings | None = None,
+        manifest_rows: list[dict] | None = None,
 ) -> CrawlStats:
     """BFS one seed. This source's queue and saved pages stay separate."""
+    settings = settings or load_settings()
+    rows = list(iter_manifest_rows()) if manifest_rows is None else manifest_rows
+    role = source_role or _primary_role(settings.crawl.sources)
     base_url = normalize_url(base_url)
+    exclude_patterns = tuple(settings.crawl.exclude_patterns)
+    url_contains = url_contains_for(base_url, settings.crawl.sources)
     stats = CrawlStats()
-    assign_reachable_roles(base_url, source_role, max_pages)
-    saved_urls = saved_urls_for_role(source_role)
+    assign_reachable_roles(base_url, role, max_pages, rows, exclude_patterns, url_contains)
+    saved_urls = saved_urls_for_role(role, rows)
     if not _under_page_cap(max_pages, len(saved_urls)):
-        print(f"{base_url} has {len(saved_urls)} {source_role} pages; not fetching more")
+        print(f"{base_url} has {len(saved_urls)} {role} pages; not fetching more")
         return stats
-    queue, seen = _open_frontier(base_url, saved_urls)
-    forbidden = load_forbidden_urls()
-    if base_url not in seen and base_url not in forbidden and not html_path_for_url(base_url).is_file():
-        seen.add(base_url)
-        queue.appendleft(base_url)
-    roles = roles_by_url()
-    pending: dict[str, str] = {}
+    state = _build_crawl_state(base_url, role, max_pages, url_contains, exclude_patterns, settings, saved_urls, stats,
+                               rows)
     try:
-        _crawl_frontier(
-            base_url, source_role, max_pages, queue, seen, saved_urls, stats,
-            roles, pending, RateLimitState(), forbidden,
-        )
+        _crawl_frontier(state)
     finally:
-        apply_pending_roles(pending)
-        if queue:
-            save_crawl_queue_state(base_url, queue, seen)
+        apply_pending_roles(rows, state.pending)
+        if state.queue:
+            save_crawl_queue_state(base_url, state.queue, state.seen)
         else:
             clear_crawl_queue_state(base_url)
     print(
         f"\nDone. saved={stats.saved} skipped_existing={stats.skipped_existing} "
         f"skipped_forbidden={stats.skipped_forbidden} errors={stats.fetch_errors} "
-        f"not_found={stats.not_found} queue_left={len(queue)}"
+        f"not_found={stats.not_found} queue_left={len(state.queue)}"
     )
     return stats
 
 
-def write_url_catalog_from_manifest(base_url_key: str, source_role: str) -> Path:
+def _build_crawl_state(
+        base_url: str,
+        role: str,
+        max_pages: int | None,
+        url_contains: tuple[str, ...],
+        exclude_patterns: tuple[str, ...],
+        settings: Settings,
+        saved_urls: set[str],
+        stats: CrawlStats,
+        rows: list[dict],
+) -> CrawlState:
+    queue, seen = _open_frontier(base_url, saved_urls, exclude_patterns, url_contains)
+    forbidden = load_forbidden_urls()
+    if base_url not in seen and base_url not in forbidden and not html_path_for_url(base_url).is_file():
+        seen.add(base_url)
+        queue.appendleft(base_url)
+    return CrawlState(
+        base_url=base_url,
+        source_role=role,
+        max_pages=max_pages,
+        url_contains=url_contains,
+        exclude_patterns=exclude_patterns,
+        min_request_interval_s=1 / settings.crawl.rate_per_host_rps,
+        queue=queue,
+        seen=seen,
+        saved_urls=saved_urls,
+        roles=roles_by_url(rows),
+        pending={},
+        forbidden=forbidden,
+        stats=stats,
+        rate_state=RateLimitState(),
+        manifest_rows=rows,
+    )
+
+
+def write_url_catalog_from_manifest(
+        base_url_key: str,
+        source_role: str,
+        exclude_patterns: Sequence[str],
+        manifest_rows: list[dict] | None = None,
+) -> Path:
     """Catalog the pages this source recorded, not every URL in the manifest."""
+    rows = iter_manifest_rows() if manifest_rows is None else manifest_rows
     urls: list[str] = []
     seen: set[str] = set()
-    for row in iter_manifest_rows():
+    for row in rows:
         if row.get("source_role") != source_role:
             continue
         final = normalize_url(row["final_url"])
-        if should_skip_link(final) or final in seen:
+        if should_skip_link(final, exclude_patterns) or final in seen:
             continue
         seen.add(final)
         urls.append(final)
@@ -818,44 +837,58 @@ def write_url_catalog_from_manifest(base_url_key: str, source_role: str) -> Path
     return cfg.URL_CATALOG_PATH
 
 
-def sources_in_crawl_order() -> list[cfg.CrawlSource]:
+def sources_in_crawl_order(sources: Sequence[CrawlSourceSettings]) -> list[CrawlSourceSettings]:
     """Capped sources record their pages before an uncapped crawl claims the rest."""
-    return sorted(cfg.SOURCES, key=lambda source: source.max_pages is None)
+    return sorted(sources, key=lambda source: source.max_pages is None)
 
 
-def _select_capped_pages(base_url: str, max_pages: int) -> list[str]:
+def _select_capped_pages(
+        base_url: str,
+        max_pages: int,
+        exclude_patterns: Sequence[str],
+        url_contains: tuple[str, ...],
+) -> list[str]:
     """On-disk pages this seed counts, walking only links that belong to the source."""
     chosen: list[str] = []
-    queue: deque[str] = deque([normalize_url(base_url)])
-    seen = {queue[0]}
-    parts = url_contains_for(base_url)
-    while queue and len(chosen) < max_pages:
-        url = queue.popleft()
-        if not url_in_source(url, parts) or should_skip_link(url):
-            continue
-        if not html_path_for_url(url).is_file():
-            continue
+
+    def visit(url: str) -> bool:
         chosen.append(url)
-        enqueue_links_from_disk(url, base_url, queue, seen)
+        return True
+
+    _walk_saved_html(base_url, exclude_patterns, url_contains, visit, lambda: len(chosen) < max_pages)
     return chosen
 
 
-def correct_capped_roles() -> None:
+def correct_capped_roles(
+        manifest_rows: list[dict],
+        sources: Sequence[CrawlSourceSettings],
+        exclude_patterns: Sequence[str],
+) -> None:
     """Give each capped source the pages it counts. Leave its other labels primary."""
     chosen: dict[str, set[str]] = {}
-    for source in cfg.SOURCES:
+    for source in sources:
         if source.max_pages is None or not source.url_contains:
             continue
         pages: set[str] = set()
         for seed in source.seeds:
-            for url in _select_capped_pages(normalize_url(seed), source.max_pages):
+            seed_url = normalize_url(seed)
+            for url in _select_capped_pages(seed_url, source.max_pages, exclude_patterns, tuple(source.url_contains)):
                 pages.add(url)
                 if len(pages) >= source.max_pages:
                     break
         chosen[source.role] = pages
     if not chosen:
         return
-    rows = list(iter_manifest_rows())
+    primary = _primary_role(sources)
+    if _relabel_capped_rows(manifest_rows, chosen, primary):
+        write_manifest_rows(manifest_rows)
+
+
+def _relabel_capped_rows(
+        rows: list[dict],
+        chosen: dict[str, set[str]],
+        primary_role: str,
+) -> bool:
     changed = False
     for row in rows:
         final_url = normalize_url(row["final_url"])
@@ -865,20 +898,31 @@ def correct_capped_roles() -> None:
                 row["source_role"] = source_role
                 changed = True
             elif role == source_role and final_url not in pages:
-                row["source_role"] = cfg.PRIMARY_ROLE
+                row["source_role"] = primary_role
                 changed = True
-    if changed:
-        write_manifest_rows(rows)
+    return changed
 
 
-def run_snapshot() -> Path:
+def run_snapshot(settings: Settings | None = None) -> Path:
+    settings = settings or load_settings()
     cfg.SNAPSHOT_DIR.mkdir(parents=True, exist_ok=True)
-    record_snapshot()
-    reconcile_manifest()
-    correct_capped_roles()
-    for source in sources_in_crawl_order():
+    record_snapshot(settings)
+    manifest_rows = reconcile_manifest(list(iter_manifest_rows()), settings.crawl.exclude_patterns)
+    correct_capped_roles(manifest_rows, settings.crawl.sources, settings.crawl.exclude_patterns)
+    for source in sources_in_crawl_order(settings.crawl.sources):
         for seed in source.seeds:
-            crawl_and_save(seed, source_role=source.role, max_pages=source.max_pages)
-            if cfg.WRITE_URL_CATALOG and cfg.MANIFEST_PATH.is_file():
-                write_url_catalog_from_manifest(normalize_url(seed), source.role)
+            crawl_and_save(
+                seed,
+                source_role=source.role,
+                max_pages=source.max_pages,
+                settings=settings,
+                manifest_rows=manifest_rows,
+            )
+            if cfg.WRITE_URL_CATALOG and manifest_rows:
+                write_url_catalog_from_manifest(
+                    normalize_url(seed),
+                    source.role,
+                    settings.crawl.exclude_patterns,
+                    manifest_rows,
+                )
     return cfg.MANIFEST_PATH

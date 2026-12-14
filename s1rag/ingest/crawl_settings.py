@@ -1,12 +1,6 @@
-"""Snapshot crawl configuration — edit config.yaml, not CLI flags."""
+"""Static snapshot crawl paths and HTTP constants. Dynamic policy lives in Settings.crawl."""
 
-from dataclasses import dataclass
 from pathlib import Path
-
-from s1rag.config import load_settings
-
-_SETTINGS = load_settings()
-_CRAWL = _SETTINGS.crawl
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[1]
 
@@ -20,34 +14,6 @@ URL_CATALOG_PATH = PACKAGE_ROOT / "data" / "urls.json"
 
 # Persist BFS queue + seen to disk every N loop iterations (and on exit).
 CRAWL_STATE_SAVE_EVERY = 25
-
-SNAPSHOT_DATE = _CRAWL.snapshot_date
-EXCLUDE_PATTERNS = tuple(_CRAWL.exclude_patterns)
-# Seconds between requests: 1 / rate_per_host_rps (5 rps is a 0.2s wait).
-MIN_REQUEST_INTERVAL_S = 1 / _CRAWL.rate_per_host_rps
-QDRANT_PATH = _SETTINGS.store.qdrant_path
-
-
-@dataclass(frozen=True)
-class CrawlSource:
-    name: str
-    seeds: tuple[str, ...]
-    role: str
-    max_pages: int | None
-    url_contains: tuple[str, ...] = ()
-
-
-SOURCES = tuple(
-    CrawlSource(
-        source.name,
-        tuple(source.seeds),
-        source.role,
-        source.max_pages,
-        tuple(source.url_contains),
-    )
-    for source in _CRAWL.sources
-)
-PRIMARY_ROLE = next(source.role for source in SOURCES if source.role == "primary")
 
 # Written from the manifest when each seed finishes.
 WRITE_URL_CATALOG = True

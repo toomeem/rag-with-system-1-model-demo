@@ -13,6 +13,7 @@ from litellm.types.decisions import OpenAIChoiceAnswer, OpenAIDecisionResponse, 
 from pydantic import BaseModel
 
 from s1rag.config import ModelSpec, Settings
+from s1rag.llm.retry import retry_with_backoff
 
 _Schema = TypeVar("_Schema", bound=BaseModel)
 # A yes/no answer from S1 counts as yes at this probability or above. One threshold for every task, not tuned.
@@ -194,22 +195,23 @@ def _request_decision(
         questions: list[dict[str, object]],
 ) -> OpenAIDecisionResponse:
     defaults = settings.models.defaults
-    attempt = 0
-    while True:
-        try:
-            response = litellm.decisions(
-                model=f"{spec.provider}/{spec.model}",
-                input=input_text,
-                questions=questions,
-                api_key=settings.api_key(spec.provider),
-                timeout=defaults.timeout_s,
-            )
-        except _TRANSIENT_ERRORS:
-            if attempt >= defaults.max_retries:
-                raise
-        else:
-            if not isinstance(response, OpenAIDecisionResponse):
-                raise RuntimeError(f"{spec.model} answered in the System One format, not the one asked for")
-            return response
-        time.sleep(_RETRY_BASE_S * 2 ** attempt)
-        attempt += 1
+
+    def call() -> OpenAIDecisionResponse:
+        response = litellm.decisions(
+            model=f"{spec.provider}/{spec.model}",
+            input=input_text,
+            questions=questions,
+            api_key=settings.api_key(spec.provider),
+            timeout=defaults.timeout_s,
+        )
+        if not isinstance(response, OpenAIDecisionResponse):
+            raise RuntimeError(f"{spec.model} answered in the System One format, not the one asked for")
+        return response
+
+    return retry_with_backoff(
+        call,
+        max_retries=defaults.max_retries,
+        base_delay_s=_RETRY_BASE_S,
+        should_retry=lambda exc: isinstance(exc, _TRANSIENT_ERRORS),
+        sleep=time.sleep,
+    )

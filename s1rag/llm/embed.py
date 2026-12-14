@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import threading
 import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -69,16 +70,25 @@ def embed_texts(
     return vectors, EmbeddingUsage(model=model, requests=requests, tokens=tokens)
 
 
-@dataclass
 class _Pace:
-    gap_s: float = 0.0
+    """Thread-safe shared backoff gap across concurrent embedding workers."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._gap_s = 0.0
 
     def wait(self) -> None:
-        if self.gap_s <= 0:
+        with self._lock:
+            gap = self._gap_s
+        if gap <= 0:
             return
-        if self.gap_s >= 1:
-            print(f"embedding rate limit; waiting {self.gap_s:.1f}s", flush=True)
-        time.sleep(self.gap_s)
+        if gap >= 1:
+            print(f"embedding rate limit; waiting {gap:.1f}s", flush=True)
+        time.sleep(gap)
+
+    def set_gap(self, gap_s: float) -> None:
+        with self._lock:
+            self._gap_s = gap_s
 
 
 _PACE = _Pace()
@@ -105,12 +115,12 @@ def _embed_with_retries(
             if _is_rate_limit(exc):
                 if limit_attempt >= _RATE_LIMIT_ATTEMPTS:
                     raise
-                _PACE.gap_s = _rate_limit_delay(exc, limit_attempt)
+                _PACE.set_gap(_rate_limit_delay(exc, limit_attempt))
                 limit_attempt += 1
                 continue
             if not _is_transient(exc) or attempt >= max_retries:
                 raise
-            _PACE.gap_s = min(60.0, 5.0 * (2 ** attempt))
+            _PACE.set_gap(min(60.0, 5.0 * (2 ** attempt)))
             attempt += 1
 
 

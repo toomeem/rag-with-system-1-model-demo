@@ -40,6 +40,123 @@ if TYPE_CHECKING:
 
 _Schema = TypeVar("_Schema", bound=BaseModel)
 _LOCK = threading.Lock()
+_INITIALIZED_INODES: dict[Path, int] = {}
+
+
+@dataclass(frozen=True)
+class _TableSpec:
+    name: str
+    key_cols: tuple[str, ...]
+    value_cols: tuple[str, ...]
+    ddl: str
+
+
+_COMPLETIONS_TABLE = _TableSpec(
+    name="completions",
+    key_cols=("provider", "model", "prompt_version", "temperature", "reasoning_effort", "schema_hash", "input_hash"),
+    value_cols=("text", "input_tokens", "output_tokens", "cost_usd", "latency_s"),
+    ddl="""
+        CREATE TABLE IF NOT EXISTS completions
+        (
+            provider         TEXT    NOT NULL,
+            model            TEXT    NOT NULL,
+            prompt_version   TEXT    NOT NULL,
+            temperature      REAL    NOT NULL,
+            reasoning_effort TEXT    NOT NULL,
+            schema_hash      TEXT    NOT NULL,
+            input_hash       TEXT    NOT NULL,
+            text             TEXT    NOT NULL,
+            input_tokens     INTEGER NOT NULL,
+            output_tokens    INTEGER NOT NULL,
+            cost_usd         REAL    NOT NULL,
+            latency_s        REAL    NOT NULL,
+            PRIMARY KEY (provider, model, prompt_version, temperature, reasoning_effort, schema_hash, input_hash)
+        )
+        """,
+)
+
+_DECISIONS_TABLE = _TableSpec(
+    name="decisions",
+    key_cols=("provider", "model", "prompt_version", "questions_hash", "input_hash"),
+    value_cols=("answers", "input_tokens", "output_tokens", "cost_usd", "latency_s"),
+    ddl="""
+        CREATE TABLE IF NOT EXISTS decisions
+        (
+            provider       TEXT    NOT NULL,
+            model          TEXT    NOT NULL,
+            prompt_version TEXT    NOT NULL,
+            questions_hash TEXT    NOT NULL,
+            input_hash     TEXT    NOT NULL,
+            answers        TEXT    NOT NULL,
+            input_tokens   INTEGER NOT NULL,
+            output_tokens  INTEGER NOT NULL,
+            cost_usd       REAL    NOT NULL,
+            latency_s      REAL    NOT NULL,
+            PRIMARY KEY (provider, model, prompt_version, questions_hash, input_hash)
+        )
+        """,
+)
+
+_RERANKS_TABLE = _TableSpec(
+    name="reranks",
+    key_cols=("model", "top_n", "input_hash"),
+    value_cols=("body", "latency_s"),
+    ddl="""
+        CREATE TABLE IF NOT EXISTS reranks
+        (
+            model      TEXT    NOT NULL,
+            top_n      INTEGER NOT NULL,
+            input_hash TEXT    NOT NULL,
+            body       TEXT    NOT NULL,
+            latency_s  REAL    NOT NULL,
+            PRIMARY KEY (model, top_n, input_hash)
+        )
+        """,
+)
+
+_SAMPLES_TABLE = _TableSpec(
+    name="samples",
+    key_cols=("provider", "model", "prompt_version", "temperature", "reasoning_effort", "input_hash", "sample"),
+    value_cols=("text", "input_tokens", "output_tokens", "cost_usd", "latency_s"),
+    ddl="""
+        CREATE TABLE IF NOT EXISTS samples
+        (
+            provider         TEXT    NOT NULL,
+            model            TEXT    NOT NULL,
+            prompt_version   TEXT    NOT NULL,
+            temperature      REAL    NOT NULL,
+            reasoning_effort TEXT    NOT NULL,
+            input_hash       TEXT    NOT NULL,
+            sample           INTEGER NOT NULL,
+            text             TEXT    NOT NULL,
+            input_tokens     INTEGER NOT NULL,
+            output_tokens    INTEGER NOT NULL,
+            cost_usd         REAL    NOT NULL,
+            latency_s        REAL    NOT NULL,
+            PRIMARY KEY (provider, model, prompt_version, temperature, reasoning_effort, input_hash, sample)
+        )
+        """,
+)
+
+_EMBEDDINGS_TABLE = _TableSpec(
+    name="query_embeddings",
+    key_cols=("model", "dimensions", "text_hash"),
+    value_cols=("vector", "tokens", "latency_s"),
+    ddl="""
+        CREATE TABLE IF NOT EXISTS query_embeddings
+        (
+            model      TEXT    NOT NULL,
+            dimensions INTEGER NOT NULL,
+            text_hash  TEXT    NOT NULL,
+            vector     BLOB    NOT NULL,
+            tokens     INTEGER NOT NULL,
+            latency_s  REAL    NOT NULL,
+            PRIMARY KEY (model, dimensions, text_hash)
+        )
+        """,
+)
+
+_ALL_TABLES = (_COMPLETIONS_TABLE, _DECISIONS_TABLE, _RERANKS_TABLE, _SAMPLES_TABLE, _EMBEDDINGS_TABLE)
 
 
 @dataclass(frozen=True)
@@ -53,6 +170,58 @@ class CacheKey:
     # A changed response schema must miss, or a stored reply could fail validation or be silently stale.
     schema_hash: str
     input_hash: str
+
+
+@dataclass(frozen=True)
+class DecisionKey:
+    provider: str
+    model: str
+    prompt_version: str
+    # Rendered questions, so a changed question or option misses.
+    questions_hash: str
+    input_hash: str
+
+
+@dataclass(frozen=True)
+class RerankKey:
+    model: str
+    top_n: int
+    # The query and every candidate text in order, so a different candidate list misses.
+    input_hash: str
+
+
+@dataclass(frozen=True)
+class StoredRerank:
+    body: dict[str, object]
+    latency_s: float
+
+
+@dataclass(frozen=True)
+class SampleKey:
+    provider: str
+    model: str
+    prompt_version: str
+    temperature: float
+    reasoning_effort: str
+    input_hash: str
+    # The run's repeat number. Repeats of one request are separate draws, so each has its own entry.
+    sample: int
+
+
+@dataclass(frozen=True)
+class EmbeddingKey:
+    model: str
+    dimensions: int
+    text_hash: str
+
+
+@dataclass(frozen=True)
+class QueryEmbedding:
+    vector: list[float]
+    # A cached embedding reports the first call's tokens and latency, like the other caches.
+    usage: EmbeddingUsage
+    latency_s: float
+    cached: bool
 
 
 def input_hash(messages: list[dict[str, str]]) -> str:
@@ -83,64 +252,6 @@ def cache_key(
     )
 
 
-def read_cached_completion(path: Path, key: CacheKey) -> Completion | None:
-    """The stored completion, or None. Never creates the cache file."""
-    if not path.exists():
-        return None
-    with _LOCK, _open_read_only(path) as connection:
-        row = connection.execute(
-            """
-            SELECT text, input_tokens, output_tokens, cost_usd, latency_s
-            FROM completions
-            WHERE provider = ?
-              AND model = ?
-              AND prompt_version = ?
-              AND temperature = ?
-              AND reasoning_effort = ?
-              AND schema_hash = ?
-              AND input_hash = ?
-            """,
-            astuple(key),
-        ).fetchone()
-    if row is None:
-        return None
-    text, input_tokens, output_tokens, cost_usd, latency_s = row
-    # The first call's cost and latency are replayed so an arm's reported numbers do not depend on
-    # which arm ran first or on the cache state. The provider is not billed again.
-    return Completion(text, key.model, input_tokens, output_tokens, cost_usd, latency_s, cached=True)
-
-
-def store_completion(path: Path, key: CacheKey, completion: Completion) -> None:
-    """Remember one provider reply, creating the cache if needed. An already stored key keeps its reply."""
-    with _LOCK, _open_creating_tables(path) as connection:
-        connection.execute(
-            """
-            INSERT OR IGNORE INTO completions
-            (provider, model, prompt_version, temperature, reasoning_effort, schema_hash, input_hash,
-             text, input_tokens, output_tokens, cost_usd, latency_s)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                *astuple(key),
-                completion.text,
-                completion.input_tokens,
-                completion.output_tokens,
-                completion.cost_usd,
-                completion.latency_s,
-            ),
-        )
-
-
-@dataclass(frozen=True)
-class DecisionKey:
-    provider: str
-    model: str
-    prompt_version: str
-    # Rendered questions, so a changed question or option misses.
-    questions_hash: str
-    input_hash: str
-
-
 def decision_key(
         spec: ModelSpec,
         prompt_version: str,
@@ -156,54 +267,138 @@ def decision_key(
     )
 
 
+def rerank_key(model: str, top_n: int, query: str, documents: list[str]) -> RerankKey:
+    payload = json.dumps({"query": query, "documents": documents}, ensure_ascii=False, separators=(",", ":"))
+    return RerankKey(model=model, top_n=top_n, input_hash=_sha256(payload))
+
+
+def sample_key(
+        settings: Settings,
+        spec: ModelSpec,
+        prompt_version: str,
+        messages: list[dict[str, str]],
+        sample: int,
+) -> SampleKey:
+    return SampleKey(
+        provider=spec.provider,
+        model=spec.model,
+        prompt_version=prompt_version,
+        temperature=temperature_for(settings, spec),
+        reasoning_effort=spec.reasoning_effort or "",
+        input_hash=input_hash(messages),
+        sample=sample,
+    )
+
+
+def embedding_key(model: str, text: str) -> EmbeddingKey:
+    return EmbeddingKey(model=model, dimensions=DENSE_DIMENSIONS, text_hash=_sha256(text))
+
+
+def read_cached_completion(path: Path, key: CacheKey) -> Completion | None:
+    """The stored completion, or None. Never creates the cache file."""
+    row = _read_row(path, _COMPLETIONS_TABLE, key)
+    if row is None:
+        return None
+    text, input_tokens, output_tokens, cost_usd, latency_s = row
+    # The first call's cost and latency are replayed so an arm's reported numbers do not depend on
+    # which arm ran first or on the cache state. The provider is not billed again.
+    return Completion(text, key.model, input_tokens, output_tokens, cost_usd, latency_s, cached=True)
+
+
+def store_completion(path: Path, key: CacheKey, completion: Completion) -> None:
+    """Remember one provider reply, creating the cache if needed. An already stored key keeps its reply."""
+    _store_row(
+        path,
+        _COMPLETIONS_TABLE,
+        key,
+        (completion.text, completion.input_tokens, completion.output_tokens, completion.cost_usd, completion.latency_s),
+    )
+
+
 def read_cached_decision(path: Path, key: DecisionKey) -> Decision | None:
     """The stored decision, or None. Never creates the cache file."""
-    if not path.exists():
-        return None
-    with _LOCK, _open_read_only(path) as connection:
-        if not _has_table(connection, "decisions"):
-            return None
-        row = connection.execute(
-            """
-            SELECT answers, input_tokens, output_tokens, cost_usd, latency_s
-            FROM decisions
-            WHERE provider = ?
-              AND model = ?
-              AND prompt_version = ?
-              AND questions_hash = ?
-              AND input_hash = ?
-            """,
-            astuple(key),
-        ).fetchone()
+    row = _read_row(path, _DECISIONS_TABLE, key)
     if row is None:
         return None
     answers, input_tokens, output_tokens, cost_usd, latency_s = row
-    # As with completions, the first call's cost and latency are replayed.
     return Decision(
-        DecisionAnswers.model_validate_json(answers), key.model, input_tokens, output_tokens, cost_usd, latency_s,
+        DecisionAnswers.model_validate_json(answers),
+        key.model,
+        input_tokens,
+        output_tokens,
+        cost_usd,
+        latency_s,
         cached=True,
     )
 
 
 def store_decision(path: Path, key: DecisionKey, decision: Decision) -> None:
     """Remember one decision, creating the cache if needed. An already stored key keeps its decision."""
-    with _LOCK, _open_creating_tables(path) as connection:
-        connection.execute(
-            """
-            INSERT OR IGNORE INTO decisions
-            (provider, model, prompt_version, questions_hash, input_hash,
-             answers, input_tokens, output_tokens, cost_usd, latency_s)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                *astuple(key),
-                decision.answers.model_dump_json(),
-                decision.input_tokens,
-                decision.output_tokens,
-                decision.cost_usd,
-                decision.latency_s,
-            ),
-        )
+    _store_row(
+        path,
+        _DECISIONS_TABLE,
+        key,
+        (
+            decision.answers.model_dump_json(),
+            decision.input_tokens,
+            decision.output_tokens,
+            decision.cost_usd,
+            decision.latency_s,
+        ),
+    )
+
+
+def read_cached_rerank(path: Path, key: RerankKey) -> StoredRerank | None:
+    """The stored response body and first-call latency, or None. Never creates the cache file."""
+    row = _read_row(path, _RERANKS_TABLE, key)
+    if row is None:
+        return None
+    body, latency_s = row
+    return StoredRerank(body=json.loads(body), latency_s=latency_s)
+
+
+def store_rerank(path: Path, key: RerankKey, body: dict[str, object], latency_s: float) -> None:
+    """Remember one rerank response, creating the cache if needed. An already stored key keeps its response."""
+    _store_row(path, _RERANKS_TABLE, key, (json.dumps(body, ensure_ascii=False), latency_s))
+
+
+def read_cached_sample(path: Path, key: SampleKey) -> Completion | None:
+    """The stored reply for this request and repeat, or None. Never creates the cache file."""
+    row = _read_row(path, _SAMPLES_TABLE, key)
+    if row is None:
+        return None
+    text, input_tokens, output_tokens, cost_usd, latency_s = row
+    return Completion(text, key.model, input_tokens, output_tokens, cost_usd, latency_s, cached=True)
+
+
+def store_sample(path: Path, key: SampleKey, completion: Completion) -> None:
+    """Remember one generator reply, creating the cache if needed. An already stored key keeps its reply."""
+    _store_row(
+        path,
+        _SAMPLES_TABLE,
+        key,
+        (completion.text, completion.input_tokens, completion.output_tokens, completion.cost_usd, completion.latency_s),
+    )
+
+
+def read_cached_embedding(path: Path, key: EmbeddingKey) -> QueryEmbedding | None:
+    """The stored vector with the first call's tokens and latency, or None. Never creates the cache file."""
+    row = _read_row(path, _EMBEDDINGS_TABLE, key)
+    if row is None:
+        return None
+    vector, tokens, latency_s = row
+    usage = EmbeddingUsage(model=key.model, requests=1, tokens=tokens)
+    return QueryEmbedding(vector=array("d", vector).tolist(), usage=usage, latency_s=latency_s, cached=True)
+
+
+def store_embedding(path: Path, key: EmbeddingKey, embedding: QueryEmbedding) -> None:
+    """Remember one query vector, creating the cache if needed. An already stored key keeps its vector."""
+    _store_row(
+        path,
+        _EMBEDDINGS_TABLE,
+        key,
+        (array("d", embedding.vector).tobytes(), embedding.usage.tokens, embedding.latency_s),
+    )
 
 
 def decide_cached(
@@ -225,51 +420,6 @@ def decide_cached(
     return decision
 
 
-@dataclass(frozen=True)
-class RerankKey:
-    model: str
-    top_n: int
-    # The query and every candidate text in order, so a different candidate list misses.
-    input_hash: str
-
-
-@dataclass(frozen=True)
-class StoredRerank:
-    body: dict[str, object]
-    latency_s: float
-
-
-def rerank_key(model: str, top_n: int, query: str, documents: list[str]) -> RerankKey:
-    payload = json.dumps({"query": query, "documents": documents}, ensure_ascii=False, separators=(",", ":"))
-    return RerankKey(model=model, top_n=top_n, input_hash=_sha256(payload))
-
-
-def read_cached_rerank(path: Path, key: RerankKey) -> StoredRerank | None:
-    """The stored response body and first-call latency, or None. Never creates the cache file."""
-    if not path.exists():
-        return None
-    with _LOCK, _open_read_only(path) as connection:
-        if not _has_table(connection, "reranks"):
-            return None
-        row = connection.execute(
-            "SELECT body, latency_s FROM reranks WHERE model = ? AND top_n = ? AND input_hash = ?",
-            astuple(key),
-        ).fetchone()
-    if row is None:
-        return None
-    body, latency_s = row
-    return StoredRerank(body=json.loads(body), latency_s=latency_s)
-
-
-def store_rerank(path: Path, key: RerankKey, body: dict[str, object], latency_s: float) -> None:
-    """Remember one rerank response, creating the cache if needed. An already stored key keeps its response."""
-    with _LOCK, _open_creating_tables(path) as connection:
-        connection.execute(
-            "INSERT OR IGNORE INTO reranks (model, top_n, input_hash, body, latency_s) VALUES (?, ?, ?, ?, ?)",
-            (*astuple(key), json.dumps(body, ensure_ascii=False), latency_s),
-        )
-
-
 def complete_structured_cached(
         settings: Settings,
         spec: ModelSpec,
@@ -289,84 +439,6 @@ def complete_structured_cached(
     parsed, completion = complete_structured(settings, spec, messages, schema)
     store_completion(path, key, completion)
     return parsed, completion
-
-
-@dataclass(frozen=True)
-class SampleKey:
-    provider: str
-    model: str
-    prompt_version: str
-    temperature: float
-    reasoning_effort: str
-    input_hash: str
-    # The run's repeat number. Repeats of one request are separate draws, so each has its own entry.
-    sample: int
-
-
-def sample_key(
-        settings: Settings,
-        spec: ModelSpec,
-        prompt_version: str,
-        messages: list[dict[str, str]],
-        sample: int,
-) -> SampleKey:
-    return SampleKey(
-        provider=spec.provider,
-        model=spec.model,
-        prompt_version=prompt_version,
-        temperature=temperature_for(settings, spec),
-        reasoning_effort=spec.reasoning_effort or "",
-        input_hash=input_hash(messages),
-        sample=sample,
-    )
-
-
-def read_cached_sample(path: Path, key: SampleKey) -> Completion | None:
-    """The stored reply for this request and repeat, or None. Never creates the cache file."""
-    if not path.exists():
-        return None
-    with _LOCK, _open_read_only(path) as connection:
-        if not _has_table(connection, "samples"):
-            return None
-        row = connection.execute(
-            """
-            SELECT text, input_tokens, output_tokens, cost_usd, latency_s
-            FROM samples
-            WHERE provider = ?
-              AND model = ?
-              AND prompt_version = ?
-              AND temperature = ?
-              AND reasoning_effort = ?
-              AND input_hash = ?
-              AND sample = ?
-            """,
-            astuple(key),
-        ).fetchone()
-    if row is None:
-        return None
-    text, input_tokens, output_tokens, cost_usd, latency_s = row
-    return Completion(text, key.model, input_tokens, output_tokens, cost_usd, latency_s, cached=True)
-
-
-def store_sample(path: Path, key: SampleKey, completion: Completion) -> None:
-    """Remember one generator reply, creating the cache if needed. An already stored key keeps its reply."""
-    with _LOCK, _open_creating_tables(path) as connection:
-        connection.execute(
-            """
-            INSERT OR IGNORE INTO samples
-            (provider, model, prompt_version, temperature, reasoning_effort, input_hash, sample,
-             text, input_tokens, output_tokens, cost_usd, latency_s)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                *astuple(key),
-                completion.text,
-                completion.input_tokens,
-                completion.output_tokens,
-                completion.cost_usd,
-                completion.latency_s,
-            ),
-        )
 
 
 def complete_sampled(
@@ -392,55 +464,6 @@ def complete_sampled(
     return completion
 
 
-@dataclass(frozen=True)
-class EmbeddingKey:
-    model: str
-    dimensions: int
-    text_hash: str
-
-
-@dataclass(frozen=True)
-class QueryEmbedding:
-    vector: list[float]
-    # A cached embedding reports the first call's tokens and latency, like the other caches.
-    usage: EmbeddingUsage
-    latency_s: float
-    cached: bool
-
-
-def embedding_key(model: str, text: str) -> EmbeddingKey:
-    return EmbeddingKey(model=model, dimensions=DENSE_DIMENSIONS, text_hash=_sha256(text))
-
-
-def read_cached_embedding(path: Path, key: EmbeddingKey) -> QueryEmbedding | None:
-    """The stored vector with the first call's tokens and latency, or None. Never creates the cache file."""
-    if not path.exists():
-        return None
-    with _LOCK, _open_read_only(path) as connection:
-        if not _has_table(connection, "query_embeddings"):
-            return None
-        row = connection.execute(
-            "SELECT vector, tokens, latency_s FROM query_embeddings "
-            "WHERE model = ? AND dimensions = ? AND text_hash = ?",
-            astuple(key),
-        ).fetchone()
-    if row is None:
-        return None
-    vector, tokens, latency_s = row
-    usage = EmbeddingUsage(model=key.model, requests=1, tokens=tokens)
-    return QueryEmbedding(vector=array("d", vector).tolist(), usage=usage, latency_s=latency_s, cached=True)
-
-
-def store_embedding(path: Path, key: EmbeddingKey, embedding: QueryEmbedding) -> None:
-    """Remember one query vector, creating the cache if needed. An already stored key keeps its vector."""
-    with _LOCK, _open_creating_tables(path) as connection:
-        connection.execute(
-            "INSERT OR IGNORE INTO query_embeddings (model, dimensions, text_hash, vector, tokens, latency_s) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
-            (*astuple(key), array("d", embedding.vector).tobytes(), embedding.usage.tokens, embedding.latency_s),
-        )
-
-
 def embed_query_cached(settings: Settings, client: OpenAI, text: str) -> QueryEmbedding:
     """The stored vector for this text, or embed it and store it.
 
@@ -460,6 +483,30 @@ def embed_query_cached(settings: Settings, client: OpenAI, text: str) -> QueryEm
     return embedding
 
 
+def _read_row(path: Path, spec: _TableSpec, key: object) -> tuple[object, ...] | None:
+    if not path.exists():
+        return None
+    cols = ", ".join(spec.value_cols)
+    where = " AND ".join(f"{col} = ?" for col in spec.key_cols)
+    with _LOCK, _open_read_only(path) as connection:
+        if not _has_table(connection, spec.name):
+            return None
+        return connection.execute(
+            f"SELECT {cols} FROM {spec.name} WHERE {where}",
+            astuple(key),
+        ).fetchone()
+
+
+def _store_row(path: Path, spec: _TableSpec, key: object, values: tuple[object, ...]) -> None:
+    cols = (*spec.key_cols, *spec.value_cols)
+    placeholders = ", ".join("?" for _ in cols)
+    with _LOCK, _open_creating_tables(path) as connection:
+        connection.execute(
+            f"INSERT OR IGNORE INTO {spec.name} ({', '.join(cols)}) VALUES ({placeholders})",
+            (*astuple(key), *values),
+        )
+
+
 def _sha256(payload: str) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
@@ -474,97 +521,22 @@ def _open_read_only(path: Path) -> Iterator[sqlite3.Connection]:
 
 
 def _has_table(connection: sqlite3.Connection, name: str) -> bool:
-    # A cache file written before decision or rerank caching existed has only the completions table.
     row = connection.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (name,)).fetchone()
     return row is not None
-
-
-_TABLES = (
-    """
-    CREATE TABLE IF NOT EXISTS completions
-    (
-        provider         TEXT    NOT NULL,
-        model            TEXT    NOT NULL,
-        prompt_version   TEXT    NOT NULL,
-        temperature      REAL    NOT NULL,
-        reasoning_effort TEXT    NOT NULL,
-        schema_hash      TEXT    NOT NULL,
-        input_hash       TEXT    NOT NULL,
-        text             TEXT    NOT NULL,
-        input_tokens     INTEGER NOT NULL,
-        output_tokens    INTEGER NOT NULL,
-        cost_usd         REAL    NOT NULL,
-        latency_s        REAL    NOT NULL,
-        PRIMARY KEY (provider, model, prompt_version, temperature, reasoning_effort, schema_hash, input_hash)
-    )
-    """,
-    """
-    CREATE TABLE IF NOT EXISTS decisions
-    (
-        provider       TEXT    NOT NULL,
-        model          TEXT    NOT NULL,
-        prompt_version TEXT    NOT NULL,
-        questions_hash TEXT    NOT NULL,
-        input_hash     TEXT    NOT NULL,
-        answers        TEXT    NOT NULL,
-        input_tokens   INTEGER NOT NULL,
-        output_tokens  INTEGER NOT NULL,
-        cost_usd       REAL    NOT NULL,
-        latency_s      REAL    NOT NULL,
-        PRIMARY KEY (provider, model, prompt_version, questions_hash, input_hash)
-    )
-    """,
-    """
-    CREATE TABLE IF NOT EXISTS reranks
-    (
-        model      TEXT    NOT NULL,
-        top_n      INTEGER NOT NULL,
-        input_hash TEXT    NOT NULL,
-        body       TEXT    NOT NULL,
-        latency_s  REAL    NOT NULL,
-        PRIMARY KEY (model, top_n, input_hash)
-    )
-    """,
-    """
-    CREATE TABLE IF NOT EXISTS samples
-    (
-        provider         TEXT    NOT NULL,
-        model            TEXT    NOT NULL,
-        prompt_version   TEXT    NOT NULL,
-        temperature      REAL    NOT NULL,
-        reasoning_effort TEXT    NOT NULL,
-        input_hash       TEXT    NOT NULL,
-        sample           INTEGER NOT NULL,
-        text             TEXT    NOT NULL,
-        input_tokens     INTEGER NOT NULL,
-        output_tokens    INTEGER NOT NULL,
-        cost_usd         REAL    NOT NULL,
-        latency_s        REAL    NOT NULL,
-        PRIMARY KEY (provider, model, prompt_version, temperature, reasoning_effort, input_hash, sample)
-    )
-    """,
-    """
-    CREATE TABLE IF NOT EXISTS query_embeddings
-    (
-        model      TEXT    NOT NULL,
-        dimensions INTEGER NOT NULL,
-        text_hash  TEXT    NOT NULL,
-        vector     BLOB    NOT NULL,
-        tokens     INTEGER NOT NULL,
-        latency_s  REAL    NOT NULL,
-        PRIMARY KEY (model, dimensions, text_hash)
-    )
-    """,
-)
 
 
 @contextmanager
 def _open_creating_tables(path: Path) -> Iterator[sqlite3.Connection]:
     path.parent.mkdir(parents=True, exist_ok=True)
+    resolved = path.resolve()
+    existed = resolved.exists()
     connection = sqlite3.connect(path, timeout=30)
     try:
-        for table in _TABLES:
-            connection.execute(table)
+        ino = resolved.stat().st_ino
+        if not existed or _INITIALIZED_INODES.get(resolved) != ino:
+            for spec in _ALL_TABLES:
+                connection.execute(spec.ddl)
+            _INITIALIZED_INODES[resolved] = ino
         yield connection
         connection.commit()
     finally:

@@ -78,60 +78,44 @@ def sparse_term_vector(text: str) -> models.SparseVector:
     """Term frequencies. Indices are a stable hash so queries need no stored vocab."""
     counts: dict[int, float] = {}
     for token in _TERM.findall(text.lower()):
-        index = _term_index(token)
+        index = int.from_bytes(hashlib.blake2s(token.encode("utf-8"), digest_size=4).digest(), "big")
         counts[index] = counts.get(index, 0.0) + 1.0
     indices = sorted(counts)
     return models.SparseVector(indices=indices, values=[counts[index] for index in indices])
 
 
-def _term_index(token: str) -> int:
-    digest = hashlib.blake2s(token.encode("utf-8"), digest_size=4).digest()
-    return int.from_bytes(digest, "big")
+# The embedded client was OOM-killed holding one Python float per dimension.
+_DENSE_VECTORS = {
+    DENSE_VECTOR: models.VectorParams(
+        size=DENSE_DIMENSIONS,
+        distance=models.Distance.COSINE,
+        on_disk=True,
+        memory=models.Memory.COLD,
+    )
+}
+_SPARSE_VECTORS = {
+    SPARSE_VECTOR: models.SparseVectorParams(
+        modifier=models.Modifier.IDF,
+        index=models.SparseIndexParams(on_disk=True, memory=models.Memory.COLD),
+    )
+}
+# Keep the graph on disk and index with one thread so the build does not pin RAM.
+_HNSW_CONFIG = models.HnswConfigDiff(on_disk=True, memory=models.Memory.COLD, max_indexing_threads=1)
 
 
 def recreate_chunks_collection(client: QdrantClient, *, ingest_s1: bool, embedder: str) -> None:
     """Replace the collection. Metadata stores ingest_s1 for the experiment runner, and the embedder for a rebuild."""
     if client.collection_exists(COLLECTION_NAME):
         client.delete_collection(COLLECTION_NAME)
-    _create_chunks_collection(client, ingest_s1=ingest_s1, embedder=embedder)
-
-
-def _create_chunks_collection(client: QdrantClient, *, ingest_s1: bool, embedder: str) -> None:
     client.create_collection(
         collection_name=COLLECTION_NAME,
-        vectors_config=_dense_vectors(),
-        sparse_vectors_config=_sparse_vectors(),
-        hnsw_config=_hnsw_config(),
+        vectors_config=_DENSE_VECTORS,
+        sparse_vectors_config=_SPARSE_VECTORS,
+        hnsw_config=_HNSW_CONFIG,
         optimizers_config=models.OptimizersConfigDiff(max_optimization_threads=1),
         on_disk_payload=True,
         metadata={"ingest_s1": ingest_s1, "embedder": embedder},
     )
-
-
-def _dense_vectors() -> dict[str, models.VectorParams]:
-    # The embedded client was OOM-killed holding one Python float per dimension.
-    return {
-        DENSE_VECTOR: models.VectorParams(
-            size=DENSE_DIMENSIONS,
-            distance=models.Distance.COSINE,
-            on_disk=True,
-            memory=models.Memory.COLD,
-        )
-    }
-
-
-def _sparse_vectors() -> dict[str, models.SparseVectorParams]:
-    return {
-        SPARSE_VECTOR: models.SparseVectorParams(
-            modifier=models.Modifier.IDF,
-            index=models.SparseIndexParams(on_disk=True, memory=models.Memory.COLD),
-        )
-    }
-
-
-def _hnsw_config() -> models.HnswConfigDiff:
-    # Keep the graph on disk and index with one thread so the build does not pin RAM.
-    return models.HnswConfigDiff(on_disk=True, memory=models.Memory.COLD, max_indexing_threads=1)
 
 
 def read_ingest_s1(client: QdrantClient) -> bool:
@@ -196,7 +180,7 @@ def rebuild_index() -> IndexBuild:
         stored = _open_collection(qdrant, settings.ingest.s1, settings.embedder.model)
         stats, emitted = _write_pages(qdrant, settings, pages, roles, stored)
         _delete_point_ids(qdrant, stored - emitted)
-        total_chunks = _collection_count(qdrant)
+        total_chunks = int(qdrant.count(collection_name=COLLECTION_NAME, exact=True).count)
         record_index_counts(
             qdrant, ingest_s1=settings.ingest.s1, embedder=settings.embedder.model, pages=stats.pages,
             chunks=total_chunks,
@@ -440,16 +424,12 @@ def _sort_stored_chunks(
     relinked: list[Chunk] = []
     for chunk in chunks:
         payload = payloads.get(chunk.id)
-        if payload is None or not _same_indexed_text(chunk, payload):
+        # Both vectors are made from the header and the text alone, so a chunk whose neighbours moved keeps them.
+        if payload is None or indexed_text(payload.get("header"), payload.get("text", "")) != chunk.indexed_text:
             fresh.append(chunk)
         elif not _same_payload(chunk, payload):
             relinked.append(chunk)
     return fresh, relinked
-
-
-def _same_indexed_text(chunk: Chunk, payload: dict) -> bool:
-    # Both vectors are made from the header and the text alone, so a chunk whose neighbours moved keeps them.
-    return indexed_text(payload.get("header"), payload.get("text", "")) == chunk.indexed_text
 
 
 def _overwrite_payloads(client: QdrantClient, chunks: list[Chunk]) -> None:
@@ -495,11 +475,6 @@ def _delete_point_ids(client: QdrantClient, point_ids: set[str]) -> None:
             points_selector=models.PointIdsList(points=ids[start : start + _DELETE_BATCH]),
             wait=True,
         )
-
-
-def _collection_count(client: QdrantClient) -> int:
-    counted = client.count(collection_name=COLLECTION_NAME, exact=True)
-    return int(counted.count)
 
 
 class _EmbeddingQueue:

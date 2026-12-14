@@ -11,6 +11,7 @@ from pydantic import BaseModel, NonNegativeInt
 from s1rag.config import Settings
 from s1rag.ingest.chunk import indexed_text
 from s1rag.llm.cache import read_cached_rerank, rerank_key, store_rerank
+from s1rag.llm.retry import retry_with_backoff
 from s1rag.pipeline.retrieve import RetrievedChunk
 from s1rag.pipeline.trace import timed
 
@@ -95,23 +96,30 @@ def read_reranking(
     )
 
 
+class _TransientRerankError(RuntimeError):
+    pass
+
+
 def _post_with_retries(settings: Settings, payload: dict[str, object]) -> dict[str, object]:
     defaults = settings.models.defaults
     headers = {"Authorization": f"Bearer {settings.api_key(settings.reranker.provider)}"}
-    attempt = 0
-    while True:
-        try:
-            response = httpx.post(RERANK_URL, json=payload, headers=headers, timeout=defaults.timeout_s)
-        except httpx.TransportError:
-            if attempt >= defaults.max_retries:
-                raise
-        else:
-            if response.is_success:
-                return response.json()
-            if not _is_transient(response.status_code) or attempt >= defaults.max_retries:
-                raise RuntimeError(f"rerank request failed ({response.status_code}): {response.text[:500]}")
-        time.sleep(_RETRY_BASE_S * 2**attempt)
-        attempt += 1
+
+    def post_once() -> dict[str, object]:
+        response = httpx.post(RERANK_URL, json=payload, headers=headers, timeout=defaults.timeout_s)
+        if response.is_success:
+            return response.json()
+        message = f"rerank request failed ({response.status_code}): {response.text[:500]}"
+        if _is_transient(response.status_code):
+            raise _TransientRerankError(message)
+        raise RuntimeError(message)
+
+    return retry_with_backoff(
+        post_once,
+        max_retries=defaults.max_retries,
+        base_delay_s=_RETRY_BASE_S,
+        should_retry=lambda exc: isinstance(exc, (httpx.TransportError, _TransientRerankError)),
+        sleep=time.sleep,
+    )
 
 
 def _is_transient(status_code: int) -> bool:
