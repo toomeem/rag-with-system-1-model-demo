@@ -249,7 +249,7 @@ def request_draft(
         source_urls=list(plan.urls),
         question=drafted.question,
         reference_answer=drafted.reference_answer,
-        model=completion.model,
+        model=completion.usage.model,
         prompt_version=PROMPT_VERSION,
     )
     return draft, completion
@@ -271,7 +271,7 @@ def draft_and_save_questions(
         nonlocal cost_usd
         draft, completion = result
         append_jsonl(path, draft)
-        cost_usd += completion.cost_usd
+        cost_usd += completion.usage.cost_usd
 
     map_and_save(
         todo,

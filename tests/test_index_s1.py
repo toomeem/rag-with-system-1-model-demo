@@ -8,7 +8,7 @@ from unittest.mock import patch
 from s1rag.ingest import index
 from s1rag.ingest.lineage import read_page_repairs
 from s1rag.ingest.repair import Repair, RepairedPage
-from s1rag.llm.client import Decision, DecisionAnswers
+from s1rag.llm.client import Decision, DecisionAnswers, Usage
 from s1rag.schemas import ChunkVerdict
 from tests.support import settings_with_fake_keys
 from tests.test_index_resume import _chunk, _Store
@@ -17,7 +17,7 @@ URL = "https://gta.wiki/w/Page"
 
 
 def _call(cost_usd: float) -> Decision:
-    return Decision(DecisionAnswers(), "nace-ai/drex-max", 100, 0, cost_usd, 0.1)
+    return Decision(answers=DecisionAnswers(), usage=Usage(model="nace-ai/drex-max", input_tokens=100, output_tokens=0, cost_usd=cost_usd, latency_s=0.1))
 
 
 def _repair(chunk) -> Repair:

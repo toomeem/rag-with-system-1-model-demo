@@ -361,7 +361,7 @@ def request_s1_page(settings: Settings, chunks: list[Chunk]) -> _S1Page:
     repaired, repair_calls = request_page_repair(settings, chunks)
     enriched, enrich_calls = request_enriched_chunks(settings, repaired.chunks)
     calls = [*repair_calls, *enrich_calls]
-    return _S1Page(enriched, repaired.repairs, len(calls), sum(call.cost_usd for call in calls))
+    return _S1Page(enriched, repaired.repairs, len(calls), sum(call.usage.cost_usd for call in calls))
 
 
 def _request_repaired_pages(pages: Iterator[list[Chunk]], settings: Settings, stats: _Stats) -> Iterator[list[Chunk]]:
@@ -517,11 +517,11 @@ class _EmbeddingQueue:
 
     def _upsert_oldest(self) -> None:
         chunks, future = self._running.popleft()
-        vectors, usage = future.result()
+        vectors, tokens = future.result()
         upsert_chunks(self._qdrant, chunks, vectors)
         stats = self._stats
         stats.chunks += len(chunks)
-        stats.tokens += usage.tokens
+        stats.tokens += tokens
         print(
             f"upserted {stats.chunks} chunks from {stats.pages} pages "
             f"({stats.tokens} tokens, ${embedding_cost_usd(stats.tokens):.4f})",

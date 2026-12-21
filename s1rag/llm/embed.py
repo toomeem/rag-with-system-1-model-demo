@@ -5,7 +5,6 @@ from __future__ import annotations
 import random
 import threading
 import time
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from weakref import WeakKeyDictionary
 
@@ -22,17 +21,6 @@ DENSE_DIMENSIONS = 3072
 USD_PER_MILLION_TOKENS = 0.13
 _RATE_LIMIT_ATTEMPTS = 12
 _REQUEST_TIMEOUT_S = 60.0
-
-
-@dataclass(frozen=True)
-class EmbeddingUsage:
-    model: str
-    requests: int
-    tokens: int
-
-    @property
-    def cost_usd(self) -> float:
-        return embedding_cost_usd(self.tokens)
 
 
 def embedding_cost_usd(tokens: int) -> float:
@@ -52,20 +40,18 @@ def embed_texts(
         model: str = DEFAULT_EMBED_MODEL,
         batch_size: int = 256,
         max_retries: int = 2,
-) -> tuple[list[list[float]], EmbeddingUsage]:
-    """Embed texts in order. Embeddings are not cached."""
+) -> tuple[list[list[float]], int]:
+    """Embed texts in order, and the tokens they took. Embeddings are not cached."""
     if batch_size < 1:
         raise ValueError("batch_size must be positive")
     vectors: list[list[float]] = []
     tokens = 0
-    requests = 0
     for start in range(0, len(texts), batch_size):
         batch = texts[start: start + batch_size]
         batch_vectors, batch_tokens = _embed_with_retries(client, batch, model, max_retries)
         vectors.extend(batch_vectors)
         tokens += batch_tokens
-        requests += 1
-    return vectors, EmbeddingUsage(model=model, requests=requests, tokens=tokens)
+    return vectors, tokens
 
 
 class _Pace:

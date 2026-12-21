@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 from s1rag.config import ArmSettings
 from s1rag.experiments.runner import oracle_route
-from s1rag.llm.client import Choice, Decision, DecisionAnswers
+from s1rag.llm.client import Choice, Decision, DecisionAnswers, Usage
 from s1rag.pipeline.route import (
     AssignedRoute,
     FixedRoute,
@@ -39,7 +39,7 @@ class RequestRouteTests(unittest.TestCase):
                 "task_type": Choice(choice="table", probabilities={"table": 0.9, "lookup": 0.1}),
             }
         )
-        decision = Decision(answers, "nace-ai/drex-max", 120, 0, 0.000004, 0.2)
+        decision = Decision(answers=answers, usage=Usage(model="nace-ai/drex-max", input_tokens=120, output_tokens=0, cost_usd=0.000004, latency_s=0.2))
         with patch("s1rag.pipeline.route.decide_cached", return_value=decision) as cached:
             route_decision, call = request_route(settings, "Which safehouse is unlocked last?")
         self.assertIs(call, decision)
@@ -68,7 +68,7 @@ class RequestRouteTests(unittest.TestCase):
                 "task_type": Choice(choice="lookup", probabilities={"lookup": 1.0}),
             }
         )
-        decision = Decision(answers, "nace-ai/drex-max", 120, 0, 0.000004, 0.2)
+        decision = Decision(answers=answers, usage=Usage(model="nace-ai/drex-max", input_tokens=120, output_tokens=0, cost_usd=0.000004, latency_s=0.2))
         with patch("s1rag.pipeline.route.decide_cached", return_value=decision):
             with self.assertRaisesRegex(ValueError, "complexity"):
                 request_route(settings, "Which safehouse is unlocked last?")

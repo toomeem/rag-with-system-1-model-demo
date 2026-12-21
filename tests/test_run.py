@@ -3,8 +3,7 @@ from unittest.mock import patch
 
 from s1rag.config import ArmSettings
 from s1rag.llm.cache import QueryEmbedding
-from s1rag.llm.client import Completion, Decision, DecisionAnswers
-from s1rag.llm.embed import EmbeddingUsage
+from s1rag.llm.client import Completion, Decision, DecisionAnswers, Usage
 from s1rag.pipeline.generate import NOT_COVERED
 from s1rag.pipeline.rerank import RerankedChunk, Reranking
 from s1rag.pipeline.route import assigned_arm, config_arm
@@ -38,12 +37,13 @@ def _start_patches(test: unittest.TestCase, **returns: object) -> dict:
 
 
 def _embedding(cached: bool = False) -> QueryEmbedding:
-    usage = EmbeddingUsage(model="text-embedding-3-large", requests=1, tokens=5)
-    return QueryEmbedding(vector=[0.1, 0.2], usage=usage, latency_s=0.25, cached=cached)
+    usage = Usage(model="text-embedding-3-large", input_tokens=5, cost_usd=5 * 0.13 / 1_000_000, latency_s=0.25,
+                  cached=cached)
+    return QueryEmbedding(vector=[0.1, 0.2], usage=usage)
 
 
 def _s1_call(cost_usd: float, latency_s: float, cached: bool = False) -> Decision:
-    return Decision(DecisionAnswers(), "nace-ai/drex-max", 900, 0, cost_usd, latency_s, cached)
+    return Decision(answers=DecisionAnswers(), usage=Usage(model="nace-ai/drex-max", input_tokens=900, output_tokens=0, cost_usd=cost_usd, latency_s=latency_s, cached=cached))
 
 
 _SIMPLE = RouteDecision(
@@ -62,8 +62,8 @@ class RouteHookTests(unittest.TestCase):
             self,
             embed_query_cached=embedding,
             retrieve_chunks=[chunk("a")],
-            request_rerank=Reranking(reranked("a"), "cohere/rerank-5-pro", 100, 0.00001, 0.3, False),
-            request_generation=Completion("Lucia [1].", "gpt-6.2-astra", 900, 40, 0.0088, 3.5),
+            request_rerank=Reranking(chunks=reranked("a"), usage=Usage(model="cohere/rerank-5-pro", input_tokens=100, cost_usd=0.00001, latency_s=0.3, cached=False)),
+            request_generation=Completion(text="Lucia [1].", usage=Usage(model="gpt-6.2-astra", input_tokens=900, output_tokens=40, cost_usd=0.0088, latency_s=3.5)),
             read_ingest_s1=False,
         )
 
@@ -80,7 +80,7 @@ class RouteHookTests(unittest.TestCase):
 class ClosedBookTests(unittest.TestCase):
     def setUp(self) -> None:
         self.settings = settings_with_fake_keys()
-        completion = Completion("Lucia is from Liberty City.", "gpt-6.2-astra", 60, 12, 0.00096, 1.2)
+        completion = Completion(text="Lucia is from Liberty City.", usage=Usage(model="gpt-6.2-astra", input_tokens=60, output_tokens=12, cost_usd=0.00096, latency_s=1.2))
         self.calls = _start_patches(self, request_closed_book=completion)
         self.result, self.trace = answer(_QUESTION, config_arm(self.settings, "closed_book_large"), self.settings,
                                          _CLIENTS)
@@ -112,10 +112,10 @@ class AllS1Tests(unittest.TestCase):
             self,
             embed_query_cached=embedding,
             retrieve_chunks=[ranked.chunk for ranked in self.sources],
-            request_rerank=Reranking(self.sources, "cohere/rerank-5-pro", 1200, 0.00006, 0.3, False),
+            request_rerank=Reranking(chunks=self.sources, usage=Usage(model="cohere/rerank-5-pro", input_tokens=1200, cost_usd=0.00006, latency_s=0.3, cached=False)),
             request_route=(_SIMPLE, _s1_call(0.000004, 0.2)),
             request_filter=read_filtering(self.sources, probabilities, _s1_call(0.00003, 0.4)),
-            request_generation=Completion("Lucia is a protagonist [3].", "gpt-6.1-terra", 700, 30, 0.00085, 2.0),
+            request_generation=Completion(text="Lucia is a protagonist [3].", usage=Usage(model="gpt-6.1-terra", input_tokens=700, output_tokens=30, cost_usd=0.00085, latency_s=2.0)),
             read_ingest_s1=False,
         )
         self.result, self.trace = answer(_QUESTION, config_arm(self.settings, "all_s1"), self.settings, _CLIENTS)
@@ -164,7 +164,7 @@ class CachedS1RouteTests(unittest.TestCase):
         _start_patches(
             self,
             request_route=(decision, _s1_call(0.00003, 0.5, cached=True)),
-            request_closed_book=Completion("Lucia.", "gpt-6.2-astra", 60, 12, 0.00096, 1.2),
+            request_closed_book=Completion(text="Lucia.", usage=Usage(model="gpt-6.2-astra", input_tokens=60, output_tokens=12, cost_usd=0.00096, latency_s=1.2)),
         )
         _result, trace = answer(_QUESTION, config_arm(settings, "closed_book_s1"), settings, _CLIENTS)
         route = trace.steps[0]
@@ -183,7 +183,7 @@ class FilterNotCoveredTests(unittest.TestCase):
             self,
             embed_query_cached=embedding,
             retrieve_chunks=[ranked.chunk for ranked in sources],
-            request_rerank=Reranking(sources, "cohere/rerank-5-pro", 1200, 0.00006, 0.3, False),
+            request_rerank=Reranking(chunks=sources, usage=Usage(model="cohere/rerank-5-pro", input_tokens=1200, cost_usd=0.00006, latency_s=0.3, cached=False)),
             request_filter=read_filtering(sources, probabilities, _s1_call(0.00003, 0.4)),
             read_ingest_s1=False,
         )
@@ -202,8 +202,8 @@ class AnswerTests(unittest.TestCase):
         self.candidates = [chunk("a"), chunk("b"), chunk("c", source_role="distractor")]
         self.kept = [RerankedChunk(self.candidates[2], 0.9), RerankedChunk(self.candidates[0], 0.8)]
         embedding = _embedding()
-        reranking = Reranking(self.kept, "cohere/rerank-5-pro", 1200, 0.00006, 0.3, False)
-        completion = Completion("Lucia is a protagonist [2].", "gpt-6.2-astra", 900, 40, 0.0088, 3.5)
+        reranking = Reranking(chunks=self.kept, usage=Usage(model="cohere/rerank-5-pro", input_tokens=1200, cost_usd=0.00006, latency_s=0.3, cached=False))
+        completion = Completion(text="Lucia is a protagonist [2].", usage=Usage(model="gpt-6.2-astra", input_tokens=900, output_tokens=40, cost_usd=0.0088, latency_s=3.5))
         self.calls = _start_patches(
             self,
             embed_query_cached=embedding,

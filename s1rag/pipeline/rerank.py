@@ -10,7 +10,8 @@ from pydantic import BaseModel, NonNegativeInt
 
 from s1rag.config import Settings
 from s1rag.ingest.chunk import indexed_text
-from s1rag.llm.cache import rerank_cached
+from s1rag.llm.cache import cached_call
+from s1rag.llm.client import Billed, Usage
 from s1rag.llm.retry import retry_with_backoff
 from s1rag.pipeline.retrieve import RetrievedChunk
 from s1rag.pipeline.trace import timed
@@ -27,17 +28,16 @@ class RerankedChunk:
 
 @dataclass(frozen=True)
 class Reranking:
-    """The kept chunks, most relevant first, and what the call cost.
-
-    A cached reranking reports the first call's cost and latency, like the LLM cache.
-    """
+    """The kept chunks, most relevant first, and what the call cost."""
 
     chunks: list[RerankedChunk]
-    model: str
-    tokens: int
-    cost_usd: float
-    latency_s: float
-    cached: bool
+    usage: Usage
+
+
+class RerankReply(Billed):
+    """The API's ranking: each kept candidate's index and relevance score, best first."""
+
+    ranked: list[tuple[int, float]]
 
 
 def request_rerank(
@@ -56,15 +56,14 @@ def request_rerank(
     # As embedded: under its header when the build gave it one.
     documents = [indexed_text(chunk.header, chunk.text) for chunk in candidates]
     payload = {"model": model, "query": question, "documents": documents, "top_n": keep}
-    body, latency_s, cached = rerank_cached(
-        settings,
-        model,
-        keep,
-        question,
-        documents,
-        lambda: timed(lambda: _post_with_retries(settings, payload, client=client)),
-    )
-    return read_reranking(body, candidates, model, latency_s, cached=cached)
+
+    def request() -> RerankReply:
+        body, latency_s = timed(lambda: _post_with_retries(settings, payload, client=client))
+        return read_rerank_reply(body, model, latency_s)
+
+    reply = cached_call(settings, "rerank", (model, keep, question, documents), RerankReply, request)
+    chunks = [RerankedChunk(candidates[index], relevance) for index, relevance in reply.ranked]
+    return Reranking(chunks, reply.usage)
 
 
 class _Result(BaseModel):
@@ -83,24 +82,13 @@ class _Response(BaseModel):
     usage: _Usage
 
 
-def read_reranking(
-        body: dict[str, object],
-        candidates: list[RetrievedChunk],
-        model: str,
-        latency_s: float,
-        *,
-        cached: bool,
-) -> Reranking:
-    """Map each result back to its candidate. The API returns results best first."""
+def read_rerank_reply(body: dict[str, object], model: str, latency_s: float) -> RerankReply:
+    """The API's results, best first, and what the call cost."""
     response = _Response.model_validate(body)
-    return Reranking(
-        chunks=[RerankedChunk(candidates[result.index], result.relevance_score) for result in response.results],
-        model=model,
-        tokens=response.usage.total_tokens,
-        cost_usd=response.usage.cost,
-        latency_s=latency_s,
-        cached=cached,
+    usage = Usage(
+        model=model, input_tokens=response.usage.total_tokens, cost_usd=response.usage.cost, latency_s=latency_s
     )
+    return RerankReply(ranked=[(result.index, result.relevance_score) for result in response.results], usage=usage)
 
 
 class _TransientRerankError(RuntimeError):

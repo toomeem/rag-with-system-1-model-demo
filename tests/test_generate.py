@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from s1rag.llm.client import Completion
+from s1rag.llm.client import Completion, Usage
 from s1rag.pipeline.generate import (
     NOT_COVERED,
     cited_sources,
@@ -57,7 +57,7 @@ class ReadAnswerTests(unittest.TestCase):
 class RequestGenerationTests(unittest.TestCase):
     def test_prompt_carries_the_rules_sources_and_question(self) -> None:
         settings = settings_with_fake_keys()
-        completion = Completion("Lucia [1].", "gpt-6.2-astra", 10, 5, 0.001, 0.5)
+        completion = Completion(text="Lucia [1].", usage=Usage(model="gpt-6.2-astra", input_tokens=10, output_tokens=5, cost_usd=0.001, latency_s=0.5))
         with patch("s1rag.pipeline.generate.complete", return_value=completion) as complete:
             result = request_generation(settings, settings.models.gen_large, "Who is Lucia?", "[1] url\n{text}", None)
         self.assertIs(result, completion)
@@ -74,7 +74,7 @@ class RequestGenerationTests(unittest.TestCase):
 class RequestClosedBookTests(unittest.TestCase):
     def test_asks_with_the_question_and_no_sources(self) -> None:
         settings = settings_with_fake_keys()
-        completion = Completion("Lucia.", "gpt-6.2-astra", 10, 5, 0.001, 0.5)
+        completion = Completion(text="Lucia.", usage=Usage(model="gpt-6.2-astra", input_tokens=10, output_tokens=5, cost_usd=0.001, latency_s=0.5))
         with patch("s1rag.pipeline.generate.complete", return_value=completion) as complete:
             result = request_closed_book(settings, settings.models.gen_large, "Who is Lucia?", None)
         self.assertIs(result, completion)
@@ -88,7 +88,7 @@ class RequestClosedBookTests(unittest.TestCase):
 class RunSampleTests(unittest.TestCase):
     def test_a_runs_repeat_goes_through_the_sample_cache(self) -> None:
         settings = settings_with_fake_keys()
-        completion = Completion("Lucia.", "gpt-6.2-astra", 10, 5, 0.001, 0.5, cached=True)
+        completion = Completion(text="Lucia.", usage=Usage(model="gpt-6.2-astra", input_tokens=10, output_tokens=5, cost_usd=0.001, latency_s=0.5, cached=True))
         with (
             patch("s1rag.pipeline.generate.complete_sampled", return_value=completion) as sampled,
             patch("s1rag.pipeline.generate.complete", side_effect=AssertionError("live call")),

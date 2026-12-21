@@ -58,13 +58,13 @@ def request_judgment(
         chunk_replies = request_chunk_verdicts(settings, question.question, context_chunks)
         verdict, completion = answer_call.result()
     return Judgment(
-        model=completion.model,
+        model=completion.usage.model,
         verdict=verdict,
         chunks=[
             ChunkJudgment(id=chunk.id, relevant=reply.relevant, reason=reply.reason)
             for chunk, (reply, _completion) in zip(context_chunks, chunk_replies, strict=True)
         ],
-        cost_usd=completion.cost_usd + sum(chunk_completion.cost_usd for _reply, chunk_completion in chunk_replies),
+        cost_usd=completion.usage.cost_usd + sum(chunk.usage.cost_usd for _reply, chunk in chunk_replies),
     )
 
 

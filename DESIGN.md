@@ -114,6 +114,9 @@ Every metric is reported overall and broken down by question category, since S1'
   calls in flight only get rate-limited. A build that fails keeps the cached S1 answers and the `chunk_lineage` of the build before.
 - Cache rerank calls the same way, keyed by model, keep count, question and candidate texts, so every arm and repeat on
   one index build pays for a question's rerank once.
+- Every cached call is one row of the `calls` table: its kind, a hash of its key, and the result with its usage, stored
+  whole. A cache file written by earlier versions of this code keeps its old tables, which are not read, so a rerun
+  from it pays for every call again.
 - Arms that run the same pipeline share answers. A pipeline is the build's `ingest_s1`, the filter setting and the
   generator. When any arm has saved a record for the same pipeline, question and repeat, the runner copies it, with the
   new arm's route step in front, instead of paying for it again. Duplicate arms then cost nothing, a routed arm pays

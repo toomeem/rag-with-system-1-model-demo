@@ -17,7 +17,7 @@ from s1rag.ingest.repair import (
     request_chunk_verdict,
     split_text,
 )
-from s1rag.llm.client import MAX_DECISION_QUESTIONS, Choice, Decision, DecisionAnswers
+from s1rag.llm.client import Choice, Decision, DecisionAnswers, MAX_DECISION_QUESTIONS, Usage
 from s1rag.schemas import ChunkVerdict
 from tests.support import settings_with_fake_keys
 
@@ -188,7 +188,7 @@ class RepairPageTests(unittest.TestCase):
 
 def _decision(action: str | None = None, probability: float = 0.8, **predicates: float) -> Decision:
     choices = {"action": Choice(choice=action, probabilities={action: probability})} if action else {}
-    return Decision(DecisionAnswers(choices=choices, predicates=predicates), "nace-ai/drex-max", 400, 0, 0.00002, 0.3)
+    return Decision(answers=DecisionAnswers(choices=choices, predicates=predicates), usage=Usage(model="nace-ai/drex-max", input_tokens=400, output_tokens=0, cost_usd=0.00002, latency_s=0.3))
 
 
 def _asked(decide) -> list[list[str]]:
@@ -208,7 +208,7 @@ class RequestVerdictTests(unittest.TestCase):
                 **{f"split_after_{number}": yes for number, yes in enumerate((0.1, 0.5, 0.2), 1)},
             },
         )
-        decision = Decision(answers, "nace-ai/drex-max", 400, 0, 0.00002, 0.3)
+        decision = Decision(answers=answers, usage=Usage(model="nace-ai/drex-max", input_tokens=400, output_tokens=0, cost_usd=0.00002, latency_s=0.3))
         chunk = _chunk("b", PASSAGE, ("short", "split_table"))
         with patch.object(repair, "decide_cached", return_value=decision) as decide:
             verdict, returned = request_chunk_verdict(settings_with_fake_keys(), chunk, _chunk("a", "x" * 400), None)
@@ -267,7 +267,7 @@ class RequestVerdictTests(unittest.TestCase):
 
         def verdict_for(settings, chunk, before, after):
             seen.append((chunk.id, before and before.id, after and after.id))
-            return _verdict("drop"), [Decision(DecisionAnswers(), "nace-ai/drex-max", 1, 0, 0.5, 0.1)]
+            return _verdict("drop"), [Decision(answers=DecisionAnswers(), usage=Usage(model="nace-ai/drex-max", input_tokens=1, output_tokens=0, cost_usd=0.5, latency_s=0.1))]
 
         with patch.object(repair, "request_chunk_verdict", side_effect=verdict_for):
             page, decisions = repair.request_page_repair(settings_with_fake_keys(), chunks)

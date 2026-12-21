@@ -21,7 +21,7 @@ from s1rag.evals.gen_questions import (
     wiki_links,
 )
 from s1rag.jsonl import read_models
-from s1rag.llm.client import Completion, input_cost_usd
+from s1rag.llm.client import Completion, Usage, input_cost_usd
 from s1rag.schemas import DraftedQuestion
 from tests.support import settings_with_fake_keys
 
@@ -40,7 +40,7 @@ def _page(
 
 
 def _completion(cost_usd: float = 0.02) -> Completion:
-    return Completion("{}", "gpt-6.2-astra", 3000, 200, cost_usd, 12.0)
+    return Completion(text="{}", usage=Usage(model="gpt-6.2-astra", input_tokens=3000, output_tokens=200, cost_usd=cost_usd, latency_s=12.0))
 
 
 class PageCategoriesTests(unittest.TestCase):

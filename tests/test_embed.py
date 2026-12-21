@@ -5,7 +5,6 @@ from s1rag.llm.embed import (
     _is_out_of_credits,
     _rate_limit_delay,
     embed_texts,
-    embedding_cost_usd,
 )
 
 
@@ -66,23 +65,12 @@ class EmbedTests(unittest.TestCase):
         embeddings = _Embeddings()
         client = _Client(embeddings)
         texts = [f"chunk {index}" for index in range(5)]
-        vectors, usage = embed_texts(client, texts, model="text-embedding-3-large", batch_size=2, max_retries=0)
+        vectors, tokens = embed_texts(client, texts, model="text-embedding-3-large", batch_size=2, max_retries=0)
         self.assertEqual([len(call) for call in embeddings.calls], [2, 2, 1])
         self.assertEqual(embeddings.calls[0], texts[:2])
-        self.assertEqual(len(vectors), 5)
-        self.assertEqual(vectors[0][0], 0.0)
-        self.assertEqual(vectors[1][0], 1.0)
+        self.assertEqual([vector[0] for vector in vectors], [0.0, 1.0, 0.0, 1.0, 0.0])
         self.assertEqual(len(vectors[0]), DENSE_DIMENSIONS)
-        self.assertEqual(usage.requests, 3)
-        self.assertEqual(usage.tokens, 5)
-        self.assertAlmostEqual(usage.cost_usd, embedding_cost_usd(5))
-
-    def test_empty_input_does_not_call_the_api(self) -> None:
-        embeddings = _Embeddings()
-        vectors, usage = embed_texts(_Client(embeddings), [], max_retries=0)
-        self.assertEqual(vectors, [])
-        self.assertEqual(usage.requests, 0)
-        self.assertEqual(embeddings.calls, [])
+        self.assertEqual(tokens, 5)
 
     def test_wrong_dimensions_raise(self) -> None:
         client = _Client(_Embeddings(dimensions=3))

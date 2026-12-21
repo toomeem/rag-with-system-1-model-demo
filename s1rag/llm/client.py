@@ -4,13 +4,12 @@ from __future__ import annotations
 
 import time
 from collections.abc import Mapping
-from dataclasses import dataclass
-from typing import Any, TypeVar
+from typing import Any, Self, TypeVar
 
 import litellm
 from litellm.litellm_core_utils.core_helpers import RESPONSE_COST_HEADER
 from litellm.types.decisions import OpenAIChoiceAnswer, OpenAIDecisionResponse, OpenAIPredicateAnswer
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from s1rag.config import ModelSpec, Settings
 from s1rag.llm.retry import retry_with_backoff
@@ -31,16 +30,35 @@ _TRANSIENT_ERRORS = (
 )
 
 
-@dataclass(frozen=True)
-class Completion:
-    text: str
+class Usage(BaseModel):
+    """What one paid call cost. Trace steps carry the same fields."""
+
+    model_config = ConfigDict(frozen=True)
+
     model: str
-    input_tokens: int
-    output_tokens: int
-    cost_usd: float
-    latency_s: float
-    # True when the reply was replayed from the cache. Cost and latency are then the first call's.
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost_usd: float = 0.0
+    # Includes any retries.
+    latency_s: float = 0.0
+    # True when the result was replayed from the cache. Cost and latency are then the first call's, so an arm's
+    # numbers do not depend on run order or cache state.
     cached: bool = False
+
+
+class Billed(BaseModel):
+    """A call's result and what the call cost. The cache stores and replays these whole."""
+
+    model_config = ConfigDict(frozen=True)
+
+    usage: Usage
+
+    def replayed(self) -> Self:
+        return self.model_copy(update={"usage": self.usage.model_copy(update={"cached": True})})
+
+
+class Completion(Billed):
+    text: str
 
 
 class Choice(BaseModel):
@@ -57,16 +75,8 @@ class DecisionAnswers(BaseModel):
     choices: dict[str, Choice] = {}
 
 
-@dataclass(frozen=True)
-class Decision:
+class Decision(Billed):
     answers: DecisionAnswers
-    model: str
-    input_tokens: int
-    output_tokens: int
-    cost_usd: float
-    latency_s: float
-    # True when the answers were replayed from the cache. Cost and latency are then the first call's.
-    cached: bool = False
 
 
 def complete(settings: Settings, spec: ModelSpec, messages: list[dict[str, str]]) -> Completion:
@@ -132,14 +142,14 @@ def _request_completion(
         raise RuntimeError(f"{spec.model} returned no text")
     if response.usage is None:
         raise RuntimeError(f"{spec.model} returned no usage")
-    return Completion(
-        text=text,
+    usage = Usage(
         model=spec.model,
         input_tokens=response.usage.prompt_tokens,
         output_tokens=response.usage.completion_tokens,
         cost_usd=litellm.completion_cost(completion_response=response),
         latency_s=latency_s,
     )
+    return Completion(text=text, usage=usage)
 
 
 def decide(
@@ -154,14 +164,14 @@ def decide(
     latency_s = time.perf_counter() - started
     if response.usage is None:
         raise RuntimeError(f"{spec.model} returned no usage")
-    return Decision(
-        answers=read_decision_answers(response),
+    usage = Usage(
         model=spec.model,
         input_tokens=response.usage.input_tokens,
         output_tokens=response.usage.output_tokens,
         cost_usd=reported_cost_usd(response),
         latency_s=latency_s,
     )
+    return Decision(answers=read_decision_answers(response), usage=usage)
 
 
 def read_decision_answers(response: OpenAIDecisionResponse) -> DecisionAnswers:

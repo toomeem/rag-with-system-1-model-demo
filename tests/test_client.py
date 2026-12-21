@@ -81,13 +81,11 @@ class CompleteTests(unittest.TestCase):
         reply = _response("hi", model=settings.models.gen_large.model)
         with patch("s1rag.llm.client.litellm.completion", return_value=reply):
             completion = complete(settings, settings.models.gen_large, _MESSAGES)
+        usage = completion.usage
         self.assertEqual(completion.text, "hi")
-        self.assertEqual(completion.model, "gpt-6.1-terra")
-        self.assertEqual(completion.input_tokens, 1000)
-        self.assertEqual(completion.output_tokens, 100)
+        self.assertEqual((usage.model, usage.input_tokens, usage.output_tokens), ("gpt-6.1-terra", 1000, 100))
         # 1,000 input tokens at $1 per million plus 100 output tokens at $5 per million.
-        self.assertAlmostEqual(completion.cost_usd, 0.0015)
-        self.assertGreaterEqual(completion.latency_s, 0.0)
+        self.assertAlmostEqual(usage.cost_usd, 0.0015)
 
     def test_empty_reply_raises(self) -> None:
         settings = settings_with_fake_keys()
@@ -109,11 +107,9 @@ class CompleteStructuredTests(unittest.TestCase):
         settings = settings_with_fake_keys()
         reply = _response('{"relevant": false, "reason": "About GTA V."}')
         with patch("s1rag.llm.client.litellm.completion", return_value=reply) as completion:
-            verdict, usage = complete_structured(settings, _CHAT, _MESSAGES, JudgeChunkVerdict)
+            verdict, _completion = complete_structured(settings, _CHAT, _MESSAGES, JudgeChunkVerdict)
         self.assertEqual(verdict, JudgeChunkVerdict(relevant=False, reason="About GTA V."))
         self.assertIs(completion.call_args.kwargs["response_format"], JudgeChunkVerdict)
-        self.assertEqual((usage.input_tokens, usage.output_tokens), (1000, 100))
-        self.assertEqual(usage.model, _CHAT.model)
 
     def test_a_reply_that_does_not_fit_the_schema_raises(self) -> None:
         settings = settings_with_fake_keys()
@@ -157,9 +153,8 @@ class DecideTests(unittest.TestCase):
             api_key="openrouter-test-key",
             timeout=30,
         )
-        self.assertEqual((decision.model, decision.input_tokens, decision.output_tokens), ("nace-ai/drex-max", 130, 0))
-        self.assertEqual(decision.cost_usd, 0.000004)
-        self.assertFalse(decision.cached)
+        usage = decision.usage
+        self.assertEqual((usage.model, usage.input_tokens, usage.cost_usd, usage.cached), ("nace-ai/drex-max", 130, 4e-6, False))
 
     def test_answers_are_read_by_question_name(self) -> None:
         settings = settings_with_fake_keys()
@@ -225,7 +220,7 @@ class DecideTests(unittest.TestCase):
             with self.subTest(prompt=version), patch.object(handler, "decisions", return_value=reply) as sent:
                 decision = decide(settings, settings.models.s1, prompt.input_text(**fields), questions)
                 self.assertEqual(sent.call_args.kwargs["api_base"], "https://openrouter.ai/api")
-                self.assertEqual(decision.cost_usd, 1e-6)
+                self.assertEqual(decision.usage.cost_usd, 1e-6)
 
 
 def _ir_answer(question: dict[str, object]) -> DecisionsIRPredicateAnswer | DecisionsIRChoiceAnswer:

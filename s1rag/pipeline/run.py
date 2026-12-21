@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from contextlib import ExitStack, closing, contextmanager
 from dataclasses import dataclass
-from typing import Protocol, TypedDict, assert_never
+from typing import assert_never
 
 import httpx
 from openai import OpenAI
@@ -144,42 +144,13 @@ def _answer_from_index(
     return result, [*steps, context_step, generate_step]
 
 
-class _CallStats(Protocol):
-    model: str
-    input_tokens: int
-    output_tokens: int
-    cost_usd: float
-    latency_s: float
-    cached: bool
-
-
-class _StepStats(TypedDict):
-    model: str
-    cached: bool
-    input_tokens: int
-    output_tokens: int
-    cost_usd: float
-    latency_s: float
-
-
-def _call_stats(call: _CallStats) -> _StepStats:
-    return {
-        "model": call.model,
-        "cached": call.cached,
-        "input_tokens": call.input_tokens,
-        "output_tokens": call.output_tokens,
-        "cost_usd": call.cost_usd,
-        "latency_s": call.latency_s,
-    }
-
-
 def _s1_route_step(question: str, settings: Settings) -> S1RouteStep:
     route_decision, call = request_route(settings, question)
     return S1RouteStep(
         generator=generator_for(route_decision),
         decision=route_decision,
         prompt_version=route.PROMPT_VERSION,
-        **_call_stats(call),
+        **call.usage.model_dump(),
     )
 
 
@@ -194,12 +165,8 @@ def _retrieve_step(
         dense_k=settings.retrieval.dense_k,
         sparse_k=settings.retrieval.sparse_k,
         chunks=[RetrievedRecord(id=chunk.id, url=chunk.url, score=chunk.score) for chunk in candidates],
-        model=embedding.usage.model,
-        cached=embedding.cached,
-        input_tokens=embedding.usage.tokens,
-        cost_usd=embedding.usage.cost_usd,
         # The embedding's latency is the first call's, so a cached embedding does not make the step look faster.
-        latency_s=embedding.latency_s + search_s,
+        **{**embedding.usage.model_dump(), "latency_s": embedding.usage.latency_s + search_s},
     )
     return candidates, step
 
@@ -215,12 +182,8 @@ def _rerank_step(
         candidate_ids=[chunk.id for chunk in candidates],
         keep=settings.reranker.keep,
         chunks=[_source_record(ranked) for ranked in reranking.chunks],
-        model=reranking.model,
-        cached=reranking.cached,
-        input_tokens=reranking.tokens,
-        cost_usd=reranking.cost_usd,
         # From the call, not a wall clock, so a cached reranking reports the latency it first took.
-        latency_s=reranking.latency_s,
+        **reranking.usage.model_dump(),
     )
     return reranking.chunks, step
 
@@ -255,7 +218,7 @@ def _filter_step(
             for chunk in filtering.chunks
         ],
         # From the call, not a wall clock, so cached verdicts report the latency they first took.
-        **_call_stats(filtering),
+        **filtering.usage.model_dump(),
     )
     return filtering, step
 
@@ -298,5 +261,5 @@ def _generation_record(prompt_version: str, result: Answer, completion: Completi
         answer=result.text,
         citations=list(result.citations),
         not_covered=result.not_covered,
-        **_call_stats(completion),
+        **completion.usage.model_dump(),
     )
