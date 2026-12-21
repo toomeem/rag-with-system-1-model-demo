@@ -14,6 +14,7 @@ from qdrant_client import QdrantClient
 from s1rag.config import ArmSettings, ModelSpec, Settings
 from s1rag.ingest.index import read_ingest_s1
 from s1rag.ingest.qdrant_server import open_qdrant
+from s1rag.ingest.chunk import Chunk
 from s1rag.llm.cache import embed_query_cached
 from s1rag.llm.client import Completion
 from s1rag.llm.embed import open_embedding_client
@@ -29,7 +30,7 @@ from s1rag.pipeline.generate import (
     request_generation,
 )
 from s1rag.pipeline.rerank import RerankedChunk, request_rerank
-from s1rag.pipeline.retrieve import RetrievedChunk, retrieve_chunks
+from s1rag.pipeline.retrieve import retrieve_chunks
 from s1rag.pipeline.route import AssignedRoute, FixedRoute, RoutedArm, Routing, S1Route, generator_for, request_route
 from s1rag.pipeline.s1_filter import Filtering, request_filter
 from s1rag.pipeline.trace import (
@@ -158,23 +159,23 @@ def _retrieve_step(
         question: str,
         settings: Settings,
         clients: QueryClients,
-) -> tuple[list[RetrievedChunk], RetrieveStep]:
+) -> tuple[list[Chunk], RetrieveStep]:
     embedding = embed_query_cached(settings, clients.embedder, question)
-    candidates, search_s = timed(lambda: retrieve_chunks(clients.qdrant, settings, question, embedding.vector))
+    scored, search_s = timed(lambda: retrieve_chunks(clients.qdrant, settings, question, embedding.vector))
     step = RetrieveStep(
         dense_k=settings.retrieval.dense_k,
         sparse_k=settings.retrieval.sparse_k,
-        chunks=[RetrievedRecord(id=chunk.id, url=chunk.url, score=chunk.score) for chunk in candidates],
+        chunks=[RetrievedRecord(id=chunk.id, url=chunk.url, score=score) for chunk, score in scored],
         # The embedding's latency is the first call's, so a cached embedding does not make the step look faster.
         **{**embedding.usage.model_dump(), "latency_s": embedding.usage.latency_s + search_s},
     )
-    return candidates, step
+    return [chunk for chunk, _score in scored], step
 
 
 def _rerank_step(
         question: str,
         settings: Settings,
-        candidates: list[RetrievedChunk],
+        candidates: list[Chunk],
         reranker: httpx.Client | None,
 ) -> tuple[list[RerankedChunk], RerankStep]:
     reranking = request_rerank(settings, question, candidates, client=reranker)

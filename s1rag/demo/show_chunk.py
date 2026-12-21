@@ -3,34 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass
-
-from qdrant_client import QdrantClient
 
 from s1rag.experiments.runner import RunRecord
-from s1rag.ingest.chunk import SECTION_SEPARATOR
-from s1rag.ingest.index import read_stored_payloads
+from s1rag.ingest.chunk import SECTION_SEPARATOR, Chunk
 from s1rag.ingest.repair import Repair, numbered_passage
 from s1rag.schemas import Question
-
-
-@dataclass(frozen=True)
-class StoredChunk:
-    """A chunk as the index holds it after repair and enrich."""
-
-    id: str
-    header: str | None
-    text: str
-
-
-def read_stored_chunks(qdrant: QdrantClient, chunk_ids: tuple[str, ...]) -> list[StoredChunk]:
-    """The stored chunks with these ids, in the order given. An id the index lacks is left out."""
-    payloads = read_stored_payloads(qdrant, list(chunk_ids))
-    return [
-        StoredChunk(chunk_id, payloads[chunk_id].get("header"), str(payloads[chunk_id]["text"]))
-        for chunk_id in chunk_ids
-        if chunk_id in payloads
-    ]
 
 
 def helped_questions(
@@ -48,9 +25,13 @@ def helped_questions(
     return [question for question in questions if question.id in helped]
 
 
-def chunk_view(repair: Repair, after: list[StoredChunk], helped: list[Question]) -> str:
-    """What show-chunk prints, top to bottom: the chunk, S1's answers, before, after, and the questions."""
+def chunk_view(repair: Repair, stored: dict[str, Chunk], helped: list[Question]) -> str:
+    """What show-chunk prints, top to bottom: the chunk, S1's answers, before, after, and the questions.
+
+    stored holds the index's chunks by id; the repair's results the index lacks are left out of "after".
+    """
     chunk = repair.chunk
+    after = [stored[chunk_id] for chunk_id in repair.result_ids if chunk_id in stored]
     passage, _lines, _cuts = numbered_passage(chunk.text)
     if after:
         chunks = (

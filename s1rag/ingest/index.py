@@ -14,7 +14,7 @@ from pathlib import Path
 from qdrant_client import QdrantClient, models
 
 from s1rag.config import Settings, load_settings
-from s1rag.ingest.chunk import Chunk, chunk_markdown, indexed_text
+from s1rag.ingest.chunk import Chunk, chunk_from_payload, chunk_markdown, chunk_payload
 from s1rag.ingest.dedupe import canonical_pages, first_copies, text_key
 from s1rag.ingest.enrich import request_enriched_chunks
 from s1rag.ingest.extract import canonical_url, extract_page
@@ -139,25 +139,11 @@ def upsert_chunks(client: QdrantClient, chunks: list[Chunk], vectors: list[list[
         models.PointStruct(
             id=chunk.id,
             vector={DENSE_VECTOR: vector, SPARSE_VECTOR: sparse_term_vector(chunk.indexed_text)},
-            payload=_payload(chunk),
+            payload=chunk_payload(chunk),
         )
         for chunk, vector in zip(chunks, vectors, strict=True)
     ]
     client.upsert(collection_name=COLLECTION_NAME, points=points)
-
-
-def _payload(chunk: Chunk) -> dict[str, object]:
-    return {
-        "text": chunk.text,
-        "url": chunk.url,
-        "section_path": list(chunk.section_path),
-        "position": chunk.position,
-        "prev_id": chunk.prev_id,
-        "next_id": chunk.next_id,
-        "source_role": chunk.source_role,
-        "qc_flags": list(chunk.qc_flags),
-        "header": chunk.header,
-    }
 
 
 def rebuild_index() -> IndexBuild:
@@ -416,16 +402,15 @@ def _sort_stored_chunks(
         stored: set[str],
 ) -> tuple[list[Chunk], list[Chunk]]:
     """The chunks to embed, and the stored chunks whose text is unchanged but whose other payload is not."""
-    present = [chunk.id for chunk in chunks if chunk.id in stored]
-    payloads = read_stored_payloads(client, present)
+    stored_chunks = read_stored_chunks(client, [chunk.id for chunk in chunks if chunk.id in stored])
     fresh: list[Chunk] = []
     relinked: list[Chunk] = []
     for chunk in chunks:
-        payload = payloads.get(chunk.id)
+        stored_chunk = stored_chunks.get(chunk.id)
         # Both vectors are made from the header and the text alone, so a chunk whose neighbours moved keeps them.
-        if payload is None or indexed_text(payload.get("header"), payload.get("text", "")) != chunk.indexed_text:
+        if stored_chunk is None or stored_chunk.indexed_text != chunk.indexed_text:
             fresh.append(chunk)
-        elif not _same_payload(chunk, payload):
+        elif stored_chunk != chunk:
             relinked.append(chunk)
     return fresh, relinked
 
@@ -435,31 +420,19 @@ def _overwrite_payloads(client: QdrantClient, chunks: list[Chunk]) -> None:
         return
     operations = [
         models.OverwritePayloadOperation(
-            overwrite_payload=models.SetPayload(payload=_payload(chunk), points=[chunk.id])
+            overwrite_payload=models.SetPayload(payload=chunk_payload(chunk), points=[chunk.id])
         )
         for chunk in chunks
     ]
     client.batch_update_points(collection_name=COLLECTION_NAME, update_operations=operations)
 
 
-def read_stored_payloads(client: QdrantClient, point_ids: list[str]) -> dict[str, dict]:
+def read_stored_chunks(client: QdrantClient, point_ids: list[str]) -> dict[str, Chunk]:
+    """The stored chunks with these ids, by id. An id the index lacks is left out."""
     if not point_ids:
         return {}
-    points = client.retrieve(
-        collection_name=COLLECTION_NAME,
-        ids=point_ids,
-        with_payload=True,
-        with_vectors=False,
-    )
-    return {str(point.id): dict(point.payload or {}) for point in points}
-
-
-def _same_payload(chunk: Chunk, payload: dict) -> bool:
-    actual = dict(payload)
-    section_path = actual.get("section_path")
-    if isinstance(section_path, tuple):
-        actual["section_path"] = list(section_path)
-    return all(actual.get(key) == value for key, value in _payload(chunk).items())
+    points = client.retrieve(collection_name=COLLECTION_NAME, ids=point_ids, with_payload=True, with_vectors=False)
+    return {str(point.id): chunk_from_payload(point.id, point.payload) for point in points}
 
 
 def _delete_point_ids(client: QdrantClient, point_ids: set[str]) -> None:

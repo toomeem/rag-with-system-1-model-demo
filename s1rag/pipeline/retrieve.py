@@ -2,31 +2,16 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Protocol
 
 from qdrant_client import QdrantClient, models
 
 from s1rag.config import Settings
+from s1rag.ingest.chunk import Chunk, chunk_from_payload
 from s1rag.ingest.index import COLLECTION_NAME, DENSE_VECTOR, SPARSE_VECTOR, sparse_term_vector
 
 # Rank constant from the original reciprocal rank fusion formula. Rank 1 scores 1/61.
 RRF_K = 60
-
-
-@dataclass(frozen=True)
-class RetrievedChunk:
-    id: str
-    score: float
-    text: str
-    url: str
-    section_path: tuple[str, ...]
-    position: int
-    prev_id: str | None
-    next_id: str | None
-    source_role: str | None
-    # S1 enrich's line naming the game and section. None on a build without ingestion S1.
-    header: str | None = None
 
 
 class _Point(Protocol):
@@ -50,13 +35,14 @@ def merge_hits(
         sparse_points: list[_Point],
         *,
         k: int = RRF_K,
-) -> list[RetrievedChunk]:
+) -> list[tuple[Chunk, float]]:
+    """Each chunk in either list with its fused score, best first."""
     by_id = _points_by_id(dense_points, sparse_points)
     fused = reciprocal_rank_fusion(
         [[str(p.id) for p in dense_points], [str(p.id) for p in sparse_points]],
         k=k,
     )
-    return [_chunk_from_point(by_id[point_id], score) for point_id, score in fused]
+    return [(chunk_from_payload(point_id, by_id[point_id].payload), score) for point_id, score in fused]
 
 
 def retrieve_chunks(
@@ -64,7 +50,7 @@ def retrieve_chunks(
         settings: Settings,
         question: str,
         query_vector: list[float],
-) -> list[RetrievedChunk]:
+) -> list[tuple[Chunk, float]]:
     """Search the dense index with the question's embedding and the sparse one with its terms, then fuse the lists."""
     dense_response, sparse_response = qdrant.query_batch_points(
         collection_name=COLLECTION_NAME,
@@ -93,24 +79,3 @@ def _points_by_id(dense_points: list[_Point], sparse_points: list[_Point]) -> di
         by_id.setdefault(str(point.id), point)
     return by_id
 
-
-def _chunk_from_point(point: _Point, score: float) -> RetrievedChunk:
-    payload = point.payload or {}
-    return RetrievedChunk(
-        id=str(point.id),
-        score=score,
-        text=str(_require(payload, "text")),
-        url=str(_require(payload, "url")),
-        section_path=tuple(str(part) for part in _require(payload, "section_path")),
-        position=int(_require(payload, "position")),
-        prev_id=str(payload["prev_id"]) if payload.get("prev_id") is not None else None,
-        next_id=str(payload["next_id"]) if payload.get("next_id") is not None else None,
-        source_role=str(payload["source_role"]) if payload.get("source_role") is not None else None,
-        header=str(payload["header"]) if payload.get("header") is not None else None,
-    )
-
-
-def _require(payload: dict[str, object], key: str) -> object:
-    if key not in payload:
-        raise RuntimeError(f"retrieved point is missing {key}")
-    return payload[key]

@@ -372,7 +372,8 @@ s1rag/
     cache.py              # SQLite cache of chat calls, generator samples, decision calls, reranks and query embeddings
   ingest/
     snapshot.py           # crawl once -> data/snapshot/ (raw HTML + manifest with source role), and read it
-    extract.py  chunk.py  quality.py
+    extract.py  quality.py
+    chunk.py              # splits pages; one Chunk type, stored whole as the Qdrant payload and in chunk_lineage
     dedupe.py             # one URL per page; one chunk per exact text
     repair.py  enrich.py  # S1 steps, run when ingest.s1 is on
     lineage.py            # chunk_lineage: each flagged chunk's verdict and what was done

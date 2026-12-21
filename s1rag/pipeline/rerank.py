@@ -9,11 +9,10 @@ import httpx
 from pydantic import BaseModel, NonNegativeInt
 
 from s1rag.config import Settings
-from s1rag.ingest.chunk import indexed_text
+from s1rag.ingest.chunk import Chunk, indexed_text
 from s1rag.llm.cache import cached_call
 from s1rag.llm.client import Billed, Usage
 from s1rag.llm.retry import retry_with_backoff
-from s1rag.pipeline.retrieve import RetrievedChunk
 from s1rag.pipeline.trace import timed
 
 RERANK_URL = "https://openrouter.ai/api/v1/rerank"
@@ -22,7 +21,7 @@ _RETRY_BASE_S = 2.0
 
 @dataclass(frozen=True)
 class RerankedChunk:
-    chunk: RetrievedChunk
+    chunk: Chunk
     relevance: float
 
 
@@ -43,7 +42,7 @@ class RerankReply(Billed):
 def request_rerank(
         settings: Settings,
         question: str,
-        candidates: list[RetrievedChunk],
+        candidates: list[Chunk],
         *,
         client: httpx.Client | None = None,
 ) -> Reranking:

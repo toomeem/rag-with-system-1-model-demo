@@ -9,10 +9,9 @@ import json
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import asdict
 from pathlib import Path
 
-from s1rag.ingest.chunk import Chunk
+from s1rag.ingest.chunk import STORED_CHUNK
 from s1rag.ingest.enrich import page_url
 from s1rag.ingest.repair import Repair
 from s1rag.schemas import ChunkVerdict
@@ -62,7 +61,7 @@ def store_repairs(connection: sqlite3.Connection, repairs: list[Repair]) -> None
                 repair.chunk.id,
                 page_url(repair.chunk.url),
                 repair.chunk.position,
-                json.dumps(asdict(repair.chunk), ensure_ascii=False),
+                STORED_CHUNK.dump_json(repair.chunk).decode(),
                 repair.verdict.model_dump_json(),
                 repair.applied,
                 repair.note,
@@ -109,6 +108,5 @@ def _open_read_only(path: Path) -> Iterator[sqlite3.Connection]:
 
 def _repair(row: tuple[str, str, str, str, str]) -> Repair:
     chunk, verdict, applied, note, result_ids = row
-    fields = json.loads(chunk)
-    stored = Chunk(**{**fields, "section_path": tuple(fields["section_path"]), "qc_flags": tuple(fields["qc_flags"])})
+    stored = STORED_CHUNK.validate_json(chunk)
     return Repair(stored, ChunkVerdict.model_validate_json(verdict), applied, note, tuple(json.loads(result_ids)))

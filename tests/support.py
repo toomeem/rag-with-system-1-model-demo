@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from s1rag.config import Settings
+from s1rag.ingest.chunk import Chunk
 from s1rag.pipeline.rerank import RerankedChunk
-from s1rag.pipeline.retrieve import RetrievedChunk
 
 
 def settings_with_fake_keys() -> Settings:
@@ -12,10 +12,9 @@ def settings_with_fake_keys() -> Settings:
     return Settings(openai_api_key="openai-test-key", openrouter_api_key="openrouter-test-key")
 
 
-def chunk(name: str, *, section_path: tuple[str, ...] = ("Page",), source_role: str = "primary") -> RetrievedChunk:
-    return RetrievedChunk(
+def chunk(name: str, *, section_path: tuple[str, ...] = ("Page",), source_role: str = "primary") -> Chunk:
+    return Chunk(
         id=name,
-        score=0.5,
         text=f"text of {name}",
         url=f"https://gta.wiki/w/{name}",
         section_path=section_path,

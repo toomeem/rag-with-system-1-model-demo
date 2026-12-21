@@ -4,15 +4,8 @@ from types import SimpleNamespace
 
 from qdrant_client import models
 
-from s1rag.ingest.chunk import Chunk
-from s1rag.ingest.index import (
-    COLLECTION_NAME,
-    _delete_point_ids,
-    _overwrite_payloads,
-    _payload,
-    _sort_stored_chunks,
-    reusable_build,
-)
+from s1rag.ingest.chunk import Chunk, chunk_payload
+from s1rag.ingest.index import COLLECTION_NAME, _delete_point_ids, _overwrite_payloads, _sort_stored_chunks, reusable_build
 
 
 def _chunk(text: str, point_id: str = "same") -> Chunk:
@@ -57,22 +50,22 @@ class ResumeTests(unittest.TestCase):
     def test_matching_payload_is_skipped_and_changed_text_is_not(self) -> None:
         same = _chunk("same text", "same")
         changed = _chunk("new text", "changed")
-        stored_changed = _payload(changed)
+        stored_changed = chunk_payload(changed)
         stored_changed["text"] = "old text"
-        store = _Store({same.id: _payload(same), changed.id: stored_changed})
+        store = _Store({same.id: chunk_payload(same), changed.id: stored_changed})
         fresh, relinked = _sort_stored_chunks(store, [same, changed], {same.id, changed.id})
         self.assertEqual(([chunk.id for chunk in fresh], relinked), (["changed"], []))
 
     def test_tuple_section_path_still_matches(self) -> None:
         chunk = _chunk("body", "same")
-        payload = _payload(chunk)
+        payload = chunk_payload(chunk)
         payload["section_path"] = tuple(payload["section_path"])
         store = _Store({chunk.id: payload})
         self.assertEqual(_sort_stored_chunks(store, [chunk], {chunk.id}), ([], []))
 
     def test_same_text_with_new_neighbours_keeps_its_vectors_and_gets_the_new_payload(self) -> None:
         chunk = replace(_chunk("body", "same"), next_id="new-neighbour")
-        stored = {**_payload(chunk), "next_id": "old-neighbour"}
+        stored = {**chunk_payload(chunk), "next_id": "old-neighbour"}
         store = _Store({chunk.id: stored})
         fresh, relinked = _sort_stored_chunks(store, [chunk], {chunk.id})
         self.assertEqual((fresh, relinked), ([], [chunk]))

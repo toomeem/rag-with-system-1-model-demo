@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest import mock
 
 from s1rag.ingest import index
-from s1rag.ingest.chunk import chunk_markdown
+from s1rag.ingest.chunk import chunk_markdown, chunk_payload
 from s1rag.ingest.dedupe import canonical_pages, first_copies, text_key
 from s1rag.ingest.extract import ExtractedPage, canonical_url
 
@@ -122,7 +122,7 @@ class BuildDedupeTests(unittest.TestCase):
         for chunks in index._dedupe_and_record_pages(iter(pages), stats, emitted):
             index._queue_chunks(None, chunks, pending, stats, set(), emitted)
         self.assertEqual([chunk.qc_flags for chunk in pending], [(), ("near_duplicate",)])
-        self.assertEqual(index._payload(pending[1])["qc_flags"], ["near_duplicate"])
+        self.assertEqual(chunk_payload(pending[1])["qc_flags"], ["near_duplicate"])
 
 
 if __name__ == "__main__":

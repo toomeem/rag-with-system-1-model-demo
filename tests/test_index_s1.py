@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from s1rag.ingest import index
+from s1rag.ingest.chunk import chunk_payload
 from s1rag.ingest.lineage import read_page_repairs
 from s1rag.ingest.repair import Repair, RepairedPage
 from s1rag.llm.client import Decision, DecisionAnswers, Usage
@@ -97,20 +98,19 @@ class RepairedPagesTests(unittest.TestCase):
 class HeaderReuseTests(unittest.TestCase):
     def test_a_chunk_whose_header_changed_is_embedded_again(self) -> None:
         chunk = replace(_chunk("body", "same"), header="GTA VI › Page")
-        stored = {**index._payload(chunk), "header": "Another GTA game › Page"}
+        stored = {**chunk_payload(chunk), "header": "Another GTA game › Page"}
         fresh, relinked = index._sort_stored_chunks(_Store({chunk.id: stored}), [chunk], {chunk.id})
         self.assertEqual((fresh, relinked), ([chunk], []))
 
     def test_a_chunk_with_the_same_header_and_text_keeps_its_vectors(self) -> None:
         chunk = replace(_chunk("body", "same"), header="GTA VI › Page")
-        store = _Store({chunk.id: index._payload(chunk)})
+        store = _Store({chunk.id: chunk_payload(chunk)})
         self.assertEqual(index._sort_stored_chunks(store, [chunk], {chunk.id}), ([], []))
 
-    def test_a_payload_stored_before_headers_and_flags_keeps_its_vectors_and_gets_the_new_payload(self) -> None:
+    def test_a_payload_stored_before_headers_and_flags_reads_as_the_same_chunk(self) -> None:
         chunk = _chunk("body", "same")
-        old = {key: value for key, value in index._payload(chunk).items() if key not in ("header", "qc_flags")}
-        fresh, relinked = index._sort_stored_chunks(_Store({chunk.id: old}), [chunk], {chunk.id})
-        self.assertEqual((fresh, relinked), ([], [chunk]))
+        old = {key: value for key, value in chunk_payload(chunk).items() if key not in ("header", "qc_flags")}
+        self.assertEqual(index._sort_stored_chunks(_Store({chunk.id: old}), [chunk], {chunk.id}), ([], []))
 
     def test_both_vectors_are_made_from_the_header_and_the_text(self) -> None:
         chunk = replace(_chunk("A sports car.", "same"), header="GTA VI › Sultan RS")

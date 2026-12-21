@@ -1,10 +1,10 @@
 import unittest
+from dataclasses import replace
 from unittest.mock import patch
 
 from s1rag.demo.compare import Panel, comparison_table, panel_text, request_comparison
 from s1rag.pipeline.generate import NOT_COVERED, Answer
 from s1rag.pipeline.rerank import RerankedChunk
-from s1rag.pipeline.retrieve import RetrievedChunk
 from s1rag.pipeline.route import FixedRoute, S1Route
 from s1rag.pipeline.run import QueryClients
 from s1rag.pipeline.trace import (
@@ -82,13 +82,7 @@ def _filter(covered: bool, *verdicts: VerdictRecord, cached: bool = False) -> Fi
 
 
 def _ranked(name: str, url: str) -> RerankedChunk:
-    base = chunk(name)
-    return RerankedChunk(
-        RetrievedChunk(
-            base.id, base.score, base.text, url, base.section_path, base.position, None, None, base.source_role
-        ),
-        0.5,
-    )
+    return RerankedChunk(replace(chunk(name), url=url), 0.5)
 
 
 class PanelTextTests(unittest.TestCase):

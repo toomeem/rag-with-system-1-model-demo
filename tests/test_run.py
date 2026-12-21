@@ -61,7 +61,7 @@ class RouteHookTests(unittest.TestCase):
         self.calls = _start_patches(
             self,
             embed_query_cached=embedding,
-            retrieve_chunks=[chunk("a")],
+            retrieve_chunks=[(chunk("a"), 0.5)],
             request_rerank=Reranking(chunks=reranked("a"), usage=Usage(model="cohere/rerank-5-pro", input_tokens=100, cost_usd=0.00001, latency_s=0.3, cached=False)),
             request_generation=Completion(text="Lucia [1].", usage=Usage(model="gpt-6.2-astra", input_tokens=900, output_tokens=40, cost_usd=0.0088, latency_s=3.5)),
             read_ingest_s1=False,
@@ -111,7 +111,7 @@ class AllS1Tests(unittest.TestCase):
         self.calls = _start_patches(
             self,
             embed_query_cached=embedding,
-            retrieve_chunks=[ranked.chunk for ranked in self.sources],
+            retrieve_chunks=[(ranked.chunk, 0.5) for ranked in self.sources],
             request_rerank=Reranking(chunks=self.sources, usage=Usage(model="cohere/rerank-5-pro", input_tokens=1200, cost_usd=0.00006, latency_s=0.3, cached=False)),
             request_route=(_SIMPLE, _s1_call(0.000004, 0.2)),
             request_filter=read_filtering(self.sources, probabilities, _s1_call(0.00003, 0.4)),
@@ -182,7 +182,7 @@ class FilterNotCoveredTests(unittest.TestCase):
         calls = _start_patches(
             self,
             embed_query_cached=embedding,
-            retrieve_chunks=[ranked.chunk for ranked in sources],
+            retrieve_chunks=[(ranked.chunk, 0.5) for ranked in sources],
             request_rerank=Reranking(chunks=sources, usage=Usage(model="cohere/rerank-5-pro", input_tokens=1200, cost_usd=0.00006, latency_s=0.3, cached=False)),
             request_filter=read_filtering(sources, probabilities, _s1_call(0.00003, 0.4)),
             read_ingest_s1=False,
@@ -207,7 +207,7 @@ class AnswerTests(unittest.TestCase):
         self.calls = _start_patches(
             self,
             embed_query_cached=embedding,
-            retrieve_chunks=self.candidates,
+            retrieve_chunks=[(candidate, 0.5) for candidate in self.candidates],
             request_rerank=reranking,
             request_generation=completion,
             read_ingest_s1=False,

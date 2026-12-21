@@ -7,9 +7,9 @@ from concurrent.futures import ThreadPoolExecutor
 from pydantic import BaseModel
 
 from s1rag.config import Settings
+from s1rag.ingest.chunk import Chunk
 from s1rag.llm.cache import complete_structured_cached
 from s1rag.llm.client import Completion
-from s1rag.pipeline.retrieve import RetrievedChunk
 from s1rag.pipeline.generate import passage
 from s1rag.prompts import load_prompt
 from s1rag.schemas import JudgeChunkVerdict, JudgeVerdict, Question
@@ -45,7 +45,7 @@ def request_judgment(
         settings: Settings,
         question: Question,
         answer_text: str,
-        context_chunks: list[RetrievedChunk],
+        context_chunks: list[Chunk],
 ) -> Judgment:
     """Grade the answer and every context chunk. Calls are cached, so a repeated chunk or answer is free."""
     # The verdicts do not depend on each other, so a run waits for the slowest call rather than the answer's plus it.
@@ -71,12 +71,12 @@ def request_judgment(
 def request_chunk_verdicts(
         settings: Settings,
         question_text: str,
-        chunks: list[RetrievedChunk],
+        chunks: list[Chunk],
 ) -> list[tuple[JudgeChunkVerdict, Completion]]:
     """One judge call per chunk, so a chunk two arms both retrieved is judged once and cached."""
     prompt = load_prompt(CHUNK_PROMPT_VERSION)
 
-    def request_verdict(chunk: RetrievedChunk) -> tuple[JudgeChunkVerdict, Completion]:
+    def request_verdict(chunk: Chunk) -> tuple[JudgeChunkVerdict, Completion]:
         fields = {"question": question_text, "passage": passage(chunk)}
         return complete_structured_cached(settings, settings.models.judge, prompt, fields, JudgeChunkVerdict)
 

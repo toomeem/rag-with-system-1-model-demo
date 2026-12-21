@@ -9,7 +9,7 @@ from rich.console import Console
 
 from s1rag.config import Settings, load_settings
 from s1rag.demo.compare import comparison_table, request_comparison
-from s1rag.demo.show_chunk import chunk_view, helped_questions, page_listing, read_stored_chunks
+from s1rag.demo.show_chunk import chunk_view, helped_questions, page_listing
 from s1rag.evals.gen_questions import (
     DRAFTS_PATH,
     DraftPlan,
@@ -35,7 +35,7 @@ from s1rag.experiments.runner import (
     run_and_save_arms,
     selected_arms,
 )
-from s1rag.ingest.index import IndexBuild, read_build_complete, read_ingest_s1, rebuild_index
+from s1rag.ingest.index import IndexBuild, read_build_complete, read_ingest_s1, read_stored_chunks, rebuild_index
 from s1rag.ingest.lineage import read_page_repairs, read_repair
 from s1rag.ingest.qdrant_server import open_qdrant
 from s1rag.ingest.snapshot import crawl_and_save_snapshot
@@ -194,12 +194,12 @@ def show_chunk(
     try:
         if not (read_build_complete(qdrant) and read_ingest_s1(qdrant)):
             raise typer.BadParameter("the current index build was made without ingestion S1, so it has no repairs")
-        after = read_stored_chunks(qdrant, repair.result_ids)
+        stored = read_stored_chunks(qdrant, list(repair.result_ids))
     finally:
         qdrant.close()
     records = (record for path in sorted(RESULTS_DIR.glob("*.jsonl")) for record in read_models(path, RunRecord))
     helped = helped_questions(repair.result_ids, records, read_models(settings.runs.questions, Question))
-    typer.echo(chunk_view(repair, after, helped))
+    typer.echo(chunk_view(repair, stored, helped))
 
 
 def _reviewed_questions(settings: Settings) -> list[Question]:
