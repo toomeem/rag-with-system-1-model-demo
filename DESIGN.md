@@ -360,7 +360,7 @@ s1rag/
     lineage.py            # chunk_lineage: each flagged chunk's verdict and what was done
     index.py              # (re)builds the single Qdrant collection; records ingest_s1 on the build
   pipeline/
-    retrieve.py  rerank.py  s1_filter.py  route.py  context.py  generate.py
+    retrieve.py  rerank.py  s1_filter.py  route.py  generate.py   # generate.py also numbers the context
     trace.py              # one step's inputs, outputs, model, tokens, cost and latency
     run.py                # answer(question, routed arm) -> Answer + Trace
   evals/
