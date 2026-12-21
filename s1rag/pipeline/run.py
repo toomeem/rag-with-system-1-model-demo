@@ -1,4 +1,4 @@
-"""answer(question, routed) -> Answer + Trace for one pipeline configuration."""
+"""request_answer(question, arm) -> Answer + Trace for one pipeline configuration."""
 
 from __future__ import annotations
 
@@ -67,7 +67,7 @@ def open_query_clients(settings: Settings) -> Iterator[QueryClients]:
         yield QueryClients(qdrant=qdrant, embedder=embedder, reranker=reranker)
 
 
-def answer(
+def request_answer(
         question: str,
         arm: ArmSettings,
         settings: Settings,
@@ -80,7 +80,7 @@ def answer(
     clients may be None only for a closed-book arm, which reads no index.
     """
     generator, route_steps = request_route_steps(question, settings, arm, assigned)
-    return answer_with_route(question, arm, settings, clients, generator, route_steps, sample=None)
+    return request_answer_with_route(question, arm, settings, clients, generator, route_steps, sample=None)
 
 
 def request_route_steps(
@@ -105,7 +105,7 @@ def request_route_steps(
             assert_never(arm.routing)
 
 
-def answer_with_route(
+def request_answer_with_route(
         question: str,
         arm: ArmSettings,
         settings: Settings,
@@ -114,7 +114,7 @@ def answer_with_route(
         route_steps: list[TraceStep],
         sample: int | None,
 ) -> tuple[Answer, Trace]:
-    """answer, for a route already taken by request_route_steps. Calls the paid APIs.
+    """request_answer, for a route already taken by request_route_steps. Calls the paid APIs.
 
     sample is the run's repeat number, which caches the generator's reply; None asks the generator afresh.
     """

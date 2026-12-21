@@ -48,34 +48,18 @@ class _Store:
 
 
 class ResumeTests(unittest.TestCase):
-    def test_matching_payload_is_skipped_and_changed_text_is_not(self) -> None:
-        same = _chunk("same text", "same")
-        changed = _chunk("new text", "changed")
-        stored_changed = chunk_payload(changed)
-        stored_changed["text"] = "old text"
-        store = _Store({same.id: chunk_payload(same), changed.id: stored_changed})
-        fresh, relinked = _sort_stored_chunks(store, [same, changed], {same.id, changed.id})
-        self.assertEqual(([chunk.id for chunk in fresh], relinked), (["changed"], []))
-
-    def test_tuple_section_path_still_matches(self) -> None:
-        chunk = _chunk("body", "same")
-        payload = chunk_payload(chunk)
-        payload["section_path"] = tuple(payload["section_path"])
-        store = _Store({chunk.id: payload})
-        self.assertEqual(_sort_stored_chunks(store, [chunk], {chunk.id}), ([], []))
+    def test_an_unchanged_chunk_is_skipped_and_a_new_or_changed_text_is_embedded(self) -> None:
+        same, changed, new = _chunk("same text", "same"), _chunk("new text", "changed"), _chunk("body", "new")
+        stored = {same.id: same, changed.id: replace(changed, text="old text")}
+        self.assertEqual(_sort_stored_chunks([same, changed, new], stored), ([changed, new], []))
 
     def test_same_text_with_new_neighbours_keeps_its_vectors_and_gets_the_new_payload(self) -> None:
         chunk = replace(_chunk("body", "same"), next_id="new-neighbour")
-        stored = {**chunk_payload(chunk), "next_id": "old-neighbour"}
-        store = _Store({chunk.id: stored})
-        fresh, relinked = _sort_stored_chunks(store, [chunk], {chunk.id})
+        fresh, relinked = _sort_stored_chunks([chunk], {chunk.id: replace(chunk, next_id="old-neighbour")})
         self.assertEqual((fresh, relinked), ([], [chunk]))
+        store = _Store({chunk.id: chunk_payload(relinked[0])})
         overwrite_payloads(store, relinked)
         self.assertEqual(store.points[chunk.id]["next_id"], "new-neighbour")
-
-    def test_a_chunk_not_stored_is_embedded(self) -> None:
-        chunk = _chunk("body", "new")
-        self.assertEqual(_sort_stored_chunks(_Store({}), [chunk], set()), ([chunk], []))
 
 
 class ReusableBuildTests(unittest.TestCase):

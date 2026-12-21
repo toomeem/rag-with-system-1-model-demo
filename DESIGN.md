@@ -382,13 +382,13 @@ s1rag/
   pipeline/
     retrieve.py  rerank.py  s1_filter.py  route.py  generate.py   # generate.py also numbers the context
     trace.py              # one step's inputs, outputs, model, tokens, cost and latency
-    run.py                # answer(question, arm, assigned generator for random/oracle arms) -> Answer + Trace
+    run.py                # request_answer(question, arm, assigned generator for random/oracle arms) -> Answer + Trace
   evals/
     gen_questions.py      # draft questions from whole pages
     review.py             # CLI: accept / edit / reject; tag spoilers
     contamination.py      # closed-book check; sets known_closed_book
     judge.py              # LLM judge against the reference answer
-    metrics.py            # overall + per-category metrics, bootstrap CIs
+    metrics.py            # overall + per-category metrics, bootstrap CIs, and the table `run` prints
   experiments/
     arms.yaml             # every arm, and the arms each study compares
     runner.py             # runs arms; random and oracle routing; contamination marks

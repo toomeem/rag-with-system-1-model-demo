@@ -21,7 +21,7 @@ from s1rag.evals.gen_questions import (
     plan_input_tokens,
     read_gta_vi_pages,
 )
-from s1rag.evals.metrics import arm_metrics
+from s1rag.evals.metrics import arm_metrics, metrics_table
 from s1rag.evals.review import review_drafts_interactively
 from s1rag.experiments.runner import (
     CLOSED_BOOK_ARMS,
@@ -29,7 +29,6 @@ from s1rag.experiments.runner import (
     RunRecord,
     known_closed_book_ids,
     mark_known_closed_book,
-    metrics_table,
     pilot_questions,
     results_path,
     run_and_save_arms,
@@ -42,7 +41,7 @@ from s1rag.ingest.qdrant_server import open_qdrant
 from s1rag.ingest.snapshot import crawl_and_save_snapshot
 from s1rag.jsonl import read_models, write_jsonl
 from s1rag.pipeline.generate import Answer
-from s1rag.pipeline.run import answer, open_query_clients
+from s1rag.pipeline.run import open_query_clients, request_answer
 from s1rag.pipeline.trace import Trace
 from s1rag.schemas import Question, QuestionCategory
 
@@ -82,7 +81,7 @@ def ask(
     """Answer one question from the index with gen_large, citing numbered sources."""
     settings = load_settings()
     with open_query_clients(settings) as clients:
-        result, trace = answer(question, settings.arms[ASK_ARM], settings, clients)
+        result, trace = request_answer(question, settings.arms[ASK_ARM], settings, clients)
     typer.echo(trace.model_dump_json(indent=2) if show_trace else format_answer(result, trace))
 
 
@@ -95,7 +94,7 @@ def compare(
     settings = load_settings()
     with open_query_clients(settings) as clients:
         if answer_only:
-            result, _trace = answer(question, settings.arms[ANSWER_ONLY_ARM], settings, clients)
+            result, _trace = request_answer(question, settings.arms[ANSWER_ONLY_ARM], settings, clients)
             typer.echo(result.text)
             return
         panels = request_comparison(question, settings, clients)

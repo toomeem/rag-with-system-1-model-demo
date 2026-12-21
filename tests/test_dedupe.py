@@ -96,18 +96,17 @@ class BuildDedupeTests(unittest.TestCase):
             WIKI + "Bones": f"# Bones\n\nA dog.\n\n{NAVBOX}",
             WIKI + "Lucia": f"# Lucia\n\nA protagonist.\n\n{NAVBOX}\n\n## Trivia\n\nNone yet.",
         }
-        stats, emitted, pending = index._Stats(), index._Emitted(), []
+        stats = index._Stats()
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(
                 index, "extract_page", lambda html, url: ExtractedPage(pages[url], frozenset())
         ):
             path = Path(folder) / "page.html"
             path.write_bytes(b"")
             extracted = (index.read_page_chunks((url, path, None)) for url in pages)
-            for chunks in index._dedupe_and_record_pages(extracted, stats, emitted):
-                index._queue_chunks(None, chunks, pending, stats, set(), emitted)
+            pending = [chunk for chunks in index._dedupe_and_record_pages(extracted, stats, index._Emitted())
+                       for chunk in chunks]
         self.assertEqual([chunk.text for chunk in pending].count(NAVBOX), 1)
         self.assertEqual(stats.repeated_chunks, 1)
-        self.assertEqual(emitted.ids, {chunk.id for chunk in pending})
         lucia = [chunk for chunk in pending if chunk.url.startswith(WIKI + "Lucia")]
         self.assertEqual([chunk.position for chunk in lucia], [0, 2])
         self.assertEqual(lucia[0].next_id, lucia[1].id)
@@ -118,9 +117,8 @@ class BuildDedupeTests(unittest.TestCase):
             chunk_markdown(f"# Bones\n\n{body}.", WIKI + "Bones", None),
             chunk_markdown(f"# Bones\n\n{body}!", WIKI + "Bones_(dog)", None),
         ]
-        stats, emitted, pending = index._Stats(), index._Emitted(), []
-        for chunks in index._dedupe_and_record_pages(iter(pages), stats, emitted):
-            index._queue_chunks(None, chunks, pending, stats, set(), emitted)
+        deduped = index._dedupe_and_record_pages(iter(pages), index._Stats(), index._Emitted())
+        pending = [chunk for chunks in deduped for chunk in chunks]
         self.assertEqual([chunk.qc_flags for chunk in pending], [(), ("near_duplicate",)])
         self.assertEqual(chunk_payload(pending[1])["qc_flags"], ["near_duplicate"])
 

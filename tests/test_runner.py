@@ -149,7 +149,7 @@ class RunAndSaveTests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.results = Path(directory.name)
-        self.answer = patch.object(runner, "answer_with_route", side_effect=_fake_answer).start()
+        self.answer = patch.object(runner, "request_answer_with_route", side_effect=_fake_answer).start()
         self.judge = patch.object(runner, "request_judgment", side_effect=_fake_judgment).start()
         patch.object(runner, "read_current_build", return_value=False).start()
         self.addCleanup(patch.stopall)

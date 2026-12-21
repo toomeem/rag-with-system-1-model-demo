@@ -168,17 +168,13 @@ def _write_pages(
         if settings.ingest.s1:
             ready = _request_repaired_pages(ready, settings, stats)
         for number, chunks in enumerate(ready, start=1):
-            _queue_chunks(qdrant, chunks, pending, stats, stored, emitted)
+            emitted.ids.update(chunk.id for chunk in chunks)
+            pending.extend(_write_relinked_and_list_new(qdrant, chunks, stored, stats))
             while len(pending) >= batch_size:
                 embeddings.submit(pending[:batch_size])
                 del pending[:batch_size]
             if number % 200 == 0:
-                print(
-                    f"stored {number} of {len(work)} pages; new {stats.chunks}, "
-                    f"already stored {stats.skipped_existing} ({stats.relinked} with new links); "
-                    f"S1 {stats.s1_calls} calls, ${stats.s1_cost_usd:.2f}",
-                    flush=True,
-                )
+                print(_progress_line(number, len(work), stats), flush=True)
         if pending:
             embeddings.submit(pending)
     return stats, emitted.ids
@@ -285,30 +281,31 @@ def _request_repaired_pages(pages: Iterator[list[Chunk]], settings: Settings, st
         pool.shutdown(cancel_futures=True)
 
 
-def _queue_chunks(
+def _progress_line(number: int, total: int, stats: _Stats) -> str:
+    return (
+        f"stored {number} of {total} pages; new {stats.chunks}, "
+        f"already stored {stats.skipped_existing} ({stats.relinked} with new links); "
+        f"S1 {stats.s1_calls} calls, ${stats.s1_cost_usd:.2f}"
+    )
+
+
+def _write_relinked_and_list_new(
         qdrant: QdrantClient,
         chunks: list[Chunk],
-        pending: list[Chunk],
-        stats: _Stats,
         stored: set[str],
-        emitted: _Emitted,
-) -> None:
-    """Queue one page's chunks for embedding, less the ones the stored index already holds unchanged."""
-    emitted.ids.update(chunk.id for chunk in chunks)
-    fresh, relinked = _sort_stored_chunks(qdrant, chunks, stored)
+        stats: _Stats,
+) -> list[Chunk]:
+    """Overwrite the payloads of this page's stored chunks whose links changed, and return the ones to embed."""
+    stored_chunks = read_stored_chunks(qdrant, [chunk.id for chunk in chunks if chunk.id in stored])
+    fresh, relinked = _sort_stored_chunks(chunks, stored_chunks)
     overwrite_payloads(qdrant, relinked)
     stats.skipped_existing += len(chunks) - len(fresh)
     stats.relinked += len(relinked)
-    pending.extend(fresh)
+    return fresh
 
 
-def _sort_stored_chunks(
-        client: QdrantClient,
-        chunks: list[Chunk],
-        stored: set[str],
-) -> tuple[list[Chunk], list[Chunk]]:
+def _sort_stored_chunks(chunks: list[Chunk], stored_chunks: dict[str, Chunk]) -> tuple[list[Chunk], list[Chunk]]:
     """The chunks to embed, and the stored chunks whose text is unchanged but whose other payload is not."""
-    stored_chunks = read_stored_chunks(client, [chunk.id for chunk in chunks if chunk.id in stored])
     fresh: list[Chunk] = []
     relinked: list[Chunk] = []
     for chunk in chunks:

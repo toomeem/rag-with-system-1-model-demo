@@ -13,6 +13,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from urllib.parse import urldefrag
 
+from rich.table import Table
+
 from s1rag.experiments.runner import RunRecord
 from s1rag.pipeline.trace import ContextStep, FilterStep, GenerateStep, RerankStep, SourceRecord
 from s1rag.schemas import Question
@@ -161,3 +163,31 @@ def _quantile(values: list[float], fraction: float) -> float:
     if len(values) == 1:
         return values[0]
     return statistics.quantiles(values, n=100, method="inclusive")[round(fraction * 100) - 1]
+
+
+_SUMMARY_COLUMNS = (
+    ("accuracy", "Accuracy", 2),
+    ("unanswerable_handled", "Unans. handled", 2),
+    ("distractor_rate", "Distractors", 2),
+    ("recall_at_12", "Recall@12", 2),
+    ("context_precision", "Ctx precision", 2),
+    ("generator_tokens", "Gen tokens", 0),
+    ("cost_usd", "$/question", 4),
+)
+
+
+def metrics_table(title: str, rows: list[ArmMetrics]) -> Table:
+    table = Table(title=title)
+    table.add_column("Arm")
+    for _name, header, _decimals in _SUMMARY_COLUMNS:
+        table.add_column(header, justify="right")
+    table.add_column("p50 / p95 s", justify="right")
+    for row in rows:
+        cells = [
+            "-"
+            if (est := row.estimates[name]) is None
+            else f"{est.mean:.{decimals}f}\n[{est.low:.{decimals}f}, {est.high:.{decimals}f}]"
+            for name, _header, decimals in _SUMMARY_COLUMNS
+        ]
+        table.add_row(row.arm, *cells, f"{row.latency_p50_s:.1f} / {row.latency_p95_s:.1f}")
+    return table

@@ -6,7 +6,7 @@ from s1rag.llm.cache import QueryEmbedding
 from s1rag.llm.client import Completion, Decision, DecisionAnswers, Usage
 from s1rag.pipeline.generate import NOT_COVERED
 from s1rag.pipeline.rerank import RerankedChunk, Reranking
-from s1rag.pipeline.run import QueryClients, answer
+from s1rag.pipeline.run import QueryClients, request_answer
 from s1rag.pipeline.s1_filter import read_filtering
 from s1rag.schemas import RouteDecision
 from tests.support import chunk, reranked, settings_with_fake_keys
@@ -67,7 +67,7 @@ class RouteHookTests(unittest.TestCase):
         )
 
     def test_an_assigned_route_picks_the_generator_and_is_traced(self) -> None:
-        _result, trace = answer(_QUESTION, self.settings.arms["random_routing"], self.settings, _CLIENTS, "large")
+        _result, trace = request_answer(_QUESTION, self.settings.arms["random_routing"], self.settings, _CLIENTS, "large")
         self.assertEqual(self.calls["request_generation"].call_args.args[1], self.settings.models.gen_large)
         route = trace.steps[0]
         self.assertEqual((route.name, route.model, route.routing, route.generator), ("route", None, "random", "large"))
@@ -77,7 +77,7 @@ class RouteHookTests(unittest.TestCase):
     def test_only_a_random_or_oracle_arm_runs_with_an_assigned_generator(self) -> None:
         for arm, assigned in (("random_routing", None), ("baseline_large", "large")):
             with self.subTest(arm=arm), self.assertRaisesRegex(ValueError, f"arm {arm} routes by"):
-                answer(_QUESTION, self.settings.arms[arm], self.settings, _CLIENTS, assigned)
+                request_answer(_QUESTION, self.settings.arms[arm], self.settings, _CLIENTS, assigned)
 
 
 class ClosedBookTests(unittest.TestCase):
@@ -85,7 +85,7 @@ class ClosedBookTests(unittest.TestCase):
         self.settings = settings_with_fake_keys()
         completion = Completion(text="Lucia is from Liberty City.", usage=Usage(model="gpt-6.2-astra", input_tokens=60, output_tokens=12, cost_usd=0.00096, latency_s=1.2))
         self.calls = _start_patches(self, request_closed_book=completion)
-        self.result, self.trace = answer(_QUESTION, self.settings.arms["closed_book_large"], self.settings,
+        self.result, self.trace = request_answer(_QUESTION, self.settings.arms["closed_book_large"], self.settings,
                                          _CLIENTS)
 
     def test_the_generator_answers_without_retrieval(self) -> None:
@@ -121,7 +121,7 @@ class AllS1Tests(unittest.TestCase):
             request_generation=Completion(text="Lucia is a protagonist [3].", usage=Usage(model="gpt-6.1-terra", input_tokens=700, output_tokens=30, cost_usd=0.00085, latency_s=2.0)),
             read_ingest_s1=False,
         )
-        self.result, self.trace = answer(_QUESTION, self.settings.arms["all_s1"], self.settings, _CLIENTS)
+        self.result, self.trace = request_answer(_QUESTION, self.settings.arms["all_s1"], self.settings, _CLIENTS)
 
     def test_a_simple_question_goes_to_the_small_generator(self) -> None:
         self.assertEqual(self.calls["request_route"].call_args.args, (self.settings, _QUESTION))
@@ -169,7 +169,7 @@ class CachedS1RouteTests(unittest.TestCase):
             request_route=(decision, _s1_call(0.00003, 0.5, cached=True)),
             request_closed_book=Completion(text="Lucia.", usage=Usage(model="gpt-6.2-astra", input_tokens=60, output_tokens=12, cost_usd=0.00096, latency_s=1.2)),
         )
-        _result, trace = answer(_QUESTION, settings.arms["closed_book_s1"], settings, _CLIENTS)
+        _result, trace = request_answer(_QUESTION, settings.arms["closed_book_s1"], settings, _CLIENTS)
         route = trace.steps[0]
         self.assertTrue(route.cached)
         self.assertEqual((route.cost_usd, route.latency_s), (0.00003, 0.5))
@@ -190,7 +190,7 @@ class FilterNotCoveredTests(unittest.TestCase):
             request_filter=read_filtering(sources, probabilities, _s1_call(0.00003, 0.4)),
             read_ingest_s1=False,
         )
-        result, trace = answer(_QUESTION, settings.arms["small_s1"], settings, _CLIENTS)
+        result, trace = request_answer(_QUESTION, settings.arms["small_s1"], settings, _CLIENTS)
         calls["request_generation"].assert_not_called()
         self.assertEqual(result.text, NOT_COVERED)
         self.assertTrue(result.not_covered)
@@ -215,7 +215,7 @@ class AnswerTests(unittest.TestCase):
             request_generation=completion,
             read_ingest_s1=False,
         )
-        self.result, self.trace = answer(_QUESTION, self.settings.arms["baseline_large"], self.settings,
+        self.result, self.trace = request_answer(_QUESTION, self.settings.arms["baseline_large"], self.settings,
                                          _CLIENTS)
 
     def test_answer_cites_into_the_reranked_sources(self) -> None:

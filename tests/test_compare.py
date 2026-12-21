@@ -171,7 +171,7 @@ class ComparisonTableTests(unittest.TestCase):
             ingest_s1 = None if arm.startswith("closed") else False
             return answer, _trace(_generate(), ingest_s1=ingest_s1)
 
-        with patch("s1rag.demo.compare.answer", side_effect=fake_answer) as answer:
+        with patch("s1rag.demo.compare.request_answer", side_effect=fake_answer) as answer:
             panels = request_comparison(_QUESTION, settings, QueryClients(qdrant=object(), embedder=object()))
         self.assertEqual([panel.arm for panel in panels], ["closed_book_large", "baseline_large", "all_s1"])
         self.assertEqual([call.args[1].name for call in answer.call_args_list], [panel.arm for panel in panels])

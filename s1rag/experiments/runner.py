@@ -11,10 +11,8 @@ from collections.abc import Iterable
 from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 from pydantic import BaseModel
-from rich.table import Table
 
 from s1rag.config import REPO_ROOT, ArmSettings, Settings
 from s1rag.evals.judge import Judgment, request_judgment
@@ -22,12 +20,9 @@ from s1rag.ingest.collection import read_build_complete, read_ingest_s1
 from s1rag.jsonl import append_jsonl, read_models
 from s1rag.parallel import map_and_save
 from s1rag.pipeline.route import generator_for, random_routes, request_route
-from s1rag.pipeline.run import QueryClients, answer_with_route, open_query_clients, request_route_steps
+from s1rag.pipeline.run import QueryClients, open_query_clients, request_answer_with_route, request_route_steps
 from s1rag.pipeline.trace import AssignedRouteStep, ContextStep, S1RouteStep, Trace
 from s1rag.schemas import Generator, Question
-
-if TYPE_CHECKING:
-    from s1rag.evals.metrics import ArmMetrics
 
 RESULTS_DIR = REPO_ROOT / "s1rag" / "data" / "results"
 
@@ -175,7 +170,7 @@ def request_judged_answer(
         steps = [*route_steps, *(step for step in donor.trace.steps if step.name != "route")]
         trace = donor.trace.model_copy(update={"arm": arm.name, "steps": steps})
         return TaskResult(donor.model_copy(update={"arm": arm.name, "trace": trace}), reused=True)
-    result, trace = answer_with_route(question.question, arm, settings, clients, generator, route_steps, sample=repeat)
+    result, trace = request_answer_with_route(question.question, arm, settings, clients, generator, route_steps, sample=repeat)
     context = [ranked.chunk for ranked in result.sources] if trace.step(ContextStep) is not None else []
     judgment = request_judgment(settings, question, result.text, context)
     record = RunRecord(arm=arm.name, question_id=question.id, repeat=repeat, trace=trace, judgment=judgment)
@@ -206,13 +201,7 @@ def run_and_save_arm(
     path = results_path(results_dir, arm_name)
     done = {(record.question_id, record.repeat) for record in read_models(path, RunRecord)}
     todo = pending_tasks(pilot_questions(questions, limit), settings.runs.repeats, done)
-    repeats = {repeat for _question, repeat in todo}
-    large_count = (
-        sum(generator_for(request_route(settings, q.question)[0]) == "large" for q in questions)
-        if arm.routing == "random" and repeats
-        else None
-    )
-    routes = {repeat: assigned_routes(arm, questions, repeat, large_count) for repeat in repeats}
+    routes = request_routes_by_repeat(settings, arm, questions, {repeat for _question, repeat in todo})
     records_by_arm = {name: read_models(results_path(results_dir, name), RunRecord) for name in settings.arms}
     donors = donor_records(settings.arms, records_by_arm)
     results = map_and_save(
@@ -224,10 +213,30 @@ def run_and_save_arm(
         max_workers=workers,
         error_label="runs",
     )
+    return arm_run(arm_name, len(done), results)
+
+
+def request_routes_by_repeat(
+        settings: Settings,
+        arm: ArmSettings,
+        questions: list[Question],
+        repeats: set[int],
+) -> dict[int, dict[str, Generator]]:
+    """The runner's routes for each repeat about to run (see assigned_routes).
+
+    Random routing sends as many questions to large as the S1 router does, so it asks S1 about every question.
+    """
+    large_count = None
+    if arm.routing == "random" and repeats:
+        large_count = sum(generator_for(request_route(settings, q.question)[0]) == "large" for q in questions)
+    return {repeat: assigned_routes(arm, questions, repeat, large_count) for repeat in repeats}
+
+
+def arm_run(arm_name: str, already_run: int, results: list[TaskResult]) -> ArmRun:
     paid = [result.record for result in results if not result.reused]
     return ArmRun(
         arm=arm_name,
-        already_run=len(done),
+        already_run=already_run,
         ran=len(paid),
         reused=len(results) - len(paid),
         pipeline_cost_usd=sum(record.trace.cost_usd for record in paid),
@@ -255,34 +264,6 @@ def known_closed_book_ids(records: list[RunRecord]) -> set[str]:
 def mark_known_closed_book(questions: list[Question], known: set[str]) -> list[Question]:
     """Set known_closed_book from this check alone, so a rerun also clears a flag it no longer earns."""
     return [question.model_copy(update={"known_closed_book": question.id in known}) for question in questions]
-
-
-_SUMMARY_COLUMNS = (
-    ("accuracy", "Accuracy", 2),
-    ("unanswerable_handled", "Unans. handled", 2),
-    ("distractor_rate", "Distractors", 2),
-    ("recall_at_12", "Recall@12", 2),
-    ("context_precision", "Ctx precision", 2),
-    ("generator_tokens", "Gen tokens", 0),
-    ("cost_usd", "$/question", 4),
-)
-
-
-def metrics_table(title: str, rows: list[ArmMetrics]) -> Table:
-    table = Table(title=title)
-    table.add_column("Arm")
-    for _name, header, _decimals in _SUMMARY_COLUMNS:
-        table.add_column(header, justify="right")
-    table.add_column("p50 / p95 s", justify="right")
-    for row in rows:
-        cells = [
-            "-"
-            if (est := row.estimates[name]) is None
-            else f"{est.mean:.{decimals}f}\n[{est.low:.{decimals}f}, {est.high:.{decimals}f}]"
-            for name, _header, decimals in _SUMMARY_COLUMNS
-        ]
-        table.add_row(row.arm, *cells, f"{row.latency_p50_s:.1f} / {row.latency_p95_s:.1f}")
-    return table
 
 
 def run_and_save_arms(
