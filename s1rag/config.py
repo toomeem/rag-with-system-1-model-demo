@@ -74,13 +74,12 @@ class CrawlSourceSettings(BaseModel):
     name: str
     seeds: list[str]
     role: str
-    include: list[str] = Field(default_factory=list)
     max_pages: int | None = None
     url_contains: list[str] = Field(default_factory=list)
 
 
 class CrawlSettings(BaseModel):
-    """Crawl policy from config.yaml. The snapshot crawler reads these fields."""
+    """Crawl policy from config.yaml, read by `s1rag snapshot`."""
 
     snapshot_date: str
     sources: list[CrawlSourceSettings]

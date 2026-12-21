@@ -1,4 +1,4 @@
-"""Typer CLI: snapshot, ingest, ask, compare, questions, review, contamination, run, report, show-chunk."""
+"""Typer CLI: snapshot, ingest, ask, compare, questions, review, contamination, run, show-chunk."""
 
 from __future__ import annotations
 
@@ -40,6 +40,7 @@ from s1rag.experiments.runner import (
 from s1rag.ingest.index import IndexBuild, read_build_complete, read_ingest_s1, rebuild_index
 from s1rag.ingest.lineage import read_page_repairs, read_repair
 from s1rag.ingest.qdrant_server import open_qdrant
+from s1rag.ingest.snapshot import crawl_and_save_snapshot
 from s1rag.jsonl import read_models, write_jsonl
 from s1rag.pipeline.generate import Answer
 from s1rag.pipeline.route import config_arm
@@ -61,6 +62,12 @@ app = typer.Typer(help="S1-augmented RAG demo for GTA VI.")
 @app.callback()
 def main() -> None:
     """Local RAG pipeline with system-1 helpers."""
+
+
+@app.command("snapshot")
+def snapshot() -> None:
+    """Crawl the sources in config.yaml into data/snapshot/. A crawl that stops resumes where it left off."""
+    typer.echo(f"Manifest: {crawl_and_save_snapshot(load_settings().crawl)}")
 
 
 @app.command("ingest")

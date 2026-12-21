@@ -135,15 +135,24 @@ Every metric is reported overall and broken down by question category, since S1'
 | Vice City | Distractor, 150 pages | Seed `https://gta.wiki/w/Grand_Theft_Auto:_Vice_City`. The cap counts pages whose URL contains `Vice_City`, not every link on that page |
 
 - Exclude leak, rumor and beta pages so the knowledge base contains confirmed facts only. Patterns match a path token,
-  case-insensitively: `/beta` does not match Elizabeta, and `/leaks` also matches `leaked` but not a mission title that
+  case-insensitively: `/beta` does not match Elizabeta, and `/leaks` and `/leaked` do not match a mission title that
   only says Leak.
 - Wikis change hourly after launch: crawl once, freeze it, and only write questions answerable from the snapshot.
 - 0.2 seconds between requests per host.
-- The crawl of a source records that source's role on the pages it saves. A page with no role stays unassigned until
-  that crawl writes it, so the report can measure distractor rate.
+- Capped sources crawl first, so their pages carry their role before the uncapped crawl reaches them. Each manifest
+  row records the role of the source that saved the page, which the distractor rate is measured from. A crawl does not
+  follow links from another source's pages.
 - The wiki serves a redirect under the redirect's own URL, so 3,583 saved URLs are a second copy of another saved page.
   The snapshot keeps them. The index build uses one URL per page: the one the page's `<link rel="canonical">` names
   when that URL was saved, otherwise the first saved URL that names it. The page takes the role recorded for that URL.
+
+### Getting the snapshot
+
+The snapshot (3.5 GB of HTML) is not in the repository. To rerun on the pages the questions were written from,
+download the frozen snapshot of 2026-12-06 and unpack it so that `s1rag/data/snapshot/` holds `manifest.jsonl` and
+`html/`. Download link: to be added. `s1rag snapshot` crawls afresh instead. A new crawl gets the wiki as it is now,
+so some reference answers may no longer match it. A crawl that stops partway resumes from each seed's queue under
+`data/snapshot/queues/`.
 
 ### Question set (150 reviewed)
 
@@ -310,14 +319,13 @@ crawl:
   sources:
     - name: gta_wiki
       seeds: [https://gta.wiki/]
-      include: ["Pages linked from the wiki seed"]
       role: primary
     - name: older_games                 # deliberate distractors, capped
       seeds: [https://gta.wiki/w/Grand_Theft_Auto:_Vice_City]
       max_pages: 150
       role: distractor
       url_contains: ["Vice_City"]
-  exclude_patterns: ["/leaks", "/rumors", "/beta", "?action=", "/Special:", "/User_talk:", "/User:", "/Template:"]
+  exclude_patterns: ["/leaks", "/leaked", "/rumors", "/beta", "?action=", "/Special:", "/User_talk:", "/User:", "/Template:"]
   rate_per_host_rps: 5          # 0.2 seconds between requests
 
 ingest:
@@ -353,7 +361,7 @@ s1rag/
     embed.py              # OpenAI embeddings: batched, retried, cost-tracked
     cache.py              # SQLite cache of chat calls, generator samples, decision calls, reranks and query embeddings
   ingest/
-    snapshot.py           # crawl once -> data/snapshot/ (gzip HTML + manifest with source role)
+    snapshot.py           # crawl once -> data/snapshot/ (raw HTML + manifest with source role), and read it
     extract.py  chunk.py  quality.py
     dedupe.py             # one URL per page; one chunk per exact text
     repair.py  enrich.py  # S1 steps, run when ingest.s1 is on
