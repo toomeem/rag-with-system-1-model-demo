@@ -17,7 +17,7 @@ class _Upserts:
         self.batches.append([str(point.id) for point in points])
 
 
-def _fake_embed(client, texts, *, model, batch_size, max_retries):
+def _fake_embed(client, texts, *, model):
     return [[0.0] * DENSE_DIMENSIONS for _text in texts], len(texts)
 
 

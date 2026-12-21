@@ -16,8 +16,9 @@ def retry_with_backoff(
         base_delay_s: float,
         should_retry: Callable[[Exception], bool],
         sleep: Callable[[float], None] = time.sleep,
+        max_delay_s: float = float("inf"),
 ) -> _T:
-    """Call `call()`, retrying with exponential backoff while `should_retry(exc)` holds."""
+    """Call `call()`, retrying with exponential backoff, at most max_delay_s apart, while `should_retry(exc)` holds."""
     attempt = 0
     while True:
         try:
@@ -25,5 +26,5 @@ def retry_with_backoff(
         except Exception as exc:
             if not should_retry(exc) or attempt >= max_retries:
                 raise
-        sleep(base_delay_s * (2 ** attempt))
+        sleep(min(max_delay_s, base_delay_s * (2 ** attempt)))
         attempt += 1

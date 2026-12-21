@@ -108,7 +108,7 @@ def embed_query_cached(settings: Settings, client: OpenAI, text: str) -> QueryEm
 
     def request() -> QueryEmbedding:
         started = time.perf_counter()
-        vectors, tokens = embed_texts(client, [text], model=model, max_retries=settings.models.defaults.max_retries)
+        vectors, tokens = embed_texts(client, [text], model=model)
         latency_s = time.perf_counter() - started
         usage = Usage(model=model, input_tokens=tokens, cost_usd=embedding_cost_usd(tokens), latency_s=latency_s)
         return QueryEmbedding(vector=vectors[0], usage=usage)

@@ -356,8 +356,6 @@ class _EmbeddingQueue:
             self._client,
             [chunk.indexed_text for chunk in chunks],
             model=self._settings.embedder.model,
-            batch_size=len(chunks),
-            max_retries=self._settings.models.defaults.max_retries,
         )
         self._running.append((chunks, future))
 

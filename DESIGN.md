@@ -368,7 +368,7 @@ s1rag/
   config.py               # pydantic-settings; config.yaml + env secrets
   llm/
     client.py             # LiteLLM wrapper: complete, complete_structured, decide; retries; cost + latency
-    embed.py              # OpenAI embeddings: batched, retried, cost-tracked
+    embed.py              # OpenAI embeddings: one request per call; rate limits waited out for up to a minute at a time
     cache.py              # SQLite cache of chat calls, generator samples, decision calls, reranks and query embeddings
   ingest/
     snapshot.py           # crawl once -> data/snapshot/ (raw HTML + manifest with source role), and read it
