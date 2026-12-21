@@ -5,11 +5,12 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-from s1rag.ingest import index
+from s1rag.ingest import collection, index
 from s1rag.ingest.chunk import chunk_payload
 from s1rag.ingest.lineage import read_page_repairs
 from s1rag.ingest.repair import Repair, RepairedPage
 from s1rag.llm.client import Decision, DecisionAnswers, Usage
+from s1rag.llm.embed import DENSE_DIMENSIONS
 from s1rag.schemas import ChunkVerdict
 from tests.support import settings_with_fake_keys
 from tests.test_index_resume import _chunk, _Store
@@ -117,9 +118,9 @@ class HeaderReuseTests(unittest.TestCase):
         self.assertEqual(chunk.indexed_text, "GTA VI › Sultan RS\nA sports car.")
         self.assertEqual(_chunk("A sports car.").indexed_text, "A sports car.")
         store = _Points()
-        index.upsert_chunks(store, [chunk], [[0.0] * index.DENSE_DIMENSIONS])
+        collection.upsert_chunks(store, [chunk], [[0.0] * DENSE_DIMENSIONS])
         (point,) = store.points
-        self.assertEqual(point.vector[index.SPARSE_VECTOR], index.sparse_term_vector(chunk.indexed_text))
+        self.assertEqual(point.vector[collection.SPARSE_VECTOR], collection.sparse_term_vector(chunk.indexed_text))
         self.assertEqual((point.payload["header"], point.payload["text"]), ("GTA VI › Sultan RS", "A sports car."))
 
 

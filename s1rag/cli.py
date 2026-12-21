@@ -35,7 +35,8 @@ from s1rag.experiments.runner import (
     run_and_save_arms,
     selected_arms,
 )
-from s1rag.ingest.index import IndexBuild, read_build_complete, read_ingest_s1, read_stored_chunks, rebuild_index
+from s1rag.ingest.collection import read_build_complete, read_ingest_s1, read_stored_chunks
+from s1rag.ingest.index import IndexBuild, rebuild_index
 from s1rag.ingest.lineage import read_page_repairs, read_repair
 from s1rag.ingest.qdrant_server import open_qdrant
 from s1rag.ingest.snapshot import crawl_and_save_snapshot

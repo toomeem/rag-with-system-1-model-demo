@@ -8,7 +8,7 @@ from qdrant_client import QdrantClient, models
 
 from s1rag.config import Settings
 from s1rag.ingest.chunk import Chunk, chunk_from_payload
-from s1rag.ingest.index import COLLECTION_NAME, DENSE_VECTOR, SPARSE_VECTOR, sparse_term_vector
+from s1rag.ingest.collection import COLLECTION_NAME, DENSE_VECTOR, SPARSE_VECTOR, sparse_term_vector
 
 # Rank constant from the original reciprocal rank fusion formula. Rank 1 scores 1/61.
 RRF_K = 60

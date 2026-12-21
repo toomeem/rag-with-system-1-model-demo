@@ -1,20 +1,30 @@
-"""Build or rebuild the Qdrant collection; record ingest_s1 and the embedder on the build."""
+"""Build or rebuild the index from the snapshot: extract, chunk, dedupe, S1 repair and enrich, embed and store."""
 
 from __future__ import annotations
 
-import hashlib
 import multiprocessing
-import re
 from collections import deque
 from collections.abc import Iterator
 from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from qdrant_client import QdrantClient, models
+from qdrant_client import QdrantClient
 
 from s1rag.config import Settings, load_settings
-from s1rag.ingest.chunk import Chunk, chunk_from_payload, chunk_markdown, chunk_payload
+from s1rag.ingest.chunk import Chunk, chunk_markdown
+from s1rag.ingest.collection import (
+    COLLECTION_NAME,
+    collection_metadata,
+    delete_point_ids,
+    overwrite_payloads,
+    read_metadata,
+    read_stored_chunks,
+    read_stored_point_ids,
+    recreate_chunks_collection,
+    reusable_build,
+    upsert_chunks,
+)
 from s1rag.ingest.dedupe import canonical_pages, first_copies, text_key
 from s1rag.ingest.enrich import request_enriched_chunks
 from s1rag.ingest.extract import canonical_url, extract_page
@@ -23,14 +33,8 @@ from s1rag.ingest.qdrant_server import open_qdrant
 from s1rag.ingest.quality import Bands, flag_chunks, flag_near_duplicates, without_banner_lines
 from s1rag.ingest.repair import Repair, request_page_repair
 from s1rag.ingest.snapshot import iter_snapshot_pages, roles_by_url
-from s1rag.llm.embed import DENSE_DIMENSIONS, embed_texts, embedding_cost_usd, open_embedding_client
+from s1rag.llm.embed import embed_texts, embedding_cost_usd, open_embedding_client
 
-COLLECTION_NAME = "chunks"
-DENSE_VECTOR = "dense"
-SPARSE_VECTOR = "sparse"
-
-_TERM = re.compile(r"\w+")
-_DELETE_BATCH = 256
 # Pages per extraction window: enough to keep every worker busy, few enough to bound the chunks held in memory.
 _EXTRACT_WINDOW = 2000
 
@@ -73,79 +77,6 @@ class _Emitted:
     simhashes: Bands = field(default_factory=dict)
 
 
-def sparse_term_vector(text: str) -> models.SparseVector:
-    """Term frequencies. Indices are a stable hash so queries need no stored vocab."""
-    counts: dict[int, float] = {}
-    for token in _TERM.findall(text.lower()):
-        index = int.from_bytes(hashlib.blake2s(token.encode("utf-8"), digest_size=4).digest(), "big")
-        counts[index] = counts.get(index, 0.0) + 1.0
-    indices = sorted(counts)
-    return models.SparseVector(indices=indices, values=[counts[index] for index in indices])
-
-
-# The embedded client was OOM-killed holding one Python float per dimension.
-_DENSE_VECTORS = {
-    DENSE_VECTOR: models.VectorParams(
-        size=DENSE_DIMENSIONS,
-        distance=models.Distance.COSINE,
-        on_disk=True,
-        memory=models.Memory.COLD,
-    )
-}
-_SPARSE_VECTORS = {
-    SPARSE_VECTOR: models.SparseVectorParams(
-        modifier=models.Modifier.IDF,
-        index=models.SparseIndexParams(on_disk=True, memory=models.Memory.COLD),
-    )
-}
-# Keep the graph on disk and index with one thread so the build does not pin RAM.
-_HNSW_CONFIG = models.HnswConfigDiff(on_disk=True, memory=models.Memory.COLD, max_indexing_threads=1)
-
-
-def recreate_chunks_collection(client: QdrantClient, *, ingest_s1: bool, embedder: str) -> None:
-    """Replace the collection. Metadata stores ingest_s1 for the experiment runner, and the embedder for a rebuild."""
-    if client.collection_exists(COLLECTION_NAME):
-        client.delete_collection(COLLECTION_NAME)
-    client.create_collection(
-        collection_name=COLLECTION_NAME,
-        vectors_config=_DENSE_VECTORS,
-        sparse_vectors_config=_SPARSE_VECTORS,
-        hnsw_config=_HNSW_CONFIG,
-        optimizers_config=models.OptimizersConfigDiff(max_optimization_threads=1),
-        on_disk_payload=True,
-        metadata=_collection_metadata(ingest_s1, embedder),
-    )
-
-
-def _collection_metadata(ingest_s1: bool, embedder: str, **extra: object) -> dict[str, object]:
-    return {"ingest_s1": ingest_s1, "embedder": embedder, **extra}
-
-
-def read_ingest_s1(client: QdrantClient) -> bool:
-    metadata = _metadata(client)
-    if not isinstance(metadata, dict) or not isinstance(metadata.get("ingest_s1"), bool):
-        raise RuntimeError("index build is missing ingest_s1")
-    return bool(metadata["ingest_s1"])
-
-
-def read_build_complete(client: QdrantClient) -> bool:
-    """False while a build is still writing, or after one stopped partway."""
-    metadata = _metadata(client)
-    return isinstance(metadata, dict) and metadata.get("complete") is True
-
-
-def upsert_chunks(client: QdrantClient, chunks: list[Chunk], vectors: list[list[float]]) -> None:
-    points = [
-        models.PointStruct(
-            id=chunk.id,
-            vector={DENSE_VECTOR: vector, SPARSE_VECTOR: sparse_term_vector(chunk.indexed_text)},
-            payload=chunk_payload(chunk),
-        )
-        for chunk, vector in zip(chunks, vectors, strict=True)
-    ]
-    client.upsert(collection_name=COLLECTION_NAME, points=points)
-
-
 def rebuild_index() -> IndexBuild:
     """Extract and chunk the frozen snapshot, and bring the local collection in line with it.
 
@@ -161,11 +92,14 @@ def rebuild_index() -> IndexBuild:
     try:
         stored = _open_collection(qdrant, settings.ingest.s1, settings.embedder.model)
         stats, emitted = _write_pages(qdrant, settings, pages, roles, stored)
-        _delete_point_ids(qdrant, stored - emitted)
+        gone = stored - emitted
+        if gone:
+            print(f"removing {len(gone)} chunks the chunker no longer emits", flush=True)
+        delete_point_ids(qdrant, gone)
         total_chunks = int(qdrant.count(collection_name=COLLECTION_NAME, exact=True).count)
         qdrant.update_collection(
             collection_name=COLLECTION_NAME,
-            metadata=_collection_metadata(
+            metadata=collection_metadata(
                 settings.ingest.s1, settings.embedder.model, pages=stats.pages, chunks=total_chunks, complete=True
             ),
         )
@@ -198,44 +132,16 @@ def _open_collection(client: QdrantClient, ingest_s1: bool, embedder: str) -> se
     A build with the same ingest_s1 and embedder is reused whether it finished or stopped partway, so a rebuild
     embeds only the chunks whose text changed. It is marked unfinished first, so no arm runs on it until it is done.
     """
-    if client.collection_exists(COLLECTION_NAME) and reusable_build(_metadata(client), ingest_s1, embedder):
+    if client.collection_exists(COLLECTION_NAME) and reusable_build(read_metadata(client), ingest_s1, embedder):
         client.update_collection(
             collection_name=COLLECTION_NAME,
-            metadata=_collection_metadata(ingest_s1, embedder, complete=False),
+            metadata=collection_metadata(ingest_s1, embedder, complete=False),
         )
-        stored = _stored_point_ids(client)
+        stored = read_stored_point_ids(client)
         print(f"reusing the stored index; {len(stored)} chunks already stored", flush=True)
         return stored
     recreate_chunks_collection(client, ingest_s1=ingest_s1, embedder=embedder)
     return set()
-
-
-def reusable_build(metadata: object, ingest_s1: bool, embedder: str) -> bool:
-    """A vector from another embedder, or text without or with S1 repair, would not match this build's."""
-    if not isinstance(metadata, dict):
-        return False
-    return metadata.get("ingest_s1") is ingest_s1 and metadata.get("embedder") == embedder
-
-
-def _metadata(client: QdrantClient) -> object:
-    return client.get_collection(COLLECTION_NAME).config.metadata
-
-
-def _stored_point_ids(client: QdrantClient) -> set[str]:
-    stored: set[str] = set()
-    offset = None
-    while True:
-        points, offset = client.scroll(
-            collection_name=COLLECTION_NAME,
-            limit=1000,
-            offset=offset,
-            with_payload=False,
-            with_vectors=False,
-        )
-        stored.update(str(point.id) for point in points)
-        if offset is None:
-            break
-    return stored
 
 
 def _write_pages(
@@ -390,7 +296,7 @@ def _queue_chunks(
     """Queue one page's chunks for embedding, less the ones the stored index already holds unchanged."""
     emitted.ids.update(chunk.id for chunk in chunks)
     fresh, relinked = _sort_stored_chunks(qdrant, chunks, stored)
-    _overwrite_payloads(qdrant, relinked)
+    overwrite_payloads(qdrant, relinked)
     stats.skipped_existing += len(chunks) - len(fresh)
     stats.relinked += len(relinked)
     pending.extend(fresh)
@@ -413,39 +319,6 @@ def _sort_stored_chunks(
         elif stored_chunk != chunk:
             relinked.append(chunk)
     return fresh, relinked
-
-
-def _overwrite_payloads(client: QdrantClient, chunks: list[Chunk]) -> None:
-    if not chunks:
-        return
-    operations = [
-        models.OverwritePayloadOperation(
-            overwrite_payload=models.SetPayload(payload=chunk_payload(chunk), points=[chunk.id])
-        )
-        for chunk in chunks
-    ]
-    client.batch_update_points(collection_name=COLLECTION_NAME, update_operations=operations)
-
-
-def read_stored_chunks(client: QdrantClient, point_ids: list[str]) -> dict[str, Chunk]:
-    """The stored chunks with these ids, by id. An id the index lacks is left out."""
-    if not point_ids:
-        return {}
-    points = client.retrieve(collection_name=COLLECTION_NAME, ids=point_ids, with_payload=True, with_vectors=False)
-    return {str(point.id): chunk_from_payload(point.id, point.payload) for point in points}
-
-
-def _delete_point_ids(client: QdrantClient, point_ids: set[str]) -> None:
-    """Remove points this chunker no longer emits before the build is marked complete."""
-    ids = list(point_ids)
-    if ids:
-        print(f"removing {len(ids)} chunks the chunker no longer emits", flush=True)
-    for start in range(0, len(ids), _DELETE_BATCH):
-        client.delete(
-            collection_name=COLLECTION_NAME,
-            points_selector=models.PointIdsList(points=ids[start: start + _DELETE_BATCH]),
-            wait=True,
-        )
 
 
 class _EmbeddingQueue:

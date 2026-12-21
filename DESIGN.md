@@ -377,7 +377,8 @@ s1rag/
     dedupe.py             # one URL per page; one chunk per exact text
     repair.py  enrich.py  # S1 steps, run when ingest.s1 is on
     lineage.py            # chunk_lineage: each flagged chunk's verdict and what was done
-    index.py              # (re)builds the single Qdrant collection; records ingest_s1 on the build
+    collection.py         # the Qdrant collection: schema, build metadata, reading and writing points
+    index.py              # (re)builds the collection from the snapshot; records ingest_s1 on the build
   pipeline/
     retrieve.py  rerank.py  s1_filter.py  route.py  generate.py   # generate.py also numbers the context
     trace.py              # one step's inputs, outputs, model, tokens, cost and latency

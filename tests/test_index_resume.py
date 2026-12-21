@@ -5,7 +5,8 @@ from types import SimpleNamespace
 from qdrant_client import models
 
 from s1rag.ingest.chunk import Chunk, chunk_payload
-from s1rag.ingest.index import COLLECTION_NAME, _delete_point_ids, _overwrite_payloads, _sort_stored_chunks, reusable_build
+from s1rag.ingest.collection import COLLECTION_NAME, delete_point_ids, overwrite_payloads, reusable_build
+from s1rag.ingest.index import _sort_stored_chunks
 
 
 def _chunk(text: str, point_id: str = "same") -> Chunk:
@@ -69,7 +70,7 @@ class ResumeTests(unittest.TestCase):
         store = _Store({chunk.id: stored})
         fresh, relinked = _sort_stored_chunks(store, [chunk], {chunk.id})
         self.assertEqual((fresh, relinked), ([], [chunk]))
-        _overwrite_payloads(store, relinked)
+        overwrite_payloads(store, relinked)
         self.assertEqual(store.points[chunk.id]["next_id"], "new-neighbour")
 
     def test_a_chunk_not_stored_is_embedded(self) -> None:
@@ -96,7 +97,7 @@ class ReusableBuildTests(unittest.TestCase):
         store = _Store({"match": {"text": "kept"}, "stale": {"text": "old"}, "also-stale": {"text": "old"}})
         stored = set(store.points)
         emitted = {"match", "brand-new"}
-        _delete_point_ids(store, stored - emitted)
+        delete_point_ids(store, stored - emitted)
         # brand-new is not in the store yet; the count is points that remain after the delete.
         self.assertEqual(set(store.points), {"match"})
         self.assertEqual(store.count(collection_name=COLLECTION_NAME, exact=True).count, 1)

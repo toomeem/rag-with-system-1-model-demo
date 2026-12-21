@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 from pydantic import ValidationError
 
-from s1rag.ingest.index import DENSE_VECTOR, SPARSE_VECTOR
+from s1rag.ingest.collection import DENSE_VECTOR, SPARSE_VECTOR
 from s1rag.pipeline.retrieve import RRF_K, merge_hits, reciprocal_rank_fusion, retrieve_chunks
 from tests.support import settings_with_fake_keys
 

@@ -18,7 +18,7 @@ from rich.table import Table
 
 from s1rag.config import REPO_ROOT, ArmSettings, Settings
 from s1rag.evals.judge import Judgment, request_judgment
-from s1rag.ingest.index import read_build_complete, read_ingest_s1
+from s1rag.ingest.collection import read_build_complete, read_ingest_s1
 from s1rag.jsonl import append_jsonl, read_models
 from s1rag.parallel import map_and_save
 from s1rag.pipeline.route import generator_for, random_routes, request_route

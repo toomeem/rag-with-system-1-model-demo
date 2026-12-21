@@ -12,7 +12,7 @@ from openai import OpenAI
 from qdrant_client import QdrantClient
 
 from s1rag.config import ArmSettings, ModelSpec, Settings
-from s1rag.ingest.index import read_ingest_s1
+from s1rag.ingest.collection import read_ingest_s1
 from s1rag.ingest.qdrant_server import open_qdrant
 from s1rag.ingest.chunk import Chunk
 from s1rag.llm.cache import embed_query_cached
