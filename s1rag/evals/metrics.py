@@ -130,7 +130,7 @@ def question_means(
 
 
 def bootstrap(values: list[float], seed: int = 0, resamples: int = BOOTSTRAP_RESAMPLES) -> Estimate | None:
-    """The mean and a 95% percentile bootstrap interval. Seeded, so a report rebuild gives the same interval."""
+    """The mean and a 95% percentile bootstrap interval. Seeded, so the same results give the same interval."""
     if not values:
         return None
     rng = random.Random(seed)

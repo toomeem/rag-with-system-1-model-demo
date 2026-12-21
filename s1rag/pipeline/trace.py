@@ -1,4 +1,4 @@
-"""What each pipeline step saw, produced and cost. Traces feed the report and the live demo."""
+"""What each pipeline step saw, produced and cost. Traces feed the metrics and the live demo."""
 
 from __future__ import annotations
 
