@@ -381,7 +381,7 @@ s1rag/
   pipeline/
     retrieve.py  rerank.py  s1_filter.py  route.py  generate.py   # generate.py also numbers the context
     trace.py              # one step's inputs, outputs, model, tokens, cost and latency
-    run.py                # answer(question, routed arm) -> Answer + Trace
+    run.py                # answer(question, arm, assigned generator for random/oracle arms) -> Answer + Trace
   evals/
     gen_questions.py      # draft questions from whole pages
     review.py             # CLI: accept / edit / reject; tag spoilers

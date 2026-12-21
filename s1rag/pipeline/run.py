@@ -31,7 +31,7 @@ from s1rag.pipeline.generate import (
 )
 from s1rag.pipeline.rerank import RerankedChunk, request_rerank
 from s1rag.pipeline.retrieve import retrieve_chunks
-from s1rag.pipeline.route import AssignedRoute, FixedRoute, RoutedArm, Routing, S1Route, generator_for, request_route
+from s1rag.pipeline.route import generator_for, request_route
 from s1rag.pipeline.s1_filter import Filtering, request_filter
 from s1rag.pipeline.trace import (
     ContextStep,
@@ -69,36 +69,45 @@ def open_query_clients(settings: Settings) -> Iterator[QueryClients]:
 
 def answer(
         question: str,
-        routed: RoutedArm,
+        arm: ArmSettings,
         settings: Settings,
         clients: QueryClients | None,
+        assigned: Generator | None = None,
 ) -> tuple[Answer, Trace]:
     """Run one live question through the arm's pipeline. Only the generator is called afresh every time.
 
-    Build routed with config_arm, or with assigned_arm for a random or oracle arm.
+    assigned is the generator the runner picked, for a random or oracle arm only.
     clients may be None only for a closed-book arm, which reads no index.
     """
-    generator, route_steps = request_route_steps(question, settings, routed.routing)
-    return answer_with_route(question, routed, settings, clients, generator, route_steps, sample=None)
+    generator, route_steps = request_route_steps(question, settings, arm, assigned)
+    return answer_with_route(question, arm, settings, clients, generator, route_steps, sample=None)
 
 
-def request_route_steps(question: str, settings: Settings, routing: Routing) -> tuple[Generator, list[TraceStep]]:
+def request_route_steps(
+        question: str,
+        settings: Settings,
+        arm: ArmSettings,
+        assigned: Generator | None,
+) -> tuple[Generator, list[TraceStep]]:
     """The generator, and a route step when the arm does not always use the same one. S1 routing calls S1."""
-    match routing:
-        case FixedRoute(generator):
-            return generator, []
-        case AssignedRoute(generator, by):
-            return generator, [AssignedRouteStep(routing=by, generator=generator, latency_s=0.0)]
-        case S1Route():
+    # Results are filed under the arm's name, so a route its config does not name must never run.
+    if (assigned is not None) != (arm.routing in ("random", "oracle")):
+        raise ValueError(f"arm {arm.name} routes by {arm.routing}, so it cannot run with assigned={assigned}")
+    match arm.routing:
+        case "small" | "large":
+            return arm.routing, []
+        case "s1":
             step = _s1_route_step(question, settings)
             return step.generator, [step]
+        case "random" | "oracle":
+            return assigned, [AssignedRouteStep(routing=arm.routing, generator=assigned, latency_s=0.0)]
         case _:
-            assert_never(routing)
+            assert_never(arm.routing)
 
 
 def answer_with_route(
         question: str,
-        routed: RoutedArm,
+        arm: ArmSettings,
         settings: Settings,
         clients: QueryClients | None,
         generator_name: Generator,
@@ -109,7 +118,6 @@ def answer_with_route(
 
     sample is the run's repeat number, which caches the generator's reply; None asks the generator afresh.
     """
-    arm = routed.arm
     generator = {"small": settings.models.gen_small, "large": settings.models.gen_large}[generator_name]
     if arm.rag is False:
         result, generate_step = _closed_book_step(question, settings, generator, sample)
@@ -119,7 +127,7 @@ def answer_with_route(
     else:
         result, rag_steps = _answer_from_index(question, arm, settings, clients, generator, sample)
         steps, ingest_s1 = [*route_steps, *rag_steps], read_ingest_s1(clients.qdrant)
-    return result, Trace(question=question, arm=routed.name, ingest_s1=ingest_s1, steps=steps)
+    return result, Trace(question=question, arm=arm.name, ingest_s1=ingest_s1, steps=steps)
 
 
 def _answer_from_index(

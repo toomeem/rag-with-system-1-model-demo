@@ -1,89 +1,16 @@
-"""S1 router, the routing an arm uses, and random routing for study 2."""
+"""S1 router, and random routing for study 2."""
 
 from __future__ import annotations
 
 import hashlib
-from dataclasses import dataclass
-from typing import Literal
 
-from s1rag.config import ArmSettings, Settings
+from s1rag.config import Settings
 from s1rag.llm.cache import decide_cached
 from s1rag.llm.client import Decision, DecisionAnswers
 from s1rag.prompts import load_decision_prompt
 from s1rag.schemas import Generator, RouteDecision
 
 PROMPT_VERSION = "route_v2"
-
-
-@dataclass(frozen=True)
-class FixedRoute:
-    """Every question goes to the same generator."""
-
-    generator: Generator
-
-
-@dataclass(frozen=True)
-class S1Route:
-    """S1 picks the generator for each question."""
-
-
-@dataclass(frozen=True)
-class AssignedRoute:
-    """The runner picked the generator, because the choice depends on other runs or on the question's labels."""
-
-    generator: Generator
-    by: Literal["random", "oracle"]
-
-
-Routing = FixedRoute | S1Route | AssignedRoute
-
-
-@dataclass(frozen=True)
-class RoutedArm:
-    """An arm from settings.arms and the routing for one question. Build it with config_arm or assigned_arm."""
-
-    arm: ArmSettings
-    routing: Routing
-
-    def __post_init__(self) -> None:
-        # Results are filed under the arm's name, so a routing its config does not name must never run.
-        if not routing_matches(self.arm, self.routing):
-            raise ValueError(f"arm {self.arm.name} routes by {self.arm.routing}, which contradicts {self.routing}")
-
-    @property
-    def name(self) -> str:
-        return self.arm.name
-
-
-_FIXED_ROUTINGS: dict[str, FixedRoute | S1Route] = {
-    "small": FixedRoute("small"),
-    "large": FixedRoute("large"),
-    "s1": S1Route(),
-}
-
-
-def config_arm(settings: Settings, arm_name: str) -> RoutedArm:
-    """An arm whose config names its routing: small, large or s1."""
-    arm = settings.arms[arm_name]
-    routing = _FIXED_ROUTINGS.get(arm.routing)
-    if routing is None:
-        raise ValueError(f"arm {arm_name} routes by {arm.routing}, so its routes come from the runner")
-    return RoutedArm(arm, routing)
-
-
-def assigned_arm(settings: Settings, arm_name: str, generator: Generator) -> RoutedArm:
-    """A random or oracle arm with the generator the runner picked for this question."""
-    arm = settings.arms[arm_name]
-    if arm.routing != "random" and arm.routing != "oracle":
-        raise ValueError(f"arm {arm_name} routes by {arm.routing}, so the runner cannot assign its routes")
-    return RoutedArm(arm, AssignedRoute(generator, by=arm.routing))
-
-
-def routing_matches(arm: ArmSettings, routing: Routing) -> bool:
-    """True when the routing is the one the arm's config names, or one the runner may assign to it."""
-    if isinstance(routing, AssignedRoute):
-        return arm.routing in ("random", "oracle") and routing.by == arm.routing
-    return routing == _FIXED_ROUTINGS.get(arm.routing)
 
 
 def request_route(settings: Settings, question: str) -> tuple[RouteDecision, Decision]:

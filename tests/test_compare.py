@@ -5,7 +5,6 @@ from unittest.mock import patch
 from s1rag.demo.compare import Panel, comparison_table, panel_text, request_comparison
 from s1rag.pipeline.generate import NOT_COVERED, Answer
 from s1rag.pipeline.rerank import RerankedChunk
-from s1rag.pipeline.route import FixedRoute, S1Route
 from s1rag.pipeline.run import QueryClients
 from s1rag.pipeline.trace import (
     AssignedRouteStep,
@@ -166,8 +165,8 @@ class ComparisonTableTests(unittest.TestCase):
     def test_runs_the_three_arms_in_panel_order(self) -> None:
         settings = settings_with_fake_keys()
 
-        def fake_answer(question, routed, called_settings, clients):
-            arm = routed.name
+        def fake_answer(question, arm_settings, called_settings, clients):
+            arm = arm_settings.name
             answer = Answer(arm, False, (), ())
             ingest_s1 = None if arm.startswith("closed") else False
             return answer, _trace(_generate(), ingest_s1=ingest_s1)
@@ -176,10 +175,6 @@ class ComparisonTableTests(unittest.TestCase):
             panels = request_comparison(_QUESTION, settings, QueryClients(qdrant=object(), embedder=object()))
         self.assertEqual([panel.arm for panel in panels], ["closed_book_large", "baseline_large", "all_s1"])
         self.assertEqual([call.args[1].name for call in answer.call_args_list], [panel.arm for panel in panels])
-        self.assertEqual(
-            [call.args[1].routing for call in answer.call_args_list],
-            [FixedRoute("large"), FixedRoute("large"), S1Route()],
-        )
         table = comparison_table(_QUESTION, panels)
         self.assertEqual(table.title.plain, _QUESTION)
         self.assertEqual(table.caption.plain, "Index build ingest_s1=False")

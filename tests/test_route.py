@@ -1,20 +1,9 @@
 import unittest
 from unittest.mock import patch
 
-from s1rag.config import ArmSettings
 from s1rag.experiments.runner import oracle_route
 from s1rag.llm.client import Choice, Decision, DecisionAnswers, Usage
-from s1rag.pipeline.route import (
-    AssignedRoute,
-    FixedRoute,
-    RoutedArm,
-    S1Route,
-    assigned_arm,
-    config_arm,
-    generator_for,
-    random_routes,
-    request_route,
-)
+from s1rag.pipeline.route import generator_for, random_routes, request_route
 from s1rag.schemas import Question, RouteDecision
 from tests.support import settings_with_fake_keys
 
@@ -72,50 +61,6 @@ class RequestRouteTests(unittest.TestCase):
         with patch("s1rag.pipeline.route.decide_cached", return_value=decision):
             with self.assertRaisesRegex(ValueError, "complexity"):
                 request_route(settings, "Which safehouse is unlocked last?")
-
-
-class RoutedArmTests(unittest.TestCase):
-    def setUp(self) -> None:
-        self.settings = settings_with_fake_keys()
-        self.settings.arms["random_routing"] = ArmSettings(name="random_routing", filter=True, routing="random")
-        self.settings.arms["oracle_routing"] = ArmSettings(name="oracle_routing", filter=True, routing="oracle")
-
-    def test_a_config_arm_routes_the_way_its_config_says(self) -> None:
-        self.assertEqual(config_arm(self.settings, "closed_book_small").routing, FixedRoute("small"))
-        self.assertEqual(config_arm(self.settings, "closed_book_large").routing, FixedRoute("large"))
-        self.assertEqual(config_arm(self.settings, "all_s1").routing, S1Route())
-        self.assertEqual(config_arm(self.settings, "all_s1").name, "all_s1")
-
-    def test_a_random_or_oracle_arm_gets_its_routes_from_the_runner(self) -> None:
-        for name in ("random_routing", "oracle_routing"):
-            with self.subTest(arm=name), self.assertRaisesRegex(ValueError, "its routes come from the runner"):
-                config_arm(self.settings, name)
-
-    def test_an_assigned_route_takes_its_method_from_the_config(self) -> None:
-        self.assertEqual(assigned_arm(self.settings, "random_routing", "large").routing,
-                         AssignedRoute("large", "random"))
-        self.assertEqual(assigned_arm(self.settings, "oracle_routing", "small").routing,
-                         AssignedRoute("small", "oracle"))
-
-    def test_the_runner_cannot_assign_a_route_to_an_arm_that_names_its_own(self) -> None:
-        for name in ("closed_book_small", "all_s1"):
-            with self.subTest(arm=name), self.assertRaisesRegex(ValueError, "runner cannot assign"):
-                assigned_arm(self.settings, name, "large")
-
-    def test_a_routing_that_contradicts_the_config_cannot_be_built(self) -> None:
-        arms = self.settings.arms
-        for name, routing in (
-                ("closed_book_small", FixedRoute("large")),
-                ("closed_book_small", AssignedRoute("large", "oracle")),
-                ("closed_book_small", S1Route()),
-                ("all_s1", FixedRoute("small")),
-                ("random_routing", FixedRoute("large")),
-                ("random_routing", S1Route()),
-                ("random_routing", AssignedRoute("large", "oracle")),
-                ("oracle_routing", AssignedRoute("large", "random")),
-        ):
-            with self.subTest(arm=name, routing=routing), self.assertRaisesRegex(ValueError, f"arm {name} routes by"):
-                RoutedArm(arms[name], routing)
 
 
 class RandomRoutesTests(unittest.TestCase):

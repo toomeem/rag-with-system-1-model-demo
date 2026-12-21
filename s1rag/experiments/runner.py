@@ -21,7 +21,7 @@ from s1rag.evals.judge import Judgment, request_judgment
 from s1rag.ingest.index import read_build_complete, read_ingest_s1
 from s1rag.jsonl import append_jsonl, read_models
 from s1rag.parallel import map_and_save
-from s1rag.pipeline.route import RoutedArm, assigned_arm, config_arm, generator_for, random_routes, request_route
+from s1rag.pipeline.route import generator_for, random_routes, request_route
 from s1rag.pipeline.run import QueryClients, answer_with_route, open_query_clients, request_route_steps
 from s1rag.pipeline.trace import AssignedRouteStep, ContextStep, S1RouteStep, Trace
 from s1rag.schemas import Generator, Question
@@ -92,26 +92,24 @@ def read_current_build(clients: QueryClients | None) -> bool | None:
     return read_ingest_s1(clients.qdrant)
 
 
-def routes_for_repeat(
-        settings: Settings,
+def assigned_routes(
         arm: ArmSettings,
         questions: list[Question],
         repeat: int,
         large_count: int | None,
-) -> dict[str, RoutedArm]:
-    """Each question's routed arm. Random routing is seeded by the repeat, so a rerun routes the same way."""
+) -> dict[str, Generator]:
+    """The generator the runner picks for each question of a random or oracle arm; none for any other arm.
+
+    Random routing is seeded by the repeat, so a rerun routes the same way.
+    """
     if arm.routing == "oracle":
-        return {question.id: assigned_arm(settings, arm.name, oracle_route(question)) for question in questions}
+        return {question.id: oracle_route(question) for question in questions}
     if arm.routing == "random":
         if large_count is None:
             raise ValueError("random routing needs the S1 router's large count")
         generators = random_routes([question.question for question in questions], large_count, seed=repeat)
-        return {
-            question.id: assigned_arm(settings, arm.name, generator)
-            for question, generator in zip(questions, generators, strict=True)
-        }
-    routed = config_arm(settings, arm.name)
-    return {question.id: routed for question in questions}
+        return {question.id: generator for question, generator in zip(questions, generators, strict=True)}
+    return {}
 
 
 def pilot_questions(questions: list[Question], limit: int | None) -> list[Question]:
@@ -159,7 +157,8 @@ def pending_tasks(questions: list[Question], repeats: int, done: set[tuple[str, 
 def request_judged_answer(
         question: Question,
         repeat: int,
-        routed: RoutedArm,
+        arm: ArmSettings,
+        assigned: Generator | None,
         settings: Settings,
         clients: QueryClients | None,
         build_ingest_s1: bool | None,
@@ -170,18 +169,16 @@ def request_judged_answer(
     S1 routing calls S1 (cached). Only a question with no saved answer calls the generator and the judge, and both
     replay a cached reply when this repeat sent the same messages before.
     """
-    generator, route_steps = request_route_steps(question.question, settings, routed.routing)
-    donor = donors.get((pipeline_key(routed.arm, build_ingest_s1, generator), question.id, repeat))
+    generator, route_steps = request_route_steps(question.question, settings, arm, assigned)
+    donor = donors.get((pipeline_key(arm, build_ingest_s1, generator), question.id, repeat))
     if donor is not None:
         steps = [*route_steps, *(step for step in donor.trace.steps if step.name != "route")]
-        trace = donor.trace.model_copy(update={"arm": routed.name, "steps": steps})
-        return TaskResult(donor.model_copy(update={"arm": routed.name, "trace": trace}), reused=True)
-    result, trace = answer_with_route(
-        question.question, routed, settings, clients, generator, route_steps, sample=repeat
-    )
+        trace = donor.trace.model_copy(update={"arm": arm.name, "steps": steps})
+        return TaskResult(donor.model_copy(update={"arm": arm.name, "trace": trace}), reused=True)
+    result, trace = answer_with_route(question.question, arm, settings, clients, generator, route_steps, sample=repeat)
     context = [ranked.chunk for ranked in result.sources] if trace.step(ContextStep) is not None else []
     judgment = request_judgment(settings, question, result.text, context)
-    record = RunRecord(arm=routed.name, question_id=question.id, repeat=repeat, trace=trace, judgment=judgment)
+    record = RunRecord(arm=arm.name, question_id=question.id, repeat=repeat, trace=trace, judgment=judgment)
     return TaskResult(record, reused=False)
 
 
@@ -215,13 +212,13 @@ def run_and_save_arm(
         if arm.routing == "random" and repeats
         else None
     )
-    routes = {repeat: routes_for_repeat(settings, arm, questions, repeat, large_count) for repeat in repeats}
+    routes = {repeat: assigned_routes(arm, questions, repeat, large_count) for repeat in repeats}
     records_by_arm = {name: read_models(results_path(results_dir, name), RunRecord) for name in settings.arms}
     donors = donor_records(settings.arms, records_by_arm)
     results = map_and_save(
         todo,
         lambda task: request_judged_answer(
-            task[0], task[1], routes[task[1]][task[0].id], settings, clients, build, donors
+            task[0], task[1], arm, routes[task[1]].get(task[0].id), settings, clients, build, donors
         ),
         lambda result: append_jsonl(path, result.record),
         max_workers=workers,

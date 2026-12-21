@@ -15,14 +15,13 @@ from s1rag.experiments.runner import (
     pending_tasks,
     pilot_questions,
     record_generator,
-    routes_for_repeat,
+    assigned_routes,
     run_and_save_arm,
     run_and_save_arms,
     selected_arms,
 )
 from s1rag.jsonl import append_jsonl, read_models
 from s1rag.pipeline.generate import Answer
-from s1rag.pipeline.route import AssignedRoute, FixedRoute, S1Route
 from s1rag.pipeline.trace import AssignedRouteStep, GenerateStep, Trace
 from s1rag.schemas import JudgeVerdict, Question
 from tests.support import settings_with_fake_keys
@@ -66,9 +65,9 @@ def _record(
     )
 
 
-def _fake_answer(question, routed, settings, clients, generator, route_steps, sample):
+def _fake_answer(question, arm, settings, clients, generator, route_steps, sample):
     """Stands in for the paid pipeline: the answer names the generator, so a test can see which one ran."""
-    trace = Trace(question=question, arm=routed.name, ingest_s1=False, steps=[*route_steps, _generate(generator)])
+    trace = Trace(question=question, arm=arm.name, ingest_s1=False, steps=[*route_steps, _generate(generator)])
     return Answer(text=generator, not_covered=False, citations=(), sources=()), trace
 
 
@@ -100,27 +99,20 @@ class CheckBuildTests(unittest.TestCase):
 
 
 class RoutesTests(unittest.TestCase):
-    def test_fixed_s1_and_oracle_routes(self) -> None:
-        settings = settings_with_fake_keys()
+    def test_only_oracle_and_random_arms_are_assigned_routes(self) -> None:
+        arms = settings_with_fake_keys().arms
         questions = [_question("a"), _question("b", "hard")]
-        small = routes_for_repeat(settings, settings.arms["always_small"], questions, 0, None)
-        s1 = routes_for_repeat(settings, settings.arms["s1_router"], questions, 0, None)
-        oracle = routes_for_repeat(settings, settings.arms["oracle_routing"], questions, 0, None)
-        self.assertEqual({r.routing for r in small.values()}, {FixedRoute("small")})
-        self.assertEqual({r.routing for r in s1.values()}, {S1Route()})
-        self.assertEqual(oracle["a"].routing, AssignedRoute("small", "oracle"))
-        self.assertEqual(oracle["b"].routing, AssignedRoute("large", "oracle"))
+        self.assertEqual(assigned_routes(arms["s1_router"], questions, 0, None), {})
+        self.assertEqual(assigned_routes(arms["oracle_routing"], questions, 0, None), {"a": "small", "b": "large"})
 
     def test_random_routing_sends_the_s1_count_to_large_and_reruns_the_same_way(self) -> None:
-        settings = settings_with_fake_keys()
-        arm = settings.arms["random_routing"]
+        arm = settings_with_fake_keys().arms["random_routing"]
         questions = [_question(str(number)) for number in range(10)]
-        routes = routes_for_repeat(settings, arm, questions, 1, large_count=3)
-        generators = [route.routing.generator for route in routes.values()]
-        self.assertEqual(generators.count("large"), 3)
-        self.assertEqual(routes, routes_for_repeat(settings, arm, questions, 1, large_count=3))
+        routes = assigned_routes(arm, questions, 1, large_count=3)
+        self.assertEqual(list(routes.values()).count("large"), 3)
+        self.assertEqual(routes, assigned_routes(arm, questions, 1, large_count=3))
         with self.assertRaises(ValueError):
-            routes_for_repeat(settings, arm, questions, 1, large_count=None)
+            assigned_routes(arm, questions, 1, large_count=None)
 
 
 class PendingTasksTests(unittest.TestCase):

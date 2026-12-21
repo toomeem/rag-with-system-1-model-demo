@@ -11,7 +11,6 @@ from rich.text import Text
 
 from s1rag.config import Settings
 from s1rag.pipeline.generate import Answer
-from s1rag.pipeline.route import config_arm
 from s1rag.pipeline.run import QueryClients, answer
 from s1rag.pipeline.s1_filter import MIN_KEPT
 from s1rag.pipeline.trace import AssignedRouteStep, FilterStep, GenerateStep, S1RouteStep, Trace
@@ -33,7 +32,7 @@ def request_comparison(question: str, settings: Settings, clients: QueryClients)
 
     def request_panel(panel: tuple[str, str]) -> Panel:
         title, arm = panel
-        result, trace = answer(question, config_arm(settings, arm), settings, clients)
+        result, trace = answer(question, settings.arms[arm], settings, clients)
         return Panel(title, arm, result, trace)
 
     # The audience waits for the slowest arm, not for all three in turn.
