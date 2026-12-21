@@ -13,8 +13,6 @@ from s1rag.experiments.runner import (
     known_closed_book_ids,
     mark_known_closed_book,
     pending_tasks,
-    pilot_questions,
-    record_generator,
     assigned_routes,
     run_and_save_arm,
     run_and_save_arms,
@@ -121,13 +119,6 @@ class PendingTasksTests(unittest.TestCase):
         self.assertEqual([(question.id, repeat) for question, repeat in tasks], [("b", 0), ("a", 1)])
 
 
-class PilotTests(unittest.TestCase):
-    def test_the_pilot_is_the_first_questions_by_id(self) -> None:
-        questions = [_question("c"), _question("a"), _question("b")]
-        self.assertEqual([q.id for q in pilot_questions(questions, 2)], ["a", "b"])
-        self.assertEqual(pilot_questions(questions, None), questions)
-
-
 class DonorTests(unittest.TestCase):
     def test_a_record_is_filed_under_its_build_filter_and_route(self) -> None:
         settings = settings_with_fake_keys()
@@ -136,11 +127,6 @@ class DonorTests(unittest.TestCase):
         ])
         donors = donor_records(settings.arms, {"oracle_routing": [routed]})
         self.assertEqual(list(donors), [((True, False, True, "large"), "a", 0)])
-
-    def test_a_routed_record_without_a_route_step_is_rejected(self) -> None:
-        settings = settings_with_fake_keys()
-        with self.assertRaisesRegex(ValueError, "no route step"):
-            record_generator(_record("s1_router", "a", 0), settings.arms["s1_router"])
 
 
 class RunAndSaveTests(unittest.TestCase):

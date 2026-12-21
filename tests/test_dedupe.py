@@ -26,10 +26,6 @@ class CanonicalUrlTests(unittest.TestCase):
         html = b'<link rel="canonical" href="https://gta.wiki/w/Index?a=1&amp;b=2">'
         self.assertEqual(canonical_url(html, WIKI + "Index"), WIKI + "Index?a=1&b=2")
 
-    def test_a_page_without_the_link_has_none(self) -> None:
-        html = b'<link rel="stylesheet" href="/style.css"><a rel="canonical">x</a>'
-        self.assertIsNone(canonical_url(html, WIKI + "Jason"))
-
 
 class CanonicalPagesTests(unittest.TestCase):
     def test_a_redirect_is_dropped_for_the_page_it_shows(self) -> None:

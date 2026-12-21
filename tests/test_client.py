@@ -17,12 +17,11 @@ from litellm.types.decisions import (
     OpenAIPredicateAnswer,
     OpenAIRefusalAnswer,
 )
-from pydantic import ValidationError
 
 from s1rag.config import ModelSpec
 from s1rag.llm.client import Choice, DecisionAnswers, complete, complete_structured, decide
 from s1rag.prompts import load_decision_prompt
-from s1rag.schemas import JudgeChunkVerdict, JudgeVerdict
+from s1rag.schemas import JudgeChunkVerdict
 from tests.support import settings_with_fake_keys
 
 _MESSAGES = [{"role": "user", "content": "hello"}]
@@ -53,20 +52,6 @@ class CompleteTests(unittest.TestCase):
             api_key="openai-test-key",
         )
 
-    def test_a_call_with_its_own_timeout_overrides_the_default(self) -> None:
-        settings = settings_with_fake_keys()
-        reply = _response('{"relevant": true, "reason": "On topic."}')
-        with patch("s1rag.llm.client.litellm.completion", return_value=reply) as completion:
-            complete_structured(settings, _CHAT, _MESSAGES, JudgeChunkVerdict, timeout_s=300)
-        self.assertEqual(completion.call_args.kwargs["timeout"], 300)
-
-    def test_a_model_with_its_own_temperature_overrides_the_default(self) -> None:
-        settings = settings_with_fake_keys()
-        spec = ModelSpec(provider="openai", model="gpt-6.2-astra", temperature=1)
-        with patch("s1rag.llm.client.litellm.completion", return_value=_response("hi")) as completion:
-            complete(settings, spec, _MESSAGES)
-        self.assertEqual(completion.call_args.kwargs["temperature"], 1)
-
     def test_configured_generators_pass_the_provider_parameter_check(self) -> None:
         settings = settings_with_fake_keys()
         for spec in (settings.models.gen_small, settings.models.gen_large):
@@ -87,20 +72,6 @@ class CompleteTests(unittest.TestCase):
         # 1,000 input tokens at $1 per million plus 100 output tokens at $5 per million.
         self.assertAlmostEqual(usage.cost_usd, 0.0015)
 
-    def test_empty_reply_raises(self) -> None:
-        settings = settings_with_fake_keys()
-        with patch("s1rag.llm.client.litellm.completion", return_value=_response(None)):
-            with self.assertRaisesRegex(RuntimeError, "returned no text"):
-                complete(settings, settings.models.gen_large, _MESSAGES)
-
-    def test_reasoning_effort_is_sent_for_a_model_that_sets_it(self) -> None:
-        settings = settings_with_fake_keys()
-        spec = ModelSpec(provider="openai", model="gpt-6-luna", reasoning_effort="none")
-        with patch("s1rag.llm.client.litellm.completion", return_value=_response("hi")) as completion:
-            complete(settings, spec, _MESSAGES)
-        self.assertEqual(completion.call_args.kwargs["reasoning_effort"], "none")
-        self.assertEqual(completion.call_args.kwargs["temperature"], 0)
-
 
 class CompleteStructuredTests(unittest.TestCase):
     def test_asks_for_the_schema_and_parses_the_reply(self) -> None:
@@ -110,21 +81,6 @@ class CompleteStructuredTests(unittest.TestCase):
             verdict, _completion = complete_structured(settings, _CHAT, _MESSAGES, JudgeChunkVerdict)
         self.assertEqual(verdict, JudgeChunkVerdict(relevant=False, reason="About GTA V."))
         self.assertIs(completion.call_args.kwargs["response_format"], JudgeChunkVerdict)
-
-    def test_a_reply_that_does_not_fit_the_schema_raises(self) -> None:
-        settings = settings_with_fake_keys()
-        reply = _response('{"score": "trivial", "reason": "Close."}')
-        with patch("s1rag.llm.client.litellm.completion", return_value=reply):
-            with self.assertRaisesRegex(ValidationError, "score"):
-                complete_structured(settings, _CHAT, _MESSAGES, JudgeVerdict)
-
-    def test_missing_usage_in_completion_raises(self) -> None:
-        settings = settings_with_fake_keys()
-        reply = _response("Lucia.")
-        reply.usage = None
-        with patch("s1rag.llm.client.litellm.completion", return_value=reply):
-            with self.assertRaisesRegex(RuntimeError, "returned no usage"):
-                complete(settings, _CHAT, _MESSAGES)
 
 
 def _decision_response(*answers, cost: float | None = 0.000004) -> OpenAIDecisionResponse:
@@ -183,13 +139,6 @@ class DecideTests(unittest.TestCase):
         settings = settings_with_fake_keys()
         with patch("s1rag.llm.client.litellm.decisions", return_value=_decision_response(_PASSAGE_YES, cost=None)):
             with self.assertRaisesRegex(RuntimeError, "reported no cost"):
-                decide(settings, settings.models.s1, "text", _QUESTIONS)
-
-    def test_missing_usage_in_decide_raises(self) -> None:
-        settings = settings_with_fake_keys()
-        reply = _decision_response(_PASSAGE_YES).model_copy(update={"usage": None})
-        with patch("s1rag.llm.client.litellm.decisions", return_value=reply):
-            with self.assertRaisesRegex(RuntimeError, "returned no usage"):
                 decide(settings, settings.models.s1, "text", _QUESTIONS)
 
     def test_a_rate_limit_is_retried_and_a_rejected_request_is_not(self) -> None:

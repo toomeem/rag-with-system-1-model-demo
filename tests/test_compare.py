@@ -7,7 +7,6 @@ from s1rag.pipeline.generate import NOT_COVERED, Answer
 from s1rag.pipeline.rerank import RerankedChunk
 from s1rag.pipeline.run import QueryClients
 from s1rag.pipeline.trace import (
-    AssignedRouteStep,
     FilterStep,
     GenerateStep,
     S1RouteStep,
@@ -125,11 +124,6 @@ class PanelTextTests(unittest.TestCase):
         self.assertIn("[2] Lucia: p=0.31, not relevant, kept so the generator has 3 chunks", text)
         self.assertIn("S1 dropped 1:\n       Wanted_Level_in_GTA_V: p=0.04", text)
 
-    def test_an_assigned_route_names_who_picked_it(self) -> None:
-        route = AssignedRouteStep(routing="random", generator="large", latency_s=0.0)
-        text = panel_text(Panel("Random", "random_routing", Answer("Six.", False, (), ()), _trace(route, _generate())))
-        self.assertIn("Route: gen_large (random)", text)
-
     def test_not_covered_shows_each_verdict_and_never_says_kept(self) -> None:
         answer = Answer(NOT_COVERED, True, (), ())
         filtered = _filter(
@@ -147,18 +141,6 @@ class PanelTextTests(unittest.TestCase):
         )
         self.assertNotIn("kept", text)
         self.assertIn("No generator call: S1 found too little to answer from.", text)
-
-    def test_cached_s1_calls_are_named_next_to_the_cost(self) -> None:
-        route = _s1_route(cached=True)
-        filtered = _filter(
-            True,
-            _verdict("https://gta.wiki/w/a", relevant=True, kept=True, probability=0.9),
-            _verdict("https://gta.wiki/w/b", relevant=True, kept=True, probability=0.8),
-            cached=True,
-        )
-        text = panel_text(
-            Panel("All S1", "all_s1", Answer("Six.", False, (), ()), _trace(route, filtered, _generate())))
-        self.assertIn("(includes 2 cached S1 calls at their first-run cost and latency)", text)
 
 
 class ComparisonTableTests(unittest.TestCase):

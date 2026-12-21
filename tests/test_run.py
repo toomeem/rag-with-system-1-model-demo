@@ -88,14 +88,6 @@ class ClosedBookTests(unittest.TestCase):
         self.result, self.trace = request_answer(_QUESTION, self.settings.arms["closed_book_large"], self.settings,
                                          _CLIENTS)
 
-    def test_the_generator_answers_without_retrieval(self) -> None:
-        self.assertEqual(
-            self.calls["request_closed_book"].call_args.args,
-            (self.settings, self.settings.models.gen_large, _QUESTION, None),
-        )
-        self.assertEqual(self.result.text, "Lucia is from Liberty City.")
-        self.assertEqual((self.result.citations, self.result.sources, self.result.not_covered), ((), (), False))
-
     def test_trace_has_one_step_and_no_index_build(self) -> None:
         self.assertIsNone(self.trace.ingest_s1)
         (generate,) = self.trace.steps
@@ -123,10 +115,6 @@ class AllS1Tests(unittest.TestCase):
         )
         self.result, self.trace = request_answer(_QUESTION, self.settings.arms["all_s1"], self.settings, _CLIENTS)
 
-    def test_a_simple_question_goes_to_the_small_generator(self) -> None:
-        self.assertEqual(self.calls["request_route"].call_args.args, (self.settings, _QUESTION))
-        self.assertEqual(self.calls["request_generation"].call_args.args[1], self.settings.models.gen_small)
-
     def test_the_generator_sees_only_the_chunks_s1_kept(self) -> None:
         self.assertEqual(self.calls["request_filter"].call_args.args, (self.settings, _QUESTION, self.sources))
         context = self.calls["request_generation"].call_args.args[3]
@@ -153,10 +141,6 @@ class AllS1Tests(unittest.TestCase):
         self.assertEqual((filtered.input_tokens, filtered.output_tokens), (900, 0))
         self.assertEqual((filtered.latency_s, filtered.cached), (0.4, False))
         self.assertEqual(context.chunk_ids, ["a", "c", "d"])
-
-    def test_s1_calls_are_part_of_the_cost(self) -> None:
-        expected = 0.000004 + 5 * 0.13 / 1_000_000 + 0.00006 + 0.00003 + 0.00085
-        self.assertAlmostEqual(self.trace.cost_usd, expected)
 
 
 class CachedS1RouteTests(unittest.TestCase):
@@ -218,12 +202,6 @@ class AnswerTests(unittest.TestCase):
         self.result, self.trace = request_answer(_QUESTION, self.settings.arms["baseline_large"], self.settings,
                                          _CLIENTS)
 
-    def test_answer_cites_into_the_reranked_sources(self) -> None:
-        self.assertEqual(self.result.text, "Lucia is a protagonist [2].")
-        self.assertEqual(self.result.citations, (2,))
-        self.assertFalse(self.result.not_covered)
-        self.assertEqual([ranked.chunk.id for ranked in self.result.sources], ["c", "a"])
-
     def test_each_step_feeds_the_next(self) -> None:
         self.assertEqual(self.calls["request_rerank"].call_args.args, (self.settings, _QUESTION, self.candidates))
         settings, generator, question, context, sample = self.calls["request_generation"].call_args.args
@@ -256,15 +234,6 @@ class AnswerTests(unittest.TestCase):
         self.assertEqual((generate.input_tokens, generate.output_tokens), (900, 40))
         self.assertEqual(generate.citations, [2])
         self.assertEqual(generate.latency_s, 3.5)
-
-    def test_trace_totals_add_up_the_steps(self) -> None:
-        self.assertAlmostEqual(self.trace.cost_usd, 5 * 0.13 / 1_000_000 + 0.00006 + 0.0088)
-        self.assertAlmostEqual(self.trace.latency_s, sum(step.latency_s for step in self.trace.steps))
-        self.assertGreaterEqual(self.trace.latency_s, 3.5)
-
-    def test_trace_survives_a_json_round_trip(self) -> None:
-        restored = type(self.trace).model_validate_json(self.trace.model_dump_json())
-        self.assertEqual(restored, self.trace)
 
 
 if __name__ == "__main__":

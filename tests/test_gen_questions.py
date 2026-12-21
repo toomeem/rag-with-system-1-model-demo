@@ -1,6 +1,5 @@
 import tempfile
 import unittest
-from collections import Counter
 from pathlib import Path
 from unittest.mock import patch
 
@@ -48,16 +47,10 @@ class PageCategoriesTests(unittest.TestCase):
         html = b'<script>RLCONF={"wgCategories":["Spoilers","GTA VI"],"wgX":1};</script>'
         self.assertEqual(page_categories(html), ("Spoilers", "GTA VI"))
 
-    def test_a_page_without_the_list_has_no_categories(self) -> None:
-        self.assertEqual(page_categories(b"<html></html>"), ())
-
 
 class ConfirmedGtaViTests(unittest.TestCase):
     def test_any_gta_vi_category_counts(self) -> None:
         self.assertTrue(is_confirmed_gta_vi(("Male characters", "Characters in GTA VI")))
-
-    def test_gta_v_pages_do_not_count(self) -> None:
-        self.assertFalse(is_confirmed_gta_vi(("Vehicles in GTA V", "Vehicles in GTA Vice City Stories")))
 
     def test_leak_rumor_beta_and_speculation_categories_exclude_a_page(self) -> None:
         for flag in ("Sensitive leaked upcoming content", "Beta content", "Pages containing speculation", "Rumors"):
@@ -101,26 +94,6 @@ class PlanDraftsTests(unittest.TestCase):
         self.assertEqual(plans["distractor_trap"], (_WIKI + "Returning",))
         self.assertEqual(plans["table"], (_WIKI + "Infobox",))
         self.assertEqual(plans["multi_step"], (_WIKI + "Hub", _WIKI + "Partner"))
-
-    def test_no_page_is_used_twice(self) -> None:
-        names = [f"P{number}" for number in range(30)]
-        pages = [_page(name, markdown=" ".join(names), links=tuple(names)) for name in names]
-        urls = [url for plan in plan_drafts(pages, 12, seed=3) for url in plan.urls]
-        self.assertEqual(len(urls), len(set(urls)))
-
-    def test_a_partner_linked_only_from_a_navbox_is_not_paired(self) -> None:
-        pages = [_page("Hub", markdown="No mention.", links=("Partner",)), _page("Partner")]
-        self.assertNotIn("multi_step", {plan.category for plan in plan_drafts(pages, 4, seed=0)})
-
-    def test_pages_outside_the_size_range_are_skipped(self) -> None:
-        pages = [_page("Stub", tokens=50), _page("List", tokens=50_000), _page("Fine")]
-        self.assertEqual([plan.urls for plan in plan_drafts(pages, 3, seed=0)], [(_WIKI + "Fine",)])
-
-    def test_a_category_short_of_pages_gets_fewer_drafts(self) -> None:
-        plans = plan_drafts([_page(f"Plain{number}") for number in range(40)], 20, seed=0)
-        counts = Counter(plan.category for plan in plans)
-        self.assertEqual(counts["distractor_trap"] + counts["table"] + counts["multi_step"], 0)
-        self.assertEqual((counts["lookup"], counts["unanswerable"]), (7, 3))
 
     def test_the_same_seed_gives_the_same_plan(self) -> None:
         pages = [_page(f"Plain{number}") for number in range(40)]

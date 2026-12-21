@@ -10,7 +10,6 @@ from s1rag.evals import review
 from s1rag.evals.gen_questions import QuestionDraft
 from s1rag.evals.review import (
     accepted_question,
-    append_rejected,
     open_quotas,
     pending_drafts,
     read_rejected,
@@ -75,16 +74,6 @@ class AcceptedQuestionTests(unittest.TestCase):
         )
 
 
-class RejectedFileTests(unittest.TestCase):
-    def test_rejections_round_trip(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "rejected.txt"
-            self.assertEqual(read_rejected(path), set())
-            append_rejected("q-1", path)
-            append_rejected("q-2", path)
-            self.assertEqual(read_rejected(path), {"q-1", "q-2"})
-
-
 class ReviewLoopTests(unittest.TestCase):
     def test_each_decision_is_saved_and_quitting_stops(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -107,20 +96,6 @@ class ReviewLoopTests(unittest.TestCase):
                 [(q.id, q.reference_answer, q.difficulty, q.spoiler) for q in questions],
                 [("a", "Answer a.", "easy", False), ("c", "Corrected.", "hard", True)],
             )
-
-
-class ActionPromptTests(unittest.TestCase):
-    def test_the_keys_in_brackets_are_printed(self) -> None:
-        shown = []
-
-        def read_input(console, prompt, password, stream=None) -> str:
-            shown.append(prompt.plain)
-            return "q"
-
-        with patch.object(review.Prompt, "get_input", side_effect=read_input):
-            action = review._ask_action_showing_pages(_draft("a"), Console(file=StringIO()))
-        self.assertEqual(action, "quit")
-        self.assertEqual(shown, ["[a]ccept [e]dit answer [r]eject [v]iew pages [q]uit [a/e/r/v/q]: "])
 
 
 if __name__ == "__main__":

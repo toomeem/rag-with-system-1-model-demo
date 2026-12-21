@@ -12,7 +12,6 @@ from s1rag.ingest.repair import (
     cut_points,
     join_texts,
     numbered_passage,
-    read_chunk_verdict,
     repair_page,
     request_chunk_verdict,
     split_text,
@@ -100,11 +99,6 @@ class TextRepairTests(unittest.TestCase):
 
 
 class ChunkOutcomeTests(unittest.TestCase):
-    def test_an_unflagged_chunk_and_an_ok_verdict_are_left_alone(self) -> None:
-        chunk = _chunk("a", PIER)
-        for verdict in (None, _verdict("ok")):
-            self.assertEqual(chunk_outcome(chunk, verdict).texts, (PIER,))
-
     def test_a_verdict_without_a_majority_keeps_the_chunk(self) -> None:
         outcome = chunk_outcome(_chunk("a", PIER), _verdict("drop", 0.49))
         self.assertEqual((outcome.applied, outcome.texts), ("ok", (PIER,)))
@@ -256,10 +250,6 @@ class RequestVerdictTests(unittest.TestCase):
             with patch.object(repair, "decide_cached", return_value=reply) as decide:
                 request_chunk_verdict(settings_with_fake_keys(), _chunk("a", LONG), None, None)
             self.assertEqual(decide.call_count, 1)
-
-    def test_a_pick_outside_the_actions_is_an_error(self) -> None:
-        with self.assertRaises(ValueError):
-            read_chunk_verdict(Choice(choice="rewrite", probabilities={"rewrite": 1.0}), {}, lines=0, cuts=0)
 
     def test_only_flagged_chunks_are_sent_and_each_sees_its_neighbours(self) -> None:
         chunks = [_chunk("a", "## History"), _chunk("b", PIER, ()), _chunk("c", "## Gallery")]

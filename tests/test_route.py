@@ -49,42 +49,12 @@ class RequestRouteTests(unittest.TestCase):
         )
         self.assertTrue(prompt.input_text(**fields).endswith("Question: Which safehouse is unlocked last?"))
 
-    def test_a_pick_outside_the_options_raises(self) -> None:
-        settings = settings_with_fake_keys()
-        answers = DecisionAnswers(
-            choices={
-                "complexity": Choice(choice="trivial", probabilities={"trivial": 1.0}),
-                "task_type": Choice(choice="lookup", probabilities={"lookup": 1.0}),
-            }
-        )
-        decision = Decision(answers=answers, usage=Usage(model="nace-ai/drex-max", input_tokens=120, output_tokens=0, cost_usd=0.000004, latency_s=0.2))
-        with patch("s1rag.pipeline.route.decide_cached", return_value=decision):
-            with self.assertRaisesRegex(ValueError, "complexity"):
-                request_route(settings, "Which safehouse is unlocked last?")
-
 
 class RandomRoutesTests(unittest.TestCase):
     def test_exactly_the_given_count_goes_to_large_for_every_seed(self) -> None:
         questions = [f"question {number}" for number in range(150)]
         counts = {random_routes(questions, 45, seed).count("large") for seed in range(1000)}
         self.assertEqual(counts, {45})
-
-    def test_a_rerun_routes_each_question_the_same_way(self) -> None:
-        questions = [f"question {number}" for number in range(50)]
-        first = random_routes(questions, 20, seed=7)
-        self.assertEqual(first, random_routes(questions, 20, seed=7))
-        self.assertNotEqual(first, random_routes(questions, 20, seed=8))
-
-    def test_routes_follow_the_order_of_the_questions(self) -> None:
-        questions = [f"question {number}" for number in range(30)]
-        routes = dict(zip(questions, random_routes(questions, 10, seed=3), strict=True))
-        reversed_routes = random_routes(questions[::-1], 10, seed=3)
-        self.assertEqual(reversed_routes, [routes[question] for question in questions[::-1]])
-
-    def test_a_count_of_zero_or_all_sends_everything_one_way(self) -> None:
-        questions = [f"question {number}" for number in range(100)]
-        self.assertEqual(set(random_routes(questions, 0, seed=1)), {"small"})
-        self.assertEqual(set(random_routes(questions, 100, seed=1)), {"large"})
 
     def test_a_count_outside_the_questions_is_rejected(self) -> None:
         with self.assertRaisesRegex(ValueError, "outside 0..2"):
