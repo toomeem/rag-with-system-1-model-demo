@@ -339,16 +339,23 @@ store:
   llm_cache_path: s1rag/data/llm_cache.sqlite      # LLM call cache
   lineage_path: s1rag/data/chunk_lineage.sqlite    # what S1 repair did to each flagged chunk
 
-arms:                # each arm declares the index build it needs; the runner refuses
-                     # to run an arm whose ingest_s1 doesn't match the current build
+runs: { repeats: 3, questions: data/questions.jsonl }
+```
+
+Every arm, and the arms each study compares, are in `s1rag/experiments/arms.yaml`, which the settings load with
+`config.yaml`. Each arm declares the index build it needs; the runner refuses to run an arm whose `ingest_s1` doesn't
+match the current build.
+
+```yaml
+arms:
   closed_book_small: { rag: false, routing: small }
-  closed_book_large: { rag: false, routing: large }
   baseline_large:    { ingest_s1: false, filter: false, routing: large }
   small_s1:          { ingest_s1: true,  filter: true,  routing: small }
   all_s1:            { ingest_s1: true,  filter: true,  routing: s1 }
-  # ...the remaining arms are listed in experiments/arms.yaml
-
-runs: { repeats: 3, questions: data/questions.jsonl }
+  # ...
+studies:
+  study_4_headline: [ baseline_large, small_s1, all_s1 ]
+  # ...
 ```
 
 ## Project layout
@@ -378,7 +385,8 @@ s1rag/
     judge.py              # LLM judge against the reference answer
     metrics.py            # overall + per-category metrics, bootstrap CIs
   experiments/
-    arms.yaml  runner.py  oracle.py
+    arms.yaml             # every arm, and the arms each study compares
+    runner.py             # runs arms; random and oracle routing; contamination marks
   report/
     build.py              # results -> report.html (Jinja2 + Plotly)
     templates/

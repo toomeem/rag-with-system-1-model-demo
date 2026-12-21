@@ -31,11 +31,9 @@ from s1rag.experiments.runner import (
     mark_known_closed_book,
     metrics_table,
     pilot_questions,
-    read_studies,
     results_path,
     run_and_save_arms,
     selected_arms,
-    settings_with_arms,
 )
 from s1rag.ingest.index import IndexBuild, read_build_complete, read_ingest_s1, rebuild_index
 from s1rag.ingest.lineage import read_page_repairs, read_repair
@@ -147,9 +145,7 @@ def run(
 ) -> None:
     """Run arms over the reviewed questions, judge each answer, and save results per arm."""
     settings = load_settings()
-    studies = read_studies(settings)
-    settings = settings_with_arms(settings, studies.arms)
-    arm_names = selected_arms(studies, study, arm)
+    arm_names = selected_arms(settings, study, arm)
     questions = _reviewed_questions(settings)
     _confirm_run(settings, arm_names, pilot_questions(questions, limit), yes)
     for arm_run in run_and_save_arms(settings, arm_names, questions, workers, limit=limit):

@@ -13,7 +13,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-import yaml
 from pydantic import BaseModel
 from rich.table import Table
 
@@ -30,7 +29,6 @@ from s1rag.schemas import Generator, Question
 if TYPE_CHECKING:
     from s1rag.evals.metrics import ArmMetrics
 
-ARMS_PATH = Path(__file__).resolve().parent / "arms.yaml"
 RESULTS_DIR = REPO_ROOT / "s1rag" / "data" / "results"
 
 
@@ -42,14 +40,6 @@ class RunRecord(BaseModel):
     repeat: int
     trace: Trace
     judgment: Judgment
-
-
-@dataclass(frozen=True)
-class Studies:
-    """Every arm, from config.yaml and arms.yaml, and the arms each study compares."""
-
-    arms: dict[str, ArmSettings]
-    studies: dict[str, list[str]]
 
 
 @dataclass(frozen=True)
@@ -75,37 +65,14 @@ PipelineKey = tuple[bool, bool | None, bool, Generator]
 Donors = dict[tuple[PipelineKey, str, int], RunRecord]
 
 
-def parse_studies(config_arms: dict[str, ArmSettings], payload: dict) -> Studies:
-    """Merge arms.yaml's arms into config.yaml's. A name defined twice, or a study naming no arm, is an error."""
-    extra = {name: ArmSettings(name=name, **arm) for name, arm in payload.get("arms", {}).items()}
-    twice = sorted(config_arms.keys() & extra.keys())
-    if twice:
-        raise ValueError(f"arms defined in both config.yaml and arms.yaml: {', '.join(twice)}")
-    arms = {**config_arms, **extra}
-    studies = {study: list(names) for study, names in payload.get("studies", {}).items()}
-    unknown = sorted({name for names in studies.values() for name in names} - arms.keys())
-    if unknown:
-        raise ValueError(f"studies name arms that are not defined: {', '.join(unknown)}")
-    return Studies(arms, studies)
-
-
-def read_studies(settings: Settings, path: Path = ARMS_PATH) -> Studies:
-    return parse_studies(settings.arms, yaml.safe_load(path.read_text(encoding="utf-8")))
-
-
-def selected_arms(studies: Studies, study_names: Iterable[str], arm_names: Iterable[str]) -> list[str]:
+def selected_arms(settings: Settings, study_names: Iterable[str], arm_names: Iterable[str]) -> list[str]:
     """The named studies' arms, then the named arms, each once, in the order named."""
-    unknown_studies = sorted(set(study_names) - studies.studies.keys())
-    unknown_arms = sorted(set(arm_names) - studies.arms.keys())
+    unknown_studies = sorted(set(study_names) - settings.studies.keys())
+    unknown_arms = sorted(set(arm_names) - settings.arms.keys())
     if unknown_studies or unknown_arms:
         raise ValueError(f"unknown studies {unknown_studies} or arms {unknown_arms}")
-    named = [arm for study in study_names for arm in studies.studies[study]] + list(arm_names)
+    named = [arm for study in study_names for arm in settings.studies[study]] + list(arm_names)
     return list(dict.fromkeys(named))
-
-
-def settings_with_arms(settings: Settings, arms: dict[str, ArmSettings]) -> Settings:
-    """Settings whose arms include arms.yaml's, so config_arm and assigned_arm can find them."""
-    return settings.model_copy(update={"arms": arms})
 
 
 def check_build(arm: ArmSettings, build_ingest_s1: bool | None) -> None:
@@ -234,7 +201,7 @@ def run_and_save_arm(
     """Run every question and repeat the arm's results file lacks, appending each record as it arrives.
 
     limit runs only that many questions (see pilot_questions); routes are still drawn over all of them, so a later
-    full run agrees with the pilot. settings must carry arms.yaml's arms (see settings_with_arms). Calls the paid APIs.
+    full run agrees with the pilot. Calls the paid APIs.
     """
     arm = settings.arms[arm_name]
     build = read_current_build(clients)

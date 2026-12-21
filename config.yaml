@@ -46,11 +46,4 @@ store:
   llm_cache_path: s1rag/data/llm_cache.sqlite
   lineage_path: s1rag/data/chunk_lineage.sqlite
 
-arms:
-  closed_book_small: { rag: false, routing: small }
-  closed_book_large: { rag: false, routing: large }
-  baseline_large: { ingest_s1: false, filter: false, routing: large }
-  small_s1: { ingest_s1: true, filter: true, routing: small }
-  all_s1: { ingest_s1: true, filter: true, routing: s1 }
-
 runs: { repeats: 3, questions: s1rag/data/questions.jsonl }

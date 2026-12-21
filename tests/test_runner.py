@@ -7,22 +7,18 @@ from s1rag.config import ArmSettings
 from s1rag.evals.judge import Judgment
 from s1rag.experiments import runner
 from s1rag.experiments.runner import (
-    ARMS_PATH,
     RunRecord,
     check_build,
     donor_records,
     known_closed_book_ids,
     mark_known_closed_book,
-    parse_studies,
     pending_tasks,
     pilot_questions,
     record_generator,
-    read_studies,
     routes_for_repeat,
     run_and_save_arm,
     run_and_save_arms,
     selected_arms,
-    settings_with_arms,
 )
 from s1rag.jsonl import append_jsonl, read_models
 from s1rag.pipeline.generate import Answer
@@ -80,32 +76,14 @@ def _fake_judgment(settings, question, answer_text, context):
     return Judgment(model="judge", verdict=JudgeVerdict(score="correct", reason="r"), chunks=[], cost_usd=0.1)
 
 
-def _study_settings():
-    settings = settings_with_fake_keys()
-    return settings_with_arms(settings, read_studies(settings).arms)
-
-
 class StudiesTests(unittest.TestCase):
-    def test_the_checked_in_arms_file_parses_and_names_only_defined_arms(self) -> None:
-        studies = read_studies(settings_with_fake_keys(), ARMS_PATH)
-        self.assertIn("random_routing", studies.arms)
-        self.assertIn("closed_book_large", studies.arms)
-        self.assertEqual(studies.studies["study_4_headline"], ["baseline_large", "small_s1", "all_s1"])
-
-    def test_an_arm_defined_twice_or_a_study_naming_an_unknown_arm_is_rejected(self) -> None:
-        config_arms = {"a": ArmSettings(name="a", routing="small")}
-        with self.assertRaisesRegex(ValueError, "both"):
-            parse_studies(config_arms, {"arms": {"a": {"routing": "large"}}})
-        with self.assertRaisesRegex(ValueError, "not defined: b"):
-            parse_studies(config_arms, {"studies": {"s": ["a", "b"]}})
-
     def test_selected_arms_keep_order_and_drop_repeats(self) -> None:
-        studies = read_studies(settings_with_fake_keys())
-        names = selected_arms(studies, ["study_4_first_headline", "study_2_routing"], ["baseline_large"])
+        settings = settings_with_fake_keys()
+        names = selected_arms(settings, ["study_4_first_headline", "study_2_routing"], ["baseline_large"])
         self.assertEqual(names[:4], ["baseline_large", "always_small", "s1_router", "always_large"])
         self.assertEqual(len(names), len(set(names)))
         with self.assertRaises(ValueError):
-            selected_arms(studies, ["no_such_study"], [])
+            selected_arms(settings, ["no_such_study"], [])
 
 
 class CheckBuildTests(unittest.TestCase):
@@ -123,7 +101,7 @@ class CheckBuildTests(unittest.TestCase):
 
 class RoutesTests(unittest.TestCase):
     def test_fixed_s1_and_oracle_routes(self) -> None:
-        settings = _study_settings()
+        settings = settings_with_fake_keys()
         questions = [_question("a"), _question("b", "hard")]
         small = routes_for_repeat(settings, settings.arms["always_small"], questions, 0, None)
         s1 = routes_for_repeat(settings, settings.arms["s1_router"], questions, 0, None)
@@ -134,7 +112,7 @@ class RoutesTests(unittest.TestCase):
         self.assertEqual(oracle["b"].routing, AssignedRoute("large", "oracle"))
 
     def test_random_routing_sends_the_s1_count_to_large_and_reruns_the_same_way(self) -> None:
-        settings = _study_settings()
+        settings = settings_with_fake_keys()
         arm = settings.arms["random_routing"]
         questions = [_question(str(number)) for number in range(10)]
         routes = routes_for_repeat(settings, arm, questions, 1, large_count=3)
@@ -160,7 +138,7 @@ class PilotTests(unittest.TestCase):
 
 class DonorTests(unittest.TestCase):
     def test_a_record_is_filed_under_its_build_filter_and_route(self) -> None:
-        settings = _study_settings()
+        settings = settings_with_fake_keys()
         routed = _record("oracle_routing", "a", 0, ingest_s1=False, steps=[
             AssignedRouteStep(routing="oracle", generator="large", latency_s=0.0), _generate(),
         ])
@@ -168,14 +146,14 @@ class DonorTests(unittest.TestCase):
         self.assertEqual(list(donors), [((True, False, True, "large"), "a", 0)])
 
     def test_a_routed_record_without_a_route_step_is_rejected(self) -> None:
-        settings = _study_settings()
+        settings = settings_with_fake_keys()
         with self.assertRaisesRegex(ValueError, "no route step"):
             record_generator(_record("s1_router", "a", 0), settings.arms["s1_router"])
 
 
 class RunAndSaveTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.settings = _study_settings()
+        self.settings = settings_with_fake_keys()
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.results = Path(directory.name)
@@ -238,7 +216,7 @@ class RunAndSaveTests(unittest.TestCase):
         self.assertEqual({r.question_id for r in saved}, {"a"})
 
     def test_an_unconfigured_judge_stops_the_run_before_any_paid_call(self) -> None:
-        settings = _study_settings()
+        settings = settings_with_fake_keys()
         settings.models.judge.provider = "<other-provider>"
         with patch.object(runner, "run_and_save_arm") as run_arm, self.assertRaises(RuntimeError):
             run_and_save_arms(settings, ["closed_book_small"], [_question("a")], workers=1)

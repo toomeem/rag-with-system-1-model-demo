@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, SecretStr, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import (
     BaseSettings,
     PydanticBaseSettingsSource,
@@ -15,6 +15,8 @@ from pydantic_settings import (
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CONFIG_PATH = REPO_ROOT / "config.yaml"
+# The experiment arms and the studies that compare them.
+ARMS_PATH = REPO_ROOT / "s1rag" / "experiments" / "arms.yaml"
 ENV_PATH = REPO_ROOT / ".env"
 
 
@@ -136,13 +138,15 @@ class Settings(BaseSettings):
     crawl: CrawlSettings
     ingest: IngestSettings
     arms: dict[str, ArmSettings]
+    # The arms each study compares, by name.
+    studies: dict[str, list[str]]
     runs: RunsSettings
     store: StoreSettings = Field(default_factory=StoreSettings)
     openai_api_key: SecretStr | None = None
     openrouter_api_key: SecretStr | None = None
 
     model_config = SettingsConfigDict(
-        yaml_file=CONFIG_PATH,
+        yaml_file=(CONFIG_PATH, ARMS_PATH),
         env_file=ENV_PATH,
         env_file_encoding="utf-8",
         env_nested_delimiter="__",
@@ -154,15 +158,14 @@ class Settings(BaseSettings):
     def name_each_arm(cls, arms: object) -> object:
         if not isinstance(arms, dict):
             return arms
-        return {key: {"name": key, **arm} if isinstance(arm, dict) else arm for key, arm in arms.items()}
+        return {key: {**arm, "name": key} if isinstance(arm, dict) else arm for key, arm in arms.items()}
 
-    @field_validator("arms", mode="after")
-    @classmethod
-    def reject_misnamed_arms(cls, arms: dict[str, ArmSettings]) -> dict[str, ArmSettings]:
-        for key, arm in arms.items():
-            if arm.name != key:
-                raise ValueError(f"arm {key} is named {arm.name}")
-        return arms
+    @model_validator(mode="after")
+    def reject_unknown_study_arms(self) -> Settings:
+        unknown = sorted({name for names in self.studies.values() for name in names} - self.arms.keys())
+        if unknown:
+            raise ValueError(f"studies name arms that are not defined: {', '.join(unknown)}")
+        return self
 
     @classmethod
     def settings_customise_sources(
