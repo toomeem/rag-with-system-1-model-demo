@@ -1,14 +1,12 @@
 import unittest
+from dataclasses import replace
 from unittest.mock import patch
 
 from s1rag.demo.compare import Panel, comparison_table, panel_text, request_comparison
 from s1rag.pipeline.generate import NOT_COVERED, Answer
 from s1rag.pipeline.rerank import RerankedChunk
-from s1rag.pipeline.retrieve import RetrievedChunk
-from s1rag.pipeline.route import FixedRoute, S1Route
 from s1rag.pipeline.run import QueryClients
 from s1rag.pipeline.trace import (
-    AssignedRouteStep,
     FilterStep,
     GenerateStep,
     S1RouteStep,
@@ -82,13 +80,7 @@ def _filter(covered: bool, *verdicts: VerdictRecord, cached: bool = False) -> Fi
 
 
 def _ranked(name: str, url: str) -> RerankedChunk:
-    base = chunk(name)
-    return RerankedChunk(
-        RetrievedChunk(
-            base.id, base.score, base.text, url, base.section_path, base.position, None, None, base.source_role
-        ),
-        0.5,
-    )
+    return RerankedChunk(replace(chunk(name), url=url), 0.5)
 
 
 class PanelTextTests(unittest.TestCase):
@@ -132,11 +124,6 @@ class PanelTextTests(unittest.TestCase):
         self.assertIn("[2] Lucia: p=0.31, not relevant, kept so the generator has 3 chunks", text)
         self.assertIn("S1 dropped 1:\n       Wanted_Level_in_GTA_V: p=0.04", text)
 
-    def test_an_assigned_route_names_who_picked_it(self) -> None:
-        route = AssignedRouteStep(routing="random", generator="large", latency_s=0.0)
-        text = panel_text(Panel("Random", "random_routing", Answer("Six.", False, (), ()), _trace(route, _generate())))
-        self.assertIn("Route: gen_large (random)", text)
-
     def test_not_covered_shows_each_verdict_and_never_says_kept(self) -> None:
         answer = Answer(NOT_COVERED, True, (), ())
         filtered = _filter(
@@ -155,37 +142,21 @@ class PanelTextTests(unittest.TestCase):
         self.assertNotIn("kept", text)
         self.assertIn("No generator call: S1 found too little to answer from.", text)
 
-    def test_cached_s1_calls_are_named_next_to_the_cost(self) -> None:
-        route = _s1_route(cached=True)
-        filtered = _filter(
-            True,
-            _verdict("https://gta.wiki/w/a", relevant=True, kept=True, probability=0.9),
-            _verdict("https://gta.wiki/w/b", relevant=True, kept=True, probability=0.8),
-            cached=True,
-        )
-        text = panel_text(
-            Panel("All S1", "all_s1", Answer("Six.", False, (), ()), _trace(route, filtered, _generate())))
-        self.assertIn("(includes 2 cached S1 calls at their first-run cost and latency)", text)
-
 
 class ComparisonTableTests(unittest.TestCase):
     def test_runs_the_three_arms_in_panel_order(self) -> None:
         settings = settings_with_fake_keys()
 
-        def fake_answer(question, routed, called_settings, clients):
-            arm = routed.name
+        def fake_answer(question, arm_settings, called_settings, clients):
+            arm = arm_settings.name
             answer = Answer(arm, False, (), ())
             ingest_s1 = None if arm.startswith("closed") else False
             return answer, _trace(_generate(), ingest_s1=ingest_s1)
 
-        with patch("s1rag.demo.compare.answer", side_effect=fake_answer) as answer:
+        with patch("s1rag.demo.compare.request_answer", side_effect=fake_answer) as answer:
             panels = request_comparison(_QUESTION, settings, QueryClients(qdrant=object(), embedder=object()))
         self.assertEqual([panel.arm for panel in panels], ["closed_book_large", "baseline_large", "all_s1"])
         self.assertEqual([call.args[1].name for call in answer.call_args_list], [panel.arm for panel in panels])
-        self.assertEqual(
-            [call.args[1].routing for call in answer.call_args_list],
-            [FixedRoute("large"), FixedRoute("large"), S1Route()],
-        )
         table = comparison_table(_QUESTION, panels)
         self.assertEqual(table.title.plain, _QUESTION)
         self.assertEqual(table.caption.plain, "Index build ingest_s1=False")

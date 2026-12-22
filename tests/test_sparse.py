@@ -1,6 +1,6 @@
 import unittest
 
-from s1rag.ingest.index import sparse_term_vector
+from s1rag.ingest.collection import sparse_term_vector
 
 
 class SparseTests(unittest.TestCase):

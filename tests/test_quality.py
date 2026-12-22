@@ -3,12 +3,10 @@ import unittest
 from s1rag.ingest.chunk import Chunk, chunk_markdown
 from s1rag.ingest.quality import (
     NEAR_DUPLICATE_BITS,
-    band_keys,
     flag_chunks,
     flag_near_duplicates,
     is_banner_line,
     without_banner_lines,
-    is_near_duplicate,
     link_text_ratio,
     simhash,
     split_table,
@@ -129,13 +127,6 @@ class NearDuplicateTests(unittest.TestCase):
         self.assertLessEqual((simhash(text) ^ simhash(nearly)).bit_count(), NEAR_DUPLICATE_BITS)
         self.assertGreater((simhash(text) ^ simhash(PROSE)).bit_count(), NEAR_DUPLICATE_BITS)
 
-    def test_hashes_within_the_limit_share_a_band(self) -> None:
-        value = simhash(PROSE)
-        nearby = value ^ 0b1 ^ (1 << 20) ^ (1 << 40)
-        seen = {key: [value] for key in band_keys(value)}
-        self.assertTrue(is_near_duplicate(nearby, seen))
-        self.assertFalse(is_near_duplicate(value ^ 0b1111, seen))
-
     def test_a_repeat_on_a_later_page_or_the_same_page_is_flagged_and_its_original_is_not(self) -> None:
         text = " ".join(f"word{n}" for n in range(400))
         nearly = text.replace("word200 ", "other ")
@@ -145,12 +136,6 @@ class NearDuplicateTests(unittest.TestCase):
         self.assertEqual(recorded, {simhash(text), simhash(PROSE)})
         later, added = flag_near_duplicates([_chunk(nearly, "d")], new)
         self.assertEqual((later[0].qc_flags, added), (("near_duplicate",), {}))
-
-    def test_near_duplicate_goes_last_among_a_chunks_flags(self) -> None:
-        short = _chunk("The pier opens at dawn.", "a")
-        seen = {key: [simhash(short.text)] for key in band_keys(simhash(short.text))}
-        flagged, _new = flag_near_duplicates(flag_chunks([short], frozenset()), seen)
-        self.assertEqual(flagged[0].qc_flags, ("short", "near_duplicate"))
 
 
 if __name__ == "__main__":

@@ -1,39 +1,28 @@
-"""OpenAI embeddings: batched, retried, cost-tracked."""
+"""OpenAI embeddings: one request per call, retried, with the tokens they took."""
 
 from __future__ import annotations
 
-import re
 import time
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import openai
+
+from s1rag.llm.retry import retry_with_backoff
 
 if TYPE_CHECKING:
     from openai import OpenAI
 
     from s1rag.config import Settings
 
-DEFAULT_EMBED_MODEL = "text-embedding-3-large"
 DENSE_DIMENSIONS = 3072
 # OpenAI list price for text-embedding-3-large, per million input tokens.
 USD_PER_MILLION_TOKENS = 0.13
-# One embedding batch. Wait when the token window cannot fit another.
-_BATCH_TOKEN_HEADROOM = 100_000
-_RATE_LIMIT_ATTEMPTS = 12
+# Index builds ran into the tokens-per-minute limit for minutes at a time. Waits that grow from 5 s to a minute, twelve
+# times over, rode out every one of them.
+_RETRIES = 12
+_FIRST_WAIT_S = 5.0
+_LONGEST_WAIT_S = 60.0
 _REQUEST_TIMEOUT_S = 60.0
-_DURATION = re.compile(r"(\d+(?:\.\d+)?)(ms|s|m|h)")
-
-
-@dataclass(frozen=True)
-class EmbeddingUsage:
-    model: str
-    requests: int
-    tokens: int
-
-    @property
-    def cost_usd(self) -> float:
-        return embedding_cost_usd(self.tokens)
 
 
 def embedding_cost_usd(tokens: int) -> float:
@@ -46,181 +35,35 @@ def open_embedding_client(settings: Settings) -> OpenAI:
     return openai.OpenAI(api_key=settings.api_key("openai"), max_retries=0, timeout=_REQUEST_TIMEOUT_S)
 
 
-def embed_texts(
-        client: OpenAI,
-        texts: list[str],
-        *,
-        model: str = DEFAULT_EMBED_MODEL,
-        batch_size: int = 256,
-        max_retries: int = 2,
-) -> tuple[list[list[float]], EmbeddingUsage]:
-    """Embed texts in order. Embeddings are not cached."""
-    if batch_size < 1:
-        raise ValueError("batch_size must be positive")
-    vectors: list[list[float]] = []
-    tokens = 0
-    requests = 0
-    for start in range(0, len(texts), batch_size):
-        batch = texts[start: start + batch_size]
-        batch_vectors, batch_tokens = _embed_with_retries(client, batch, model, max_retries)
-        vectors.extend(batch_vectors)
-        tokens += batch_tokens
-        requests += 1
-    return vectors, EmbeddingUsage(model=model, requests=requests, tokens=tokens)
+def embed_texts(client: OpenAI, texts: list[str], *, model: str) -> tuple[list[list[float]], int]:
+    """Embed texts in one request, in order, and the tokens they took. Embeddings are not cached here."""
+    return retry_with_backoff(
+        lambda: _request_embeddings(client, texts, model),
+        max_retries=_RETRIES,
+        base_delay_s=_FIRST_WAIT_S,
+        max_delay_s=_LONGEST_WAIT_S,
+        should_retry=_is_retryable,
+        sleep=_announce_and_sleep,
+    )
 
 
-@dataclass
-class _Pace:
-    gap_s: float = 0.0
-
-    def wait(self) -> None:
-        if self.gap_s <= 0:
-            return
-        if self.gap_s >= 1:
-            print(f"embedding rate limit; waiting {self.gap_s:.1f}s", flush=True)
-        time.sleep(self.gap_s)
-
-
-_PACE = _Pace()
-
-
-def _embed_with_retries(
-        client: OpenAI,
-        texts: list[str],
-        model: str,
-        max_retries: int,
-) -> tuple[list[list[float]], int]:
-    attempt = 0
-    limit_attempt = 0
-    while True:
-        _PACE.wait()
-        try:
-            return _request_embeddings(client, texts, model)
-        except (openai.APIConnectionError, openai.APIStatusError) as exc:
-            if _is_out_of_credits(exc):
-                raise RuntimeError(
-                    "OpenAI account has no credits remaining. "
-                    "Add credits, then rerun ingest; stored chunks are kept."
-                ) from exc
-            if _is_rate_limit(exc):
-                if limit_attempt >= _RATE_LIMIT_ATTEMPTS:
-                    raise
-                _PACE.gap_s = _rate_limit_delay(exc, limit_attempt)
-                limit_attempt += 1
-                continue
-            if not _is_transient(exc) or attempt >= max_retries:
-                raise
-            _PACE.gap_s = min(60.0, 5.0 * (2 ** attempt))
-            attempt += 1
-
-
-def _is_out_of_credits(exc: Exception) -> bool:
-    """A 429 for an empty balance will not clear by waiting."""
-    body = getattr(exc, "body", None)
-    error = body.get("error") if isinstance(body, dict) else None
-    if isinstance(error, dict) and (
-            error.get("code") == "insufficient_quota" or error.get("type") == "insufficient_quota"
-    ):
-        return True
-    message = str(exc).lower()
-    return "no credits remaining" in message or "exceeded your current quota" in message
-
-
-def _is_rate_limit(exc: Exception) -> bool:
-    return isinstance(exc, openai.APIStatusError) and exc.status_code == 429
-
-
-def _is_transient(exc: Exception) -> bool:
+def _is_retryable(exc: Exception) -> bool:
     if isinstance(exc, openai.APIConnectionError):
         return True
-    return isinstance(exc, openai.APIStatusError) and exc.status_code >= 500
+    if not isinstance(exc, openai.APIStatusError):
+        return False
+    # An empty balance also answers 429, and no wait refills it.
+    return exc.status_code >= 500 or (exc.status_code == 429 and exc.code != "insufficient_quota")
 
 
-def _rate_limit_delay(exc: Exception, attempt: int) -> float:
-    """Wait out the token window. A 1s Retry-After still sits inside it."""
-    headers = _response_headers(exc)
-    hinted = _header_duration(headers, "retry-after") or 0.0
-    reset_tokens = _header_duration(headers, "x-ratelimit-reset-tokens") or 0.0
-    reset_requests = _header_duration(headers, "x-ratelimit-reset-requests") or 0.0
-    backoff = min(60.0, 5.0 * (2 ** attempt))
-    return min(60.0, max(hinted, reset_tokens, reset_requests, backoff))
-
-
-def _budget_wait(headers: object) -> float:
-    wait = 0.0
-    remaining = _header_number(headers, "x-ratelimit-remaining-tokens")
-    reset = _header_duration(headers, "x-ratelimit-reset-tokens")
-    if remaining is not None and reset is not None and remaining < _BATCH_TOKEN_HEADROOM:
-        wait = reset
-    remaining_requests = _header_number(headers, "x-ratelimit-remaining-requests")
-    reset_requests = _header_duration(headers, "x-ratelimit-reset-requests")
-    if remaining_requests is not None and reset_requests is not None and remaining_requests < 1:
-        wait = max(wait, reset_requests)
-    return min(60.0, wait)
-
-
-def _response_headers(exc: Exception) -> object:
-    response = getattr(exc, "response", None)
-    return getattr(response, "headers", None) or {}
-
-
-def _header_number(headers: object, name: str) -> float | None:
-    raw = _header(headers, name)
-    if raw is None:
-        return None
-    try:
-        return float(raw)
-    except ValueError:
-        return None
-
-
-def _header_duration(headers: object, name: str) -> float | None:
-    raw = _header(headers, name)
-    if raw is None:
-        return None
-    return _parse_duration(raw)
-
-
-def _header(headers: object, name: str) -> str | None:
-    getter = getattr(headers, "get", None)
-    if getter is None:
-        return None
-    raw = getter(name)
-    if raw is None:
-        return None
-    return str(raw)
-
-
-def _parse_duration(raw: str) -> float | None:
-    try:
-        return max(0.0, float(raw))
-    except ValueError:
-        pass
-    total = 0.0
-    found = False
-    for amount, unit in _DURATION.findall(raw):
-        found = True
-        value = float(amount)
-        if unit == "ms":
-            total += value / 1000
-        elif unit == "s":
-            total += value
-        elif unit == "m":
-            total += value * 60
-        else:
-            total += value * 3600
-    if not found:
-        return None
-    return total
+def _announce_and_sleep(delay_s: float) -> None:
+    # A build can wait out a rate limit for minutes; say so rather than go quiet.
+    print(f"embedding request refused or failed; retrying in {delay_s:.0f}s", flush=True)
+    time.sleep(delay_s)
 
 
 def _request_embeddings(client: OpenAI, texts: list[str], model: str) -> tuple[list[list[float]], int]:
-    raw = client.embeddings.with_raw_response.create(
-        model=model,
-        input=list(texts),
-        dimensions=DENSE_DIMENSIONS,
-    )
-    response = raw.parse()
+    response = client.embeddings.create(model=model, input=list(texts), dimensions=DENSE_DIMENSIONS)
     ordered = sorted(response.data, key=lambda item: item.index)
     if [item.index for item in ordered] != list(range(len(texts))):
         raise RuntimeError("embedding response did not match the batch")
@@ -228,5 +71,4 @@ def _request_embeddings(client: OpenAI, texts: list[str], model: str) -> tuple[l
     for vector in vectors:
         if len(vector) != DENSE_DIMENSIONS:
             raise RuntimeError(f"expected {DENSE_DIMENSIONS}-d embeddings, got {len(vector)}")
-    _PACE.gap_s = _budget_wait(raw.headers)
     return vectors, response.usage.prompt_tokens

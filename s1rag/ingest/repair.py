@@ -18,7 +18,7 @@ from s1rag.ingest.chunk import (
     split_chunk_id,
     token_count,
 )
-from s1rag.ingest.quality import SHORT_TOKENS, is_prose
+from s1rag.ingest.quality import SHORT_TOKENS, collapse_blank_lines, is_prose
 from s1rag.llm.cache import decide_cached
 from s1rag.llm.client import MAX_DECISION_QUESTIONS, YES_PROBABILITY, Choice, Decision
 from s1rag.prompts import load_decision_prompt
@@ -40,7 +40,6 @@ _MAX_OVERLAP_CHARS = 600
 
 _SENTENCE_BREAK = re.compile(r"(?<=[.!?])[ \t]+(?=[A-Z\"“])")
 _PARAGRAPH_BREAK = re.compile(r"\n[ \t]*\n\s*")
-_BLANK_RUN = re.compile(r"\n{3,}")
 _FLAG_MEANINGS: dict[QcFlag, str] = {
     "short": "it is very short",
     "mid_sentence": "it starts or stops partway through a sentence",
@@ -220,7 +219,7 @@ def clean_text(text: str, chrome_lines: list[int]) -> str:
         line_number += bool(line.strip())
         if not line.strip() or line_number not in chrome_lines:
             kept.append(line)
-    return _BLANK_RUN.sub("\n\n", "\n".join(kept)).strip()
+    return collapse_blank_lines(kept)
 
 
 def split_text(text: str, split_after_sentence: list[int]) -> list[str]:
@@ -286,7 +285,8 @@ def repair_page(chunks: list[Chunk], verdicts: Mapping[str, ChunkVerdict]) -> Re
         if outcome.applied in ("merge_prev", "merge_next"):
             outcome = replace(outcome, applied="ok", note="there was no passage beside it to join")
         outcomes[chunk.id] = outcome
-        joined = _join_to_tail(pieces, new, verdicts, outcomes)
+        joined, updated = _join_to_tail(pieces, new, verdicts, outcomes)
+        outcomes.update(updated)
         pieces = [*pieces[:-1], joined, *new[1:]] if joined else [*pieces, *new]
     repaired = link_neighbors([piece.chunk for piece in pieces])
     repairs = [
@@ -322,27 +322,27 @@ def _join_to_tail(
         pieces: list[_Piece],
         new: list[_Piece],
         verdicts: Mapping[str, ChunkVerdict],
-        outcomes: dict[str, _Outcome],
-) -> _Piece | None:
+        outcomes: Mapping[str, _Outcome],
+) -> tuple[_Piece | None, dict[str, _Outcome]]:
     """The last piece joined to the first new one, when either asked for it and they sat side by side.
 
-    Records the join on the outcomes of the chunk or chunks that asked. The joined piece keeps the earlier id.
+    Also returns the new outcomes of the chunk or chunks that asked. The joined piece keeps the earlier id.
     """
     if not pieces or not new or pieces[-1].last != new[0].last - 1:
-        return None
+        return None, {}
     tail, head = pieces[-1], new[0]
     asked_next = [tail.sources[-1]] if tail.joins_next else []
     asked_prev = [head.sources[0]] if _chose(verdicts.get(head.sources[0]), "merge_prev") else []
     if not asked_next and not asked_prev:
-        return None
+        return None, {}
     text = join_texts(tail.chunk.text, head.chunk.text)
     if token_count(text) > MERGE_MAX_TOKENS:
         note = f"the joined passage would pass {MERGE_MAX_TOKENS} tokens"
-        outcomes.update({chunk_id: replace(outcomes[chunk_id], note=note) for chunk_id in asked_next + asked_prev})
-        return None
-    outcomes.update({chunk_id: replace(outcomes[chunk_id], applied="merge_next", note="") for chunk_id in asked_next})
-    outcomes.update({chunk_id: replace(outcomes[chunk_id], applied="merge_prev", note="") for chunk_id in asked_prev})
-    return _Piece(replace(tail.chunk, text=text), (*tail.sources, *head.sources), head.last, head.joins_next)
+        return None, {chunk_id: replace(outcomes[chunk_id], note=note) for chunk_id in asked_next + asked_prev}
+    updated = {chunk_id: replace(outcomes[chunk_id], applied="merge_next", note="") for chunk_id in asked_next}
+    updated |= {chunk_id: replace(outcomes[chunk_id], applied="merge_prev", note="") for chunk_id in asked_prev}
+    joined = _Piece(replace(tail.chunk, text=text), (*tail.sources, *head.sources), head.last, head.joins_next)
+    return joined, updated
 
 
 def _chose(verdict: ChunkVerdict | None, action: RepairAction) -> bool:

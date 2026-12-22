@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import (
     BaseSettings,
     PydanticBaseSettingsSource,
@@ -15,6 +15,8 @@ from pydantic_settings import (
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CONFIG_PATH = REPO_ROOT / "config.yaml"
+# The experiment arms and the studies that compare them.
+ARMS_PATH = REPO_ROOT / "s1rag" / "experiments" / "arms.yaml"
 ENV_PATH = REPO_ROOT / ".env"
 
 
@@ -22,6 +24,9 @@ def _resolve_repo_path(path: Path) -> Path:
     if path.is_absolute():
         return path
     return REPO_ROOT / path
+
+
+RepoPath = Annotated[Path, AfterValidator(_resolve_repo_path)]
 
 
 class ModelSpec(BaseModel):
@@ -71,13 +76,12 @@ class CrawlSourceSettings(BaseModel):
     name: str
     seeds: list[str]
     role: str
-    include: list[str] = Field(default_factory=list)
     max_pages: int | None = None
     url_contains: list[str] = Field(default_factory=list)
 
 
 class CrawlSettings(BaseModel):
-    """Crawl policy from config.yaml. The snapshot crawler reads these fields."""
+    """Crawl policy from config.yaml, read by `s1rag snapshot`."""
 
     snapshot_date: str
     sources: list[CrawlSourceSettings]
@@ -97,29 +101,19 @@ class IngestSettings(BaseModel):
 
 class StoreSettings(BaseModel):
     # On-disk storage for the local Qdrant server. This is the index.
-    qdrant_path: Path = Field(
+    qdrant_path: RepoPath = Field(
         default=Path("s1rag/store/qdrant-server/storage"),
         validate_default=True,
     )
     qdrant_url: str | None = None
-    llm_cache_path: Path = Field(default=Path("s1rag/data/llm_cache.sqlite"), validate_default=True)
+    llm_cache_path: RepoPath = Field(default=Path("s1rag/data/llm_cache.sqlite"), validate_default=True)
     # What S1 repair did to each flagged chunk, written by a build with ingest.s1 on.
-    lineage_path: Path = Field(default=Path("s1rag/data/chunk_lineage.sqlite"), validate_default=True)
-
-    @field_validator("qdrant_path", "llm_cache_path", "lineage_path", mode="after")
-    @classmethod
-    def resolve_repo_paths(cls, path: Path) -> Path:
-        return _resolve_repo_path(path)
+    lineage_path: RepoPath = Field(default=Path("s1rag/data/chunk_lineage.sqlite"), validate_default=True)
 
 
 class RunsSettings(BaseModel):
     repeats: int
-    questions: Path
-
-    @field_validator("questions", mode="after")
-    @classmethod
-    def resolve_repo_path(cls, path: Path) -> Path:
-        return _resolve_repo_path(path)
+    questions: RepoPath
 
 
 class ArmSettings(BaseModel):
@@ -144,13 +138,15 @@ class Settings(BaseSettings):
     crawl: CrawlSettings
     ingest: IngestSettings
     arms: dict[str, ArmSettings]
+    # The arms each study compares, by name.
+    studies: dict[str, list[str]]
     runs: RunsSettings
     store: StoreSettings = Field(default_factory=StoreSettings)
     openai_api_key: SecretStr | None = None
     openrouter_api_key: SecretStr | None = None
 
     model_config = SettingsConfigDict(
-        yaml_file=CONFIG_PATH,
+        yaml_file=(CONFIG_PATH, ARMS_PATH),
         env_file=ENV_PATH,
         env_file_encoding="utf-8",
         env_nested_delimiter="__",
@@ -162,15 +158,14 @@ class Settings(BaseSettings):
     def name_each_arm(cls, arms: object) -> object:
         if not isinstance(arms, dict):
             return arms
-        return {key: {"name": key, **arm} if isinstance(arm, dict) else arm for key, arm in arms.items()}
+        return {key: {**arm, "name": key} if isinstance(arm, dict) else arm for key, arm in arms.items()}
 
-    @field_validator("arms", mode="after")
-    @classmethod
-    def reject_misnamed_arms(cls, arms: dict[str, ArmSettings]) -> dict[str, ArmSettings]:
-        for key, arm in arms.items():
-            if arm.name != key:
-                raise ValueError(f"arm {key} is named {arm.name}")
-        return arms
+    @model_validator(mode="after")
+    def reject_unknown_study_arms(self) -> Settings:
+        unknown = sorted({name for names in self.studies.values() for name in names} - self.arms.keys())
+        if unknown:
+            raise ValueError(f"studies name arms that are not defined: {', '.join(unknown)}")
+        return self
 
     @classmethod
     def settings_customise_sources(

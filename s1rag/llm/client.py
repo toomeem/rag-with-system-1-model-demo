@@ -4,15 +4,15 @@ from __future__ import annotations
 
 import time
 from collections.abc import Mapping
-from dataclasses import dataclass
-from typing import Any, TypeVar
+from typing import Any, Self, TypeVar
 
 import litellm
 from litellm.litellm_core_utils.core_helpers import RESPONSE_COST_HEADER
 from litellm.types.decisions import OpenAIChoiceAnswer, OpenAIDecisionResponse, OpenAIPredicateAnswer
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from s1rag.config import ModelSpec, Settings
+from s1rag.llm.retry import retry_with_backoff
 
 _Schema = TypeVar("_Schema", bound=BaseModel)
 # A yes/no answer from S1 counts as yes at this probability or above. One threshold for every task, not tuned.
@@ -30,16 +30,35 @@ _TRANSIENT_ERRORS = (
 )
 
 
-@dataclass(frozen=True)
-class Completion:
-    text: str
+class Usage(BaseModel):
+    """What one paid call cost. Trace steps carry the same fields."""
+
+    model_config = ConfigDict(frozen=True)
+
     model: str
-    input_tokens: int
-    output_tokens: int
-    cost_usd: float
-    latency_s: float
-    # True when the reply was replayed from the cache. Cost and latency are then the first call's.
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost_usd: float = 0.0
+    # Includes any retries.
+    latency_s: float = 0.0
+    # True when the result was replayed from the cache. Cost and latency are then the first call's, so an arm's
+    # numbers do not depend on run order or cache state.
     cached: bool = False
+
+
+class Billed(BaseModel):
+    """A call's result and what the call cost. The cache stores and replays these whole."""
+
+    model_config = ConfigDict(frozen=True)
+
+    usage: Usage
+
+    def replayed(self) -> Self:
+        return self.model_copy(update={"usage": self.usage.model_copy(update={"cached": True})})
+
+
+class Completion(Billed):
+    text: str
 
 
 class Choice(BaseModel):
@@ -56,16 +75,8 @@ class DecisionAnswers(BaseModel):
     choices: dict[str, Choice] = {}
 
 
-@dataclass(frozen=True)
-class Decision:
+class Decision(Billed):
     answers: DecisionAnswers
-    model: str
-    input_tokens: int
-    output_tokens: int
-    cost_usd: float
-    latency_s: float
-    # True when the answers were replayed from the cache. Cost and latency are then the first call's.
-    cached: bool = False
 
 
 def complete(settings: Settings, spec: ModelSpec, messages: list[dict[str, str]]) -> Completion:
@@ -74,10 +85,10 @@ def complete(settings: Settings, spec: ModelSpec, messages: list[dict[str, str]]
 
 
 def complete_structured(
-    settings: Settings,
-    spec: ModelSpec,
-    messages: list[dict[str, str]],
-    schema: type[_Schema],
+        settings: Settings,
+        spec: ModelSpec,
+        messages: list[dict[str, str]],
+        schema: type[_Schema],
         timeout_s: float | None = None,
 ) -> tuple[_Schema, Completion]:
     """One chat call whose reply is JSON for the schema. A reply that does not fit raises.
@@ -105,10 +116,10 @@ def input_cost_usd(spec: ModelSpec, tokens: int) -> float:
 
 
 def _request_completion(
-    settings: Settings,
-    spec: ModelSpec,
-    messages: list[dict[str, str]],
-    extra: dict[str, Any],
+        settings: Settings,
+        spec: ModelSpec,
+        messages: list[dict[str, str]],
+        extra: dict[str, Any],
 ) -> Completion:
     defaults = settings.models.defaults
     if spec.reasoning_effort is not None:
@@ -129,14 +140,16 @@ def _request_completion(
     text = response.choices[0].message.content
     if not text:
         raise RuntimeError(f"{spec.model} returned no text")
-    return Completion(
-        text=text,
+    if response.usage is None:
+        raise RuntimeError(f"{spec.model} returned no usage")
+    usage = Usage(
         model=spec.model,
         input_tokens=response.usage.prompt_tokens,
         output_tokens=response.usage.completion_tokens,
         cost_usd=litellm.completion_cost(completion_response=response),
         latency_s=latency_s,
     )
+    return Completion(text=text, usage=usage)
 
 
 def decide(
@@ -149,14 +162,16 @@ def decide(
     started = time.perf_counter()
     response = _request_decision(settings, spec, input_text, questions)
     latency_s = time.perf_counter() - started
-    return Decision(
-        answers=read_decision_answers(response),
+    if response.usage is None:
+        raise RuntimeError(f"{spec.model} returned no usage")
+    usage = Usage(
         model=spec.model,
         input_tokens=response.usage.input_tokens,
         output_tokens=response.usage.output_tokens,
         cost_usd=reported_cost_usd(response),
         latency_s=latency_s,
     )
+    return Decision(answers=read_decision_answers(response), usage=usage)
 
 
 def read_decision_answers(response: OpenAIDecisionResponse) -> DecisionAnswers:
@@ -194,22 +209,23 @@ def _request_decision(
         questions: list[dict[str, object]],
 ) -> OpenAIDecisionResponse:
     defaults = settings.models.defaults
-    attempt = 0
-    while True:
-        try:
-            response = litellm.decisions(
-                model=f"{spec.provider}/{spec.model}",
-                input=input_text,
-                questions=questions,
-                api_key=settings.api_key(spec.provider),
-                timeout=defaults.timeout_s,
-            )
-        except _TRANSIENT_ERRORS:
-            if attempt >= defaults.max_retries:
-                raise
-        else:
-            if not isinstance(response, OpenAIDecisionResponse):
-                raise RuntimeError(f"{spec.model} answered in the System One format, not the one asked for")
-            return response
-        time.sleep(_RETRY_BASE_S * 2 ** attempt)
-        attempt += 1
+
+    def call() -> OpenAIDecisionResponse:
+        response = litellm.decisions(
+            model=f"{spec.provider}/{spec.model}",
+            input=input_text,
+            questions=questions,
+            api_key=settings.api_key(spec.provider),
+            timeout=defaults.timeout_s,
+        )
+        if not isinstance(response, OpenAIDecisionResponse):
+            raise RuntimeError(f"{spec.model} answered in the System One format, not the one asked for")
+        return response
+
+    return retry_with_backoff(
+        call,
+        max_retries=defaults.max_retries,
+        base_delay_s=_RETRY_BASE_S,
+        should_retry=lambda exc: isinstance(exc, _TRANSIENT_ERRORS),
+        sleep=time.sleep,
+    )

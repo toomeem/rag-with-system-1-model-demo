@@ -1,21 +1,30 @@
-"""Build or rebuild the Qdrant collection; record ingest_s1 and the embedder on the build."""
+"""Build or rebuild the index from the snapshot: extract, chunk, dedupe, S1 repair and enrich, embed and store."""
 
 from __future__ import annotations
 
-import hashlib
 import multiprocessing
-import re
-import sqlite3
 from collections import deque
 from collections.abc import Iterator
 from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from qdrant_client import QdrantClient, models
+from qdrant_client import QdrantClient
 
 from s1rag.config import Settings, load_settings
-from s1rag.ingest.chunk import Chunk, chunk_markdown, indexed_text
+from s1rag.ingest.chunk import Chunk, chunk_markdown
+from s1rag.ingest.collection import (
+    COLLECTION_NAME,
+    collection_metadata,
+    delete_point_ids,
+    overwrite_payloads,
+    read_metadata,
+    read_stored_chunks,
+    read_stored_point_ids,
+    recreate_chunks_collection,
+    reusable_build,
+    upsert_chunks,
+)
 from s1rag.ingest.dedupe import canonical_pages, first_copies, text_key
 from s1rag.ingest.enrich import request_enriched_chunks
 from s1rag.ingest.extract import canonical_url, extract_page
@@ -24,14 +33,8 @@ from s1rag.ingest.qdrant_server import open_qdrant
 from s1rag.ingest.quality import Bands, flag_chunks, flag_near_duplicates, without_banner_lines
 from s1rag.ingest.repair import Repair, request_page_repair
 from s1rag.ingest.snapshot import iter_snapshot_pages, roles_by_url
-from s1rag.llm.embed import DENSE_DIMENSIONS, embed_texts, embedding_cost_usd, open_embedding_client
+from s1rag.llm.embed import embed_texts, embedding_cost_usd, open_embedding_client
 
-COLLECTION_NAME = "chunks"
-DENSE_VECTOR = "dense"
-SPARSE_VECTOR = "sparse"
-
-_TERM = re.compile(r"\w+")
-_DELETE_BATCH = 256
 # Pages per extraction window: enough to keep every worker busy, few enough to bound the chunks held in memory.
 _EXTRACT_WINDOW = 2000
 
@@ -74,112 +77,6 @@ class _Emitted:
     simhashes: Bands = field(default_factory=dict)
 
 
-def sparse_term_vector(text: str) -> models.SparseVector:
-    """Term frequencies. Indices are a stable hash so queries need no stored vocab."""
-    counts: dict[int, float] = {}
-    for token in _TERM.findall(text.lower()):
-        index = _term_index(token)
-        counts[index] = counts.get(index, 0.0) + 1.0
-    indices = sorted(counts)
-    return models.SparseVector(indices=indices, values=[counts[index] for index in indices])
-
-
-def _term_index(token: str) -> int:
-    digest = hashlib.blake2s(token.encode("utf-8"), digest_size=4).digest()
-    return int.from_bytes(digest, "big")
-
-
-def recreate_chunks_collection(client: QdrantClient, *, ingest_s1: bool, embedder: str) -> None:
-    """Replace the collection. Metadata stores ingest_s1 for the experiment runner, and the embedder for a rebuild."""
-    if client.collection_exists(COLLECTION_NAME):
-        client.delete_collection(COLLECTION_NAME)
-    _create_chunks_collection(client, ingest_s1=ingest_s1, embedder=embedder)
-
-
-def _create_chunks_collection(client: QdrantClient, *, ingest_s1: bool, embedder: str) -> None:
-    client.create_collection(
-        collection_name=COLLECTION_NAME,
-        vectors_config=_dense_vectors(),
-        sparse_vectors_config=_sparse_vectors(),
-        hnsw_config=_hnsw_config(),
-        optimizers_config=models.OptimizersConfigDiff(max_optimization_threads=1),
-        on_disk_payload=True,
-        metadata={"ingest_s1": ingest_s1, "embedder": embedder},
-    )
-
-
-def _dense_vectors() -> dict[str, models.VectorParams]:
-    # The embedded client was OOM-killed holding one Python float per dimension.
-    return {
-        DENSE_VECTOR: models.VectorParams(
-            size=DENSE_DIMENSIONS,
-            distance=models.Distance.COSINE,
-            on_disk=True,
-            memory=models.Memory.COLD,
-        )
-    }
-
-
-def _sparse_vectors() -> dict[str, models.SparseVectorParams]:
-    return {
-        SPARSE_VECTOR: models.SparseVectorParams(
-            modifier=models.Modifier.IDF,
-            index=models.SparseIndexParams(on_disk=True, memory=models.Memory.COLD),
-        )
-    }
-
-
-def _hnsw_config() -> models.HnswConfigDiff:
-    # Keep the graph on disk and index with one thread so the build does not pin RAM.
-    return models.HnswConfigDiff(on_disk=True, memory=models.Memory.COLD, max_indexing_threads=1)
-
-
-def read_ingest_s1(client: QdrantClient) -> bool:
-    metadata = _metadata(client)
-    if not isinstance(metadata, dict) or not isinstance(metadata.get("ingest_s1"), bool):
-        raise RuntimeError("index build is missing ingest_s1")
-    return bool(metadata["ingest_s1"])
-
-
-def read_build_complete(client: QdrantClient) -> bool:
-    """False while a build is still writing, or after one stopped partway."""
-    metadata = _metadata(client)
-    return isinstance(metadata, dict) and metadata.get("complete") is True
-
-
-def record_index_counts(client: QdrantClient, *, ingest_s1: bool, embedder: str, pages: int, chunks: int) -> None:
-    client.update_collection(
-        collection_name=COLLECTION_NAME,
-        metadata={"ingest_s1": ingest_s1, "embedder": embedder, "pages": pages, "chunks": chunks, "complete": True},
-    )
-
-
-def upsert_chunks(client: QdrantClient, chunks: list[Chunk], vectors: list[list[float]]) -> None:
-    points = [
-        models.PointStruct(
-            id=chunk.id,
-            vector={DENSE_VECTOR: vector, SPARSE_VECTOR: sparse_term_vector(chunk.indexed_text)},
-            payload=_payload(chunk),
-        )
-        for chunk, vector in zip(chunks, vectors, strict=True)
-    ]
-    client.upsert(collection_name=COLLECTION_NAME, points=points)
-
-
-def _payload(chunk: Chunk) -> dict[str, object]:
-    return {
-        "text": chunk.text,
-        "url": chunk.url,
-        "section_path": list(chunk.section_path),
-        "position": chunk.position,
-        "prev_id": chunk.prev_id,
-        "next_id": chunk.next_id,
-        "source_role": chunk.source_role,
-        "qc_flags": list(chunk.qc_flags),
-        "header": chunk.header,
-    }
-
-
 def rebuild_index() -> IndexBuild:
     """Extract and chunk the frozen snapshot, and bring the local collection in line with it.
 
@@ -195,11 +92,16 @@ def rebuild_index() -> IndexBuild:
     try:
         stored = _open_collection(qdrant, settings.ingest.s1, settings.embedder.model)
         stats, emitted = _write_pages(qdrant, settings, pages, roles, stored)
-        _delete_point_ids(qdrant, stored - emitted)
-        total_chunks = _collection_count(qdrant)
-        record_index_counts(
-            qdrant, ingest_s1=settings.ingest.s1, embedder=settings.embedder.model, pages=stats.pages,
-            chunks=total_chunks,
+        gone = stored - emitted
+        if gone:
+            print(f"removing {len(gone)} chunks the chunker no longer emits", flush=True)
+        delete_point_ids(qdrant, gone)
+        total_chunks = int(qdrant.count(collection_name=COLLECTION_NAME, exact=True).count)
+        qdrant.update_collection(
+            collection_name=COLLECTION_NAME,
+            metadata=collection_metadata(
+                settings.ingest.s1, settings.embedder.model, pages=stats.pages, chunks=total_chunks, complete=True
+            ),
         )
     finally:
         qdrant.close()
@@ -230,52 +132,24 @@ def _open_collection(client: QdrantClient, ingest_s1: bool, embedder: str) -> se
     A build with the same ingest_s1 and embedder is reused whether it finished or stopped partway, so a rebuild
     embeds only the chunks whose text changed. It is marked unfinished first, so no arm runs on it until it is done.
     """
-    if client.collection_exists(COLLECTION_NAME) and reusable_build(_metadata(client), ingest_s1, embedder):
+    if client.collection_exists(COLLECTION_NAME) and reusable_build(read_metadata(client), ingest_s1, embedder):
         client.update_collection(
             collection_name=COLLECTION_NAME,
-            metadata={"ingest_s1": ingest_s1, "embedder": embedder, "complete": False},
+            metadata=collection_metadata(ingest_s1, embedder, complete=False),
         )
-        stored = _stored_point_ids(client)
+        stored = read_stored_point_ids(client)
         print(f"reusing the stored index; {len(stored)} chunks already stored", flush=True)
         return stored
     recreate_chunks_collection(client, ingest_s1=ingest_s1, embedder=embedder)
     return set()
 
 
-def reusable_build(metadata: object, ingest_s1: bool, embedder: str) -> bool:
-    """A vector from another embedder, or text without or with S1 repair, would not match this build's."""
-    if not isinstance(metadata, dict):
-        return False
-    return metadata.get("ingest_s1") is ingest_s1 and metadata.get("embedder") == embedder
-
-
-def _metadata(client: QdrantClient) -> object:
-    return client.get_collection(COLLECTION_NAME).config.metadata
-
-
-def _stored_point_ids(client: QdrantClient) -> set[str]:
-    stored: set[str] = set()
-    offset = None
-    while True:
-        points, offset = client.scroll(
-            collection_name=COLLECTION_NAME,
-            limit=1000,
-            offset=offset,
-            with_payload=False,
-            with_vectors=False,
-        )
-        stored.update(str(point.id) for point in points)
-        if offset is None:
-            break
-    return stored
-
-
 def _write_pages(
-    qdrant: QdrantClient,
-    settings: Settings,
-    pages: list[tuple[str, Path]],
-    roles: dict[str, str | None],
-    stored: set[str],
+        qdrant: QdrantClient,
+        settings: Settings,
+        pages: list[tuple[str, Path]],
+        roles: dict[str, str | None],
+        stored: set[str],
 ) -> tuple[_Stats, set[str]]:
     """Extract pages in worker processes and embed in threads, while this thread dedupes and writes to Qdrant.
 
@@ -294,17 +168,13 @@ def _write_pages(
         if settings.ingest.s1:
             ready = _request_repaired_pages(ready, settings, stats)
         for number, chunks in enumerate(ready, start=1):
-            _queue_chunks(qdrant, chunks, pending, stats, stored, emitted)
+            emitted.ids.update(chunk.id for chunk in chunks)
+            pending.extend(_write_relinked_and_list_new(qdrant, chunks, stored, stats))
             while len(pending) >= batch_size:
                 embeddings.submit(pending[:batch_size])
                 del pending[:batch_size]
             if number % 200 == 0:
-                print(
-                    f"stored {number} of {len(work)} pages; new {stats.chunks}, "
-                    f"already stored {stats.skipped_existing} ({stats.relinked} with new links); "
-                    f"S1 {stats.s1_calls} calls, ${stats.s1_cost_usd:.2f}",
-                    flush=True,
-                )
+                print(_progress_line(number, len(work), stats), flush=True)
         if pending:
             embeddings.submit(pending)
     return stats, emitted.ids
@@ -379,7 +249,7 @@ def request_s1_page(settings: Settings, chunks: list[Chunk]) -> _S1Page:
     repaired, repair_calls = request_page_repair(settings, chunks)
     enriched, enrich_calls = request_enriched_chunks(settings, repaired.chunks)
     calls = [*repair_calls, *enrich_calls]
-    return _S1Page(enriched, repaired.repairs, len(calls), sum(call.cost_usd for call in calls))
+    return _S1Page(enriched, repaired.repairs, len(calls), sum(call.usage.cost_usd for call in calls))
 
 
 def _request_repaired_pages(pages: Iterator[list[Chunk]], settings: Settings, stats: _Stats) -> Iterator[list[Chunk]]:
@@ -393,113 +263,59 @@ def _request_repaired_pages(pages: Iterator[list[Chunk]], settings: Settings, st
     pool = ThreadPoolExecutor(max_workers=settings.ingest.s1_in_flight)
     try:
         with open_new_lineage(settings.store.lineage_path) as lineage:
+            def next_page() -> list[Chunk]:
+                page = running.popleft().result()
+                store_repairs(lineage, page.repairs)
+                stats.s1_calls += page.calls
+                stats.s1_cost_usd += page.cost_usd
+                return page.chunks
+
             for chunks in pages:
                 running.append(pool.submit(request_s1_page, settings, chunks))
                 if len(running) >= read_ahead:
-                    yield _record_s1_page(running.popleft().result(), stats, lineage)
+                    yield next_page()
             while running:
-                yield _record_s1_page(running.popleft().result(), stats, lineage)
+                yield next_page()
     finally:
         # A build that failed stops paying for the pages it had read ahead.
         pool.shutdown(cancel_futures=True)
 
 
-def _record_s1_page(page: _S1Page, stats: _Stats, lineage: sqlite3.Connection) -> list[Chunk]:
-    store_repairs(lineage, page.repairs)
-    stats.s1_calls += page.calls
-    stats.s1_cost_usd += page.cost_usd
-    return page.chunks
+def _progress_line(number: int, total: int, stats: _Stats) -> str:
+    return (
+        f"stored {number} of {total} pages; new {stats.chunks}, "
+        f"already stored {stats.skipped_existing} ({stats.relinked} with new links); "
+        f"S1 {stats.s1_calls} calls, ${stats.s1_cost_usd:.2f}"
+    )
 
 
-def _queue_chunks(
-    qdrant: QdrantClient,
-    chunks: list[Chunk],
-    pending: list[Chunk],
-    stats: _Stats,
-    stored: set[str],
-    emitted: _Emitted,
-) -> None:
-    """Queue one page's chunks for embedding, less the ones the stored index already holds unchanged."""
-    emitted.ids.update(chunk.id for chunk in chunks)
-    fresh, relinked = _sort_stored_chunks(qdrant, chunks, stored)
-    _overwrite_payloads(qdrant, relinked)
-    stats.skipped_existing += len(chunks) - len(fresh)
-    stats.relinked += len(relinked)
-    pending.extend(fresh)
-
-
-def _sort_stored_chunks(
-        client: QdrantClient,
+def _write_relinked_and_list_new(
+        qdrant: QdrantClient,
         chunks: list[Chunk],
         stored: set[str],
-) -> tuple[list[Chunk], list[Chunk]]:
+        stats: _Stats,
+) -> list[Chunk]:
+    """Overwrite the payloads of this page's stored chunks whose links changed, and return the ones to embed."""
+    stored_chunks = read_stored_chunks(qdrant, [chunk.id for chunk in chunks if chunk.id in stored])
+    fresh, relinked = _sort_stored_chunks(chunks, stored_chunks)
+    overwrite_payloads(qdrant, relinked)
+    stats.skipped_existing += len(chunks) - len(fresh)
+    stats.relinked += len(relinked)
+    return fresh
+
+
+def _sort_stored_chunks(chunks: list[Chunk], stored_chunks: dict[str, Chunk]) -> tuple[list[Chunk], list[Chunk]]:
     """The chunks to embed, and the stored chunks whose text is unchanged but whose other payload is not."""
-    present = [chunk.id for chunk in chunks if chunk.id in stored]
-    payloads = read_stored_payloads(client, present)
     fresh: list[Chunk] = []
     relinked: list[Chunk] = []
     for chunk in chunks:
-        payload = payloads.get(chunk.id)
-        if payload is None or not _same_indexed_text(chunk, payload):
+        stored_chunk = stored_chunks.get(chunk.id)
+        # Both vectors are made from the header and the text alone, so a chunk whose neighbours moved keeps them.
+        if stored_chunk is None or stored_chunk.indexed_text != chunk.indexed_text:
             fresh.append(chunk)
-        elif not _same_payload(chunk, payload):
+        elif stored_chunk != chunk:
             relinked.append(chunk)
     return fresh, relinked
-
-
-def _same_indexed_text(chunk: Chunk, payload: dict) -> bool:
-    # Both vectors are made from the header and the text alone, so a chunk whose neighbours moved keeps them.
-    return indexed_text(payload.get("header"), payload.get("text", "")) == chunk.indexed_text
-
-
-def _overwrite_payloads(client: QdrantClient, chunks: list[Chunk]) -> None:
-    if not chunks:
-        return
-    operations = [
-        models.OverwritePayloadOperation(
-            overwrite_payload=models.SetPayload(payload=_payload(chunk), points=[chunk.id])
-        )
-        for chunk in chunks
-    ]
-    client.batch_update_points(collection_name=COLLECTION_NAME, update_operations=operations)
-
-
-def read_stored_payloads(client: QdrantClient, point_ids: list[str]) -> dict[str, dict]:
-    if not point_ids:
-        return {}
-    points = client.retrieve(
-        collection_name=COLLECTION_NAME,
-        ids=point_ids,
-        with_payload=True,
-        with_vectors=False,
-    )
-    return {str(point.id): dict(point.payload or {}) for point in points}
-
-
-def _same_payload(chunk: Chunk, payload: dict) -> bool:
-    actual = dict(payload)
-    section_path = actual.get("section_path")
-    if isinstance(section_path, tuple):
-        actual["section_path"] = list(section_path)
-    return all(actual.get(key) == value for key, value in _payload(chunk).items())
-
-
-def _delete_point_ids(client: QdrantClient, point_ids: set[str]) -> None:
-    """Remove points this chunker no longer emits before the build is marked complete."""
-    ids = list(point_ids)
-    if ids:
-        print(f"removing {len(ids)} chunks the chunker no longer emits", flush=True)
-    for start in range(0, len(ids), _DELETE_BATCH):
-        client.delete(
-            collection_name=COLLECTION_NAME,
-            points_selector=models.PointIdsList(points=ids[start : start + _DELETE_BATCH]),
-            wait=True,
-        )
-
-
-def _collection_count(client: QdrantClient) -> int:
-    counted = client.count(collection_name=COLLECTION_NAME, exact=True)
-    return int(counted.count)
 
 
 class _EmbeddingQueue:
@@ -537,18 +353,16 @@ class _EmbeddingQueue:
             self._client,
             [chunk.indexed_text for chunk in chunks],
             model=self._settings.embedder.model,
-            batch_size=len(chunks),
-            max_retries=self._settings.models.defaults.max_retries,
         )
         self._running.append((chunks, future))
 
     def _upsert_oldest(self) -> None:
         chunks, future = self._running.popleft()
-        vectors, usage = future.result()
+        vectors, tokens = future.result()
         upsert_chunks(self._qdrant, chunks, vectors)
         stats = self._stats
         stats.chunks += len(chunks)
-        stats.tokens += usage.tokens
+        stats.tokens += tokens
         print(
             f"upserted {stats.chunks} chunks from {stats.pages} pages "
             f"({stats.tokens} tokens, ${embedding_cost_usd(stats.tokens):.4f})",

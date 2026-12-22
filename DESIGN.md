@@ -5,7 +5,7 @@ about Grand Theft Auto VI. S1 is used in three places: repairing bad chunks duri
 chunks, and routing each question to a cheap or an expensive generator. Each use has an on/off switch. The S1 model is a
 decision model: it does not write text, it answers yes/no and multiple-choice questions about an input with a
 probability for each answer. Code turns those answers into actions. The same questions run through every configuration,
-and the result is a report plus a live side-by-side demo for the team.
+and the result is a table of metrics per study plus a live side-by-side demo for the team.
 
 > **The headline the demo is built to answer:** On questions about GTA VI that the models can't answer from memory, how much quality does the all-S1 pipeline keep or gain compared with a strong always-large pipeline, and how much cheaper is it per question? Also: can a cheap model with S1 helpers match the frontier model?
 
@@ -81,7 +81,8 @@ Each study changes one S1 step and holds the rest fixed. An "arm" is one pipelin
 Every metric is reported overall and broken down by question category, since S1's effects concentrate in specific categories (tables, distractor traps, unanswerable).
 
 ### Run rules
-- Every arm reads the same frozen snapshot and question set; the snapshot date appears in the report.
+- Every arm reads the same frozen snapshot and question set; the snapshot date is `crawl.snapshot_date`, also saved in
+  `snapshot.json`.
 - S1 is Nace's `drex-max`, called through OpenRouter's decisions API with the OpenRouter key. It takes no temperature
   and returns probabilities; the cache makes a repeat return the first call's answers. Its cost is the one OpenRouter
   reports for the call. A yes/no answer counts as yes at probability 0.5 or above.
@@ -114,6 +115,9 @@ Every metric is reported overall and broken down by question category, since S1'
   calls in flight only get rate-limited. A build that fails keeps the cached S1 answers and the `chunk_lineage` of the build before.
 - Cache rerank calls the same way, keyed by model, keep count, question and candidate texts, so every arm and repeat on
   one index build pays for a question's rerank once.
+- Every cached call is one row of the `calls` table: its kind, a hash of its key, and the result with its usage, stored
+  whole. A cache file written by earlier versions of this code keeps its old tables, which are not read, so a rerun
+  from it pays for every call again.
 - Arms that run the same pipeline share answers. A pipeline is the build's `ingest_s1`, the filter setting and the
   generator. When any arm has saved a record for the same pipeline, question and repeat, the runner copies it, with the
   new arm's route step in front, instead of paying for it again. Duplicate arms then cost nothing, a routed arm pays
@@ -135,15 +139,24 @@ Every metric is reported overall and broken down by question category, since S1'
 | Vice City | Distractor, 150 pages | Seed `https://gta.wiki/w/Grand_Theft_Auto:_Vice_City`. The cap counts pages whose URL contains `Vice_City`, not every link on that page |
 
 - Exclude leak, rumor and beta pages so the knowledge base contains confirmed facts only. Patterns match a path token,
-  case-insensitively: `/beta` does not match Elizabeta, and `/leaks` also matches `leaked` but not a mission title that
+  case-insensitively: `/beta` does not match Elizabeta, and `/leaks` and `/leaked` do not match a mission title that
   only says Leak.
 - Wikis change hourly after launch: crawl once, freeze it, and only write questions answerable from the snapshot.
 - 0.2 seconds between requests per host.
-- The crawl of a source records that source's role on the pages it saves. A page with no role stays unassigned until
-  that crawl writes it, so the report can measure distractor rate.
+- Capped sources crawl first, so their pages carry their role before the uncapped crawl reaches them. Each manifest
+  row records the role of the source that saved the page, which the distractor rate is measured from. A crawl does not
+  follow links from another source's pages.
 - The wiki serves a redirect under the redirect's own URL, so 3,583 saved URLs are a second copy of another saved page.
   The snapshot keeps them. The index build uses one URL per page: the one the page's `<link rel="canonical">` names
   when that URL was saved, otherwise the first saved URL that names it. The page takes the role recorded for that URL.
+
+### Getting the snapshot
+
+The snapshot (3.5 GB of HTML) is not in the repository. To rerun on the pages the questions were written from,
+download the frozen snapshot of 2026-12-06 and unpack it so that `s1rag/data/snapshot/` holds `manifest.jsonl` and
+`html/`. Download link: to be added. `s1rag snapshot` crawls afresh instead. A new crawl gets the wiki as it is now,
+so some reference answers may no longer match it. A crawl that stops partway resumes from each seed's queue under
+`data/snapshot/queues/`.
 
 ### Question set (150 reviewed)
 
@@ -163,7 +176,7 @@ Every metric is reported overall and broken down by question category, since S1'
 
 | Component         | Spec                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 |-------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Stack             | Python 3.11+, asyncio, LiteLLM, OpenAI SDK (embeddings), Pydantic, Qdrant server (on disk), SQLite / SQLModel, httpx, trafilatura, typer, rich, pandas, Plotly, Jinja2                                                                                                                                                                                                                                                                                                                                                 |
+| Stack             | Python 3.11+, LiteLLM, OpenAI SDK (embeddings), Pydantic, Qdrant server (on disk), SQLite, httpx, trafilatura, BeautifulSoup, tiktoken, typer, rich                                                                                                                                                                                                                                                                                                                                                                    |
 | Embeddings        | OpenAI `text-embedding-3-large` (3072 dimensions) for chunks and queries. Batched at ingestion; one call per distinct question at run time, cached. Chunk vectors are stored only in Qdrant                                                                                                                                                                                                                                                                                                                                                      |
 | Vector index      | One collection on a local Qdrant server (dense + sparse). Dense vectors, the sparse index, and the HNSW graph stay on disk. Rebuilt from the snapshot whenever `ingest.s1` changes. The build records its `ingest_s1` value and embedder; a rebuild of the same kind keeps the vectors of unchanged chunks                                                                                                                                                                                                                                                                                            |
 | Extract + chunk   | trafilatura → Markdown. Before extraction, the wiki's hidden JSON copies of each infobox and navbox (`pre.infobox-json`, `pre.navbox-json`) are removed: they repeat the rendered box as near-identical template data and made up about one chunk in seven. Each rendered infobox is rewritten as a two-column table (title, then group headers and label/value rows), because trafilatura drops its divs. Rendered navboxes stay. Split by h1–h3, then 350–500 tokens with ~50 overlap; store url#anchor, section_path, position, prev/next IDs, source role                                                                                                                                                                                                                                                                                                                                        |
@@ -175,7 +188,7 @@ Every metric is reported overall and broken down by question category, since S1'
 | S1 filter         | One decision call per question, with the question and the 12 numbered chunks as input and one yes/no question per chunk → a `RelevanceVerdict` each. The instructions say the question is about GTA VI unless it says otherwise. Keep the relevant chunks, topped up to 3 by probability; no relevant chunk means "not covered", and the generator is not called                                                                                                                                            |
 | S1 router         | One decision call with two choice questions → `RouteDecision`. Simple or moderate goes to `gen_small`; complex goes to `gen_large`. Random routing hashes the question with a seed, so a rerun sends each question the same way. Oracle routing uses the reviewer's easy/hard label. The caller passes either choice in                                                                                                                                                                                                |
 | Generate          | Numbered sources, [n] citations required, explicit "not covered" answer when the context lacks it                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| Trace             | Every step logs its inputs, outputs, model, tokens, cost and latency. Traces feed the report and the live demo                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Trace             | Every step logs its inputs, outputs, model, tokens, cost and latency. Traces feed the metrics and the live demo                                                                                                                                                                                                                                                                                                                                                                                                         |
 
 ### Schemas
 
@@ -234,7 +247,7 @@ Query-time S1 comes first; questions, evals and ingestion S1 come later, each wi
 | 3. Query-time S1          | S1 filter, S1 router, random and oracle routing hooks, `compare` CLI (closed book, baseline, all S1)                                                                                                    | Checkpoint: a working live demo                                                                                       |
 | 4. Questions + evals      | Question drafting + review, contamination check, judge, metrics (overall + per category), runner; studies 0, 1, 2 and a first headline using query-time S1 only                                         | Checkpoint: measured results for filter and routing. If `baseline_large` is above ~90% accuracy, add harder questions |
 | 5. Ingestion S1           | Add heuristic QC, rebuild with `ingest.s1` off and re-run the no-S1 arms. Add S1 repair and enrich, chunk lineage and `show-chunk`; rebuild with `ingest.s1` on; run study 3 and the headline's S1 arms | Chunk-repair results and final headline numbers                                                                       |
-| 6. Report + rehearsal     | report.html, spoiler-free showcase questions, run through the presentation flow                                                                                                                         | Rehearsed end to end                                                                                                  |
+| 6. Results + rehearsal    | Results write-up, spoiler-free showcase questions, run through the presentation flow                                                                                                                    | Rehearsed end to end                                                                                                  |
 
 ### Scope caps (to avoid open-ended tuning)
 - **Prompts:** one version per S1 task. Change a prompt only to fix an outright failure, not to squeeze out points.
@@ -243,13 +256,14 @@ Query-time S1 comes first; questions, evals and ingestion S1 come later, each wi
 - **Extraction:** trafilatura defaults; no per-site parsers.
 - **Heuristic QC:** the listed flags, one pass of threshold setting.
 - **Chunk repair:** one repair pass per chunk at most; if a verdict is unclear, keep the chunk as is.
-- **Report:** one template; no styling until rehearsal.
 
 ---
 
 ## Demo deliverables
 
-### report.html
+### Results
+`s1rag run --study <name>` prints each study's table of arms and metrics with confidence intervals. The code draws no
+charts; the write-up shows:
 - Opening: closed-book accuracy of each model on GTA VI questions.
 - Headline: accuracy and cost per question for `baseline_large`, `small_s1` and `all_s1`.
 - Cost-vs-accuracy chart with one point per arm.
@@ -310,14 +324,13 @@ crawl:
   sources:
     - name: gta_wiki
       seeds: [https://gta.wiki/]
-      include: ["Pages linked from the wiki seed"]
       role: primary
     - name: older_games                 # deliberate distractors, capped
       seeds: [https://gta.wiki/w/Grand_Theft_Auto:_Vice_City]
       max_pages: 150
       role: distractor
       url_contains: ["Vice_City"]
-  exclude_patterns: ["/leaks", "/rumors", "/beta", "?action=", "/Special:", "/User_talk:", "/User:", "/Template:"]
+  exclude_patterns: ["/leaks", "/leaked", "/rumors", "/beta", "?action=", "/Special:", "/User_talk:", "/User:", "/Template:"]
   rate_per_host_rps: 5          # 0.2 seconds between requests
 
 ingest:
@@ -331,16 +344,23 @@ store:
   llm_cache_path: s1rag/data/llm_cache.sqlite      # LLM call cache
   lineage_path: s1rag/data/chunk_lineage.sqlite    # what S1 repair did to each flagged chunk
 
-arms:                # each arm declares the index build it needs; the runner refuses
-                     # to run an arm whose ingest_s1 doesn't match the current build
+runs: { repeats: 3, questions: data/questions.jsonl }
+```
+
+Every arm, and the arms each study compares, are in `s1rag/experiments/arms.yaml`, which the settings load with
+`config.yaml`. Each arm declares the index build it needs; the runner refuses to run an arm whose `ingest_s1` doesn't
+match the current build.
+
+```yaml
+arms:
   closed_book_small: { rag: false, routing: small }
-  closed_book_large: { rag: false, routing: large }
   baseline_large:    { ingest_s1: false, filter: false, routing: large }
   small_s1:          { ingest_s1: true,  filter: true,  routing: small }
   all_s1:            { ingest_s1: true,  filter: true,  routing: s1 }
-  # ...the remaining arms are listed in experiments/arms.yaml
-
-runs: { repeats: 3, questions: data/questions.jsonl }
+  # ...
+studies:
+  study_4_headline: [ baseline_large, small_s1, all_s1 ]
+  # ...
 ```
 
 ## Project layout
@@ -350,35 +370,38 @@ s1rag/
   config.py               # pydantic-settings; config.yaml + env secrets
   llm/
     client.py             # LiteLLM wrapper: complete, complete_structured, decide; retries; cost + latency
-    embed.py              # OpenAI embeddings: batched, retried, cost-tracked
+    embed.py              # OpenAI embeddings: one request per call; rate limits waited out for up to a minute at a time
     cache.py              # SQLite cache of chat calls, generator samples, decision calls, reranks and query embeddings
+    retry.py              # exponential backoff for the calls no SDK retries: decisions, reranks, embeddings
   ingest/
-    snapshot.py           # crawl once -> data/snapshot/ (gzip HTML + manifest with source role)
-    extract.py  chunk.py  quality.py
+    snapshot.py           # crawl once -> data/snapshot/ (raw HTML + manifest with source role), and read it
+    extract.py  quality.py
+    chunk.py              # splits pages; one Chunk type, stored whole as the Qdrant payload and in chunk_lineage
     dedupe.py             # one URL per page; one chunk per exact text
     repair.py  enrich.py  # S1 steps, run when ingest.s1 is on
     lineage.py            # chunk_lineage: each flagged chunk's verdict and what was done
-    index.py              # (re)builds the single Qdrant collection; records ingest_s1 on the build
+    collection.py         # the Qdrant collection: schema, build metadata, reading and writing points
+    index.py              # (re)builds the collection from the snapshot; records ingest_s1 on the build
+    qdrant_server.py      # starts the local Qdrant server and opens a client to it
   pipeline/
-    retrieve.py  rerank.py  s1_filter.py  route.py  context.py  generate.py
+    retrieve.py  rerank.py  s1_filter.py  route.py  generate.py   # generate.py also numbers the context
     trace.py              # one step's inputs, outputs, model, tokens, cost and latency
-    run.py                # answer(question, routed arm) -> Answer + Trace
+    run.py                # request_answer(question, arm, assigned generator for random/oracle arms) -> Answer + Trace
   evals/
     gen_questions.py      # draft questions from whole pages
     review.py             # CLI: accept / edit / reject; tag spoilers
-    contamination.py      # closed-book check; sets known_closed_book
     judge.py              # LLM judge against the reference answer
-    metrics.py            # overall + per-category metrics, bootstrap CIs
+    metrics.py            # overall + per-category metrics, bootstrap CIs, and the table `run` prints
   experiments/
-    arms.yaml  runner.py  oracle.py
-  report/
-    build.py              # results -> report.html (Jinja2 + Plotly)
-    templates/
+    arms.yaml             # every arm, and the arms each study compares
+    runner.py             # runs arms; random and oracle routing; contamination marks
   demo/
     compare.py            # side by side: closed book | baseline | all S1
     show_chunk.py         # before/after for a repaired chunk
   store/                  # Qdrant server storage; the server binary is downloaded here and not committed
   prompts/                # versioned prompt templates
-  cli.py                  # typer: snapshot, ingest, ask, compare, questions, review, contamination, run, report, show-chunk
+  schemas.py              # pydantic models shared across ingest, pipeline and evals
+  jsonl.py  parallel.py   # JSONL files; a bounded thread pool that saves each result before raising a failure
+  cli.py                  # typer: snapshot, ingest, ask, compare, questions, review, contamination, run, show-chunk
   data/                   # snapshot, questions.jsonl, results
 ```

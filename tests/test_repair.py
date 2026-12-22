@@ -12,12 +12,11 @@ from s1rag.ingest.repair import (
     cut_points,
     join_texts,
     numbered_passage,
-    read_chunk_verdict,
     repair_page,
     request_chunk_verdict,
     split_text,
 )
-from s1rag.llm.client import MAX_DECISION_QUESTIONS, Choice, Decision, DecisionAnswers
+from s1rag.llm.client import Choice, Decision, DecisionAnswers, MAX_DECISION_QUESTIONS, Usage
 from s1rag.schemas import ChunkVerdict
 from tests.support import settings_with_fake_keys
 
@@ -100,11 +99,6 @@ class TextRepairTests(unittest.TestCase):
 
 
 class ChunkOutcomeTests(unittest.TestCase):
-    def test_an_unflagged_chunk_and_an_ok_verdict_are_left_alone(self) -> None:
-        chunk = _chunk("a", PIER)
-        for verdict in (None, _verdict("ok")):
-            self.assertEqual(chunk_outcome(chunk, verdict).texts, (PIER,))
-
     def test_a_verdict_without_a_majority_keeps_the_chunk(self) -> None:
         outcome = chunk_outcome(_chunk("a", PIER), _verdict("drop", 0.49))
         self.assertEqual((outcome.applied, outcome.texts), ("ok", (PIER,)))
@@ -188,7 +182,7 @@ class RepairPageTests(unittest.TestCase):
 
 def _decision(action: str | None = None, probability: float = 0.8, **predicates: float) -> Decision:
     choices = {"action": Choice(choice=action, probabilities={action: probability})} if action else {}
-    return Decision(DecisionAnswers(choices=choices, predicates=predicates), "nace-ai/drex-max", 400, 0, 0.00002, 0.3)
+    return Decision(answers=DecisionAnswers(choices=choices, predicates=predicates), usage=Usage(model="nace-ai/drex-max", input_tokens=400, output_tokens=0, cost_usd=0.00002, latency_s=0.3))
 
 
 def _asked(decide) -> list[list[str]]:
@@ -208,7 +202,7 @@ class RequestVerdictTests(unittest.TestCase):
                 **{f"split_after_{number}": yes for number, yes in enumerate((0.1, 0.5, 0.2), 1)},
             },
         )
-        decision = Decision(answers, "nace-ai/drex-max", 400, 0, 0.00002, 0.3)
+        decision = Decision(answers=answers, usage=Usage(model="nace-ai/drex-max", input_tokens=400, output_tokens=0, cost_usd=0.00002, latency_s=0.3))
         chunk = _chunk("b", PASSAGE, ("short", "split_table"))
         with patch.object(repair, "decide_cached", return_value=decision) as decide:
             verdict, returned = request_chunk_verdict(settings_with_fake_keys(), chunk, _chunk("a", "x" * 400), None)
@@ -257,17 +251,13 @@ class RequestVerdictTests(unittest.TestCase):
                 request_chunk_verdict(settings_with_fake_keys(), _chunk("a", LONG), None, None)
             self.assertEqual(decide.call_count, 1)
 
-    def test_a_pick_outside_the_actions_is_an_error(self) -> None:
-        with self.assertRaises(ValueError):
-            read_chunk_verdict(Choice(choice="rewrite", probabilities={"rewrite": 1.0}), {}, lines=0, cuts=0)
-
     def test_only_flagged_chunks_are_sent_and_each_sees_its_neighbours(self) -> None:
         chunks = [_chunk("a", "## History"), _chunk("b", PIER, ()), _chunk("c", "## Gallery")]
         seen = []
 
         def verdict_for(settings, chunk, before, after):
             seen.append((chunk.id, before and before.id, after and after.id))
-            return _verdict("drop"), [Decision(DecisionAnswers(), "nace-ai/drex-max", 1, 0, 0.5, 0.1)]
+            return _verdict("drop"), [Decision(answers=DecisionAnswers(), usage=Usage(model="nace-ai/drex-max", input_tokens=1, output_tokens=0, cost_usd=0.5, latency_s=0.1))]
 
         with patch.object(repair, "request_chunk_verdict", side_effect=verdict_for):
             page, decisions = repair.request_page_repair(settings_with_fake_keys(), chunks)

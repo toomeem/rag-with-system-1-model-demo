@@ -8,24 +8,22 @@ cost nothing, and a routed arm pays only for the questions no fixed arm has answ
 from __future__ import annotations
 
 from collections.abc import Iterable
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 
-import yaml
 from pydantic import BaseModel
 
 from s1rag.config import REPO_ROOT, ArmSettings, Settings
 from s1rag.evals.judge import Judgment, request_judgment
-from s1rag.experiments.oracle import oracle_route
-from s1rag.ingest.index import read_build_complete, read_ingest_s1
-from s1rag.pipeline.route import RoutedArm, assigned_arm, config_arm, generator_for, random_routes, request_route
-from s1rag.pipeline.run import QueryClients, answer_with_route, open_query_clients, request_route_steps
-from s1rag.pipeline.trace import AssignedRouteStep, ContextStep, S1RouteStep, Trace, TraceStep
+from s1rag.ingest.collection import read_build_complete, read_ingest_s1
+from s1rag.jsonl import append_jsonl, read_models
+from s1rag.parallel import map_and_save
+from s1rag.pipeline.route import generator_for, random_routes, request_route
+from s1rag.pipeline.run import QueryClients, open_query_clients, request_answer_with_route, request_route_steps
+from s1rag.pipeline.trace import AssignedRouteStep, ContextStep, S1RouteStep, Trace
 from s1rag.schemas import Generator, Question
 
-ARMS_PATH = Path(__file__).resolve().parent / "arms.yaml"
 RESULTS_DIR = REPO_ROOT / "s1rag" / "data" / "results"
 
 
@@ -37,14 +35,6 @@ class RunRecord(BaseModel):
     repeat: int
     trace: Trace
     judgment: Judgment
-
-
-@dataclass(frozen=True)
-class Studies:
-    """Every arm, from config.yaml and arms.yaml, and the arms each study compares."""
-
-    arms: dict[str, ArmSettings]
-    studies: dict[str, list[str]]
 
 
 @dataclass(frozen=True)
@@ -70,37 +60,14 @@ PipelineKey = tuple[bool, bool | None, bool, Generator]
 Donors = dict[tuple[PipelineKey, str, int], RunRecord]
 
 
-def parse_studies(config_arms: dict[str, ArmSettings], payload: dict) -> Studies:
-    """Merge arms.yaml's arms into config.yaml's. A name defined twice, or a study naming no arm, is an error."""
-    extra = {name: ArmSettings(name=name, **arm) for name, arm in payload.get("arms", {}).items()}
-    twice = sorted(config_arms.keys() & extra.keys())
-    if twice:
-        raise ValueError(f"arms defined in both config.yaml and arms.yaml: {', '.join(twice)}")
-    arms = {**config_arms, **extra}
-    studies = {study: list(names) for study, names in payload.get("studies", {}).items()}
-    unknown = sorted({name for names in studies.values() for name in names} - arms.keys())
-    if unknown:
-        raise ValueError(f"studies name arms that are not defined: {', '.join(unknown)}")
-    return Studies(arms, studies)
-
-
-def read_studies(settings: Settings, path: Path = ARMS_PATH) -> Studies:
-    return parse_studies(settings.arms, yaml.safe_load(path.read_text(encoding="utf-8")))
-
-
-def selected_arms(studies: Studies, study_names: Iterable[str], arm_names: Iterable[str]) -> list[str]:
+def selected_arms(settings: Settings, study_names: Iterable[str], arm_names: Iterable[str]) -> list[str]:
     """The named studies' arms, then the named arms, each once, in the order named."""
-    unknown_studies = sorted(set(study_names) - studies.studies.keys())
-    unknown_arms = sorted(set(arm_names) - studies.arms.keys())
+    unknown_studies = sorted(set(study_names) - settings.studies.keys())
+    unknown_arms = sorted(set(arm_names) - settings.arms.keys())
     if unknown_studies or unknown_arms:
         raise ValueError(f"unknown studies {unknown_studies} or arms {unknown_arms}")
-    named = [arm for study in study_names for arm in studies.studies[study]] + list(arm_names)
+    named = [arm for study in study_names for arm in settings.studies[study]] + list(arm_names)
     return list(dict.fromkeys(named))
-
-
-def settings_with_arms(settings: Settings, arms: dict[str, ArmSettings]) -> Settings:
-    """Settings whose arms include arms.yaml's, so config_arm and assigned_arm can find them."""
-    return settings.model_copy(update={"arms": arms})
 
 
 def check_build(arm: ArmSettings, build_ingest_s1: bool | None) -> None:
@@ -120,31 +87,24 @@ def read_current_build(clients: QueryClients | None) -> bool | None:
     return read_ingest_s1(clients.qdrant)
 
 
-def request_s1_large_count(settings: Settings, questions: list[Question]) -> int:
-    """How many questions the S1 router sends to gen_large. Random routing sends the same number."""
-    return sum(generator_for(request_route(settings, question.question)[0]) == "large" for question in questions)
-
-
-def routes_for_repeat(
-        settings: Settings,
+def assigned_routes(
         arm: ArmSettings,
         questions: list[Question],
         repeat: int,
         large_count: int | None,
-) -> dict[str, RoutedArm]:
-    """Each question's routed arm. Random routing is seeded by the repeat, so a rerun routes the same way."""
+) -> dict[str, Generator]:
+    """The generator the runner picks for each question of a random or oracle arm; none for any other arm.
+
+    Random routing is seeded by the repeat, so a rerun routes the same way.
+    """
     if arm.routing == "oracle":
-        return {question.id: assigned_arm(settings, arm.name, oracle_route(question)) for question in questions}
+        return {question.id: oracle_route(question) for question in questions}
     if arm.routing == "random":
         if large_count is None:
             raise ValueError("random routing needs the S1 router's large count")
         generators = random_routes([question.question for question in questions], large_count, seed=repeat)
-        return {
-            question.id: assigned_arm(settings, arm.name, generator)
-            for question, generator in zip(questions, generators, strict=True)
-        }
-    routed = config_arm(settings, arm.name)
-    return {question.id: routed for question in questions}
+        return {question.id: generator for question, generator in zip(questions, generators, strict=True)}
+    return {}
 
 
 def pilot_questions(questions: list[Question], limit: int | None) -> list[Question]:
@@ -180,13 +140,6 @@ def donor_records(arms: dict[str, ArmSettings], records_by_arm: dict[str, list[R
     return donors
 
 
-def reused_record(donor: RunRecord, arm_name: str, route_steps: list[TraceStep]) -> RunRecord:
-    """The donor's answer and judgment filed under this arm, with this arm's route step in front."""
-    steps = [*route_steps, *(step for step in donor.trace.steps if step.name != "route")]
-    trace = donor.trace.model_copy(update={"arm": arm_name, "steps": steps})
-    return donor.model_copy(update={"arm": arm_name, "trace": trace})
-
-
 def pending_tasks(questions: list[Question], repeats: int, done: set[tuple[str, int]]) -> list[tuple[Question, int]]:
     return [
         (question, repeat)
@@ -199,7 +152,8 @@ def pending_tasks(questions: list[Question], repeats: int, done: set[tuple[str, 
 def request_judged_answer(
         question: Question,
         repeat: int,
-        routed: RoutedArm,
+        arm: ArmSettings,
+        assigned: Generator | None,
         settings: Settings,
         clients: QueryClients | None,
         build_ingest_s1: bool | None,
@@ -210,34 +164,21 @@ def request_judged_answer(
     S1 routing calls S1 (cached). Only a question with no saved answer calls the generator and the judge, and both
     replay a cached reply when this repeat sent the same messages before.
     """
-    generator, route_steps = request_route_steps(question.question, settings, routed.routing)
-    donor = donors.get((pipeline_key(routed.arm, build_ingest_s1, generator), question.id, repeat))
+    generator, route_steps = request_route_steps(question.question, settings, arm, assigned)
+    donor = donors.get((pipeline_key(arm, build_ingest_s1, generator), question.id, repeat))
     if donor is not None:
-        return TaskResult(reused_record(donor, routed.name, route_steps), reused=True)
-    result, trace = answer_with_route(
-        question.question, routed, settings, clients, generator, route_steps, sample=repeat
-    )
+        steps = [*route_steps, *(step for step in donor.trace.steps if step.name != "route")]
+        trace = donor.trace.model_copy(update={"arm": arm.name, "steps": steps})
+        return TaskResult(donor.model_copy(update={"arm": arm.name, "trace": trace}), reused=True)
+    result, trace = request_answer_with_route(question.question, arm, settings, clients, generator, route_steps, sample=repeat)
     context = [ranked.chunk for ranked in result.sources] if trace.step(ContextStep) is not None else []
     judgment = request_judgment(settings, question, result.text, context)
-    record = RunRecord(arm=routed.name, question_id=question.id, repeat=repeat, trace=trace, judgment=judgment)
+    record = RunRecord(arm=arm.name, question_id=question.id, repeat=repeat, trace=trace, judgment=judgment)
     return TaskResult(record, reused=False)
 
 
 def results_path(results_dir: Path, arm_name: str) -> Path:
     return results_dir / f"{arm_name}.jsonl"
-
-
-def read_records(path: Path) -> list[RunRecord]:
-    if not path.is_file():
-        return []
-    lines = path.read_text(encoding="utf-8").splitlines()
-    return [RunRecord.model_validate_json(line) for line in lines if line.strip()]
-
-
-def append_record(record: RunRecord, path: Path) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as handle:
-        handle.write(record.model_dump_json() + "\n")
 
 
 def run_and_save_arm(
@@ -252,28 +193,50 @@ def run_and_save_arm(
     """Run every question and repeat the arm's results file lacks, appending each record as it arrives.
 
     limit runs only that many questions (see pilot_questions); routes are still drawn over all of them, so a later
-    full run agrees with the pilot. settings must carry arms.yaml's arms (see settings_with_arms). Calls the paid APIs.
+    full run agrees with the pilot. Calls the paid APIs.
     """
     arm = settings.arms[arm_name]
     build = read_current_build(clients)
     check_build(arm, build)
     path = results_path(results_dir, arm_name)
-    done = {(record.question_id, record.repeat) for record in read_records(path)}
+    done = {(record.question_id, record.repeat) for record in read_models(path, RunRecord)}
     todo = pending_tasks(pilot_questions(questions, limit), settings.runs.repeats, done)
-    routes = _routes_by_repeat(settings, arm, questions, {repeat for _question, repeat in todo})
-    donors = donor_records(settings.arms, read_records_by_arm(list(settings.arms), results_dir))
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        futures = [
-            pool.submit(
-                request_judged_answer, question, repeat, routes[repeat][question.id], settings, clients, build, donors
-            )
-            for question, repeat in todo
-        ]
-        results = _save_as_completed(futures, path)
+    routes = request_routes_by_repeat(settings, arm, questions, {repeat for _question, repeat in todo})
+    records_by_arm = {name: read_models(results_path(results_dir, name), RunRecord) for name in settings.arms}
+    donors = donor_records(settings.arms, records_by_arm)
+    results = map_and_save(
+        todo,
+        lambda task: request_judged_answer(
+            task[0], task[1], arm, routes[task[1]].get(task[0].id), settings, clients, build, donors
+        ),
+        lambda result: append_jsonl(path, result.record),
+        max_workers=workers,
+        error_label="runs",
+    )
+    return arm_run(arm_name, len(done), results)
+
+
+def request_routes_by_repeat(
+        settings: Settings,
+        arm: ArmSettings,
+        questions: list[Question],
+        repeats: set[int],
+) -> dict[int, dict[str, Generator]]:
+    """The runner's routes for each repeat about to run (see assigned_routes).
+
+    Random routing sends as many questions to large as the S1 router does, so it asks S1 about every question.
+    """
+    large_count = None
+    if arm.routing == "random" and repeats:
+        large_count = sum(generator_for(request_route(settings, q.question)[0]) == "large" for q in questions)
+    return {repeat: assigned_routes(arm, questions, repeat, large_count) for repeat in repeats}
+
+
+def arm_run(arm_name: str, already_run: int, results: list[TaskResult]) -> ArmRun:
     paid = [result.record for result in results if not result.reused]
     return ArmRun(
         arm=arm_name,
-        already_run=len(done),
+        already_run=already_run,
         ran=len(paid),
         reused=len(results) - len(paid),
         pipeline_cost_usd=sum(record.trace.cost_usd for record in paid),
@@ -281,35 +244,26 @@ def run_and_save_arm(
     )
 
 
-def read_records_by_arm(arm_names: list[str], results_dir: Path) -> dict[str, list[RunRecord]]:
-    return {name: read_records(results_path(results_dir, name)) for name in arm_names}
+def oracle_route(question: Question) -> Generator:
+    """Route by the reviewer's label, which the S1 router never sees."""
+    return "large" if question.difficulty == "hard" else "small"
 
 
-def _routes_by_repeat(
-        settings: Settings,
-        arm: ArmSettings,
-        questions: list[Question],
-        repeats: set[int],
-) -> dict[int, dict[str, RoutedArm]]:
-    large_count = request_s1_large_count(settings, questions) if arm.routing == "random" and repeats else None
-    return {repeat: routes_for_repeat(settings, arm, questions, repeat, large_count) for repeat in repeats}
+CLOSED_BOOK_ARMS = ("closed_book_small", "closed_book_large")
 
 
-def _save_as_completed(futures: list, path: Path) -> list[TaskResult]:
-    """Append each record as it arrives. A failure is raised only after the others are saved, as they are paid for."""
-    results: list[TaskResult] = []
-    errors: list[Exception] = []
-    for future in as_completed(futures):
-        try:
-            result = future.result()
-        except Exception as error:  # noqa: BLE001 - see the docstring
-            errors.append(error)
-            continue
-        append_record(result.record, path)
-        results.append(result)
-    if errors:
-        raise ExceptionGroup(f"{len(errors)} of {len(futures)} runs failed; a rerun retries only those", errors)
-    return results
+def known_closed_book_ids(records: list[RunRecord]) -> set[str]:
+    """Questions either generator got correct closed book in any repeat."""
+    return {
+        record.question_id
+        for record in records
+        if record.arm in CLOSED_BOOK_ARMS and record.judgment.verdict.score == "correct"
+    }
+
+
+def mark_known_closed_book(questions: list[Question], known: set[str]) -> list[Question]:
+    """Set known_closed_book from this check alone, so a rerun also clears a flag it no longer earns."""
+    return [question.model_copy(update={"known_closed_book": question.id in known}) for question in questions]
 
 
 def run_and_save_arms(

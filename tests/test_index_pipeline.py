@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
 from s1rag.ingest import index
-from s1rag.llm.embed import EmbeddingUsage
+from s1rag.llm.embed import DENSE_DIMENSIONS
 from tests.support import settings_with_fake_keys
 from tests.test_index_resume import _chunk
 
@@ -17,8 +17,8 @@ class _Upserts:
         self.batches.append([str(point.id) for point in points])
 
 
-def _fake_embed(client, texts, *, model, batch_size, max_retries):
-    return [[0.0] * index.DENSE_DIMENSIONS for _text in texts], EmbeddingUsage(model, 1, len(texts))
+def _fake_embed(client, texts, *, model):
+    return [[0.0] * DENSE_DIMENSIONS for _text in texts], len(texts)
 
 
 class EmbeddingQueueTests(unittest.TestCase):

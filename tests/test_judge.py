@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from s1rag.evals import judge
 from s1rag.evals.judge import request_judgment
-from s1rag.llm.client import Completion
+from s1rag.llm.client import Completion, Usage
 from s1rag.schemas import JudgeChunkVerdict, JudgeVerdict, Question
 from tests.support import chunk, settings_with_fake_keys
 
@@ -20,7 +20,7 @@ _QUESTION = Question(
 
 
 def _completion(cost_usd: float) -> Completion:
-    return Completion("{}", "judge-model", 400, 30, cost_usd, 1.5)
+    return Completion(text="{}", usage=Usage(model="judge-model", input_tokens=400, output_tokens=30, cost_usd=cost_usd, latency_s=1.5))
 
 
 class RequestJudgmentTests(unittest.TestCase):

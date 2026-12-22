@@ -9,26 +9,26 @@ import json
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import asdict
 from pathlib import Path
 
-from s1rag.ingest.chunk import Chunk
+from s1rag.ingest.chunk import STORED_CHUNK
 from s1rag.ingest.enrich import page_url
 from s1rag.ingest.repair import Repair
 from s1rag.schemas import ChunkVerdict
 
 _TABLE = """
-    CREATE TABLE chunk_lineage (
-        chunk_id TEXT PRIMARY KEY,
-        page_url TEXT NOT NULL,
-        position INTEGER NOT NULL,
-        chunk TEXT NOT NULL,
-        verdict TEXT NOT NULL,
-        applied TEXT NOT NULL,
-        note TEXT NOT NULL,
-        result_ids TEXT NOT NULL
-    )
-"""
+         CREATE TABLE chunk_lineage
+         (
+             chunk_id   TEXT PRIMARY KEY,
+             page_url   TEXT    NOT NULL,
+             position   INTEGER NOT NULL,
+             chunk      TEXT    NOT NULL,
+             verdict    TEXT    NOT NULL,
+             applied    TEXT    NOT NULL,
+             note       TEXT    NOT NULL,
+             result_ids TEXT    NOT NULL
+         ) \
+         """
 _COLUMNS = "chunk, verdict, applied, note, result_ids"
 
 
@@ -61,7 +61,7 @@ def store_repairs(connection: sqlite3.Connection, repairs: list[Repair]) -> None
                 repair.chunk.id,
                 page_url(repair.chunk.url),
                 repair.chunk.position,
-                json.dumps(asdict(repair.chunk), ensure_ascii=False),
+                STORED_CHUNK.dump_json(repair.chunk).decode(),
                 repair.verdict.model_dump_json(),
                 repair.applied,
                 repair.note,
@@ -78,10 +78,10 @@ def read_repair(path: Path, chunk_id: str) -> Repair | None:
         row = connection.execute(
             f"""
             SELECT {_COLUMNS} FROM chunk_lineage
-            WHERE chunk_id = ? OR result_ids LIKE ?
+            WHERE chunk_id = ? OR EXISTS (SELECT 1 FROM json_each(result_ids) WHERE value = ?)
             ORDER BY chunk_id = ? DESC, position
             """,
-            (chunk_id, f'%"{chunk_id}"%', chunk_id),
+            (chunk_id, chunk_id, chunk_id),
         ).fetchone()
     return None if row is None else _repair(row)
 
@@ -108,6 +108,5 @@ def _open_read_only(path: Path) -> Iterator[sqlite3.Connection]:
 
 def _repair(row: tuple[str, str, str, str, str]) -> Repair:
     chunk, verdict, applied, note, result_ids = row
-    fields = json.loads(chunk)
-    stored = Chunk(**{**fields, "section_path": tuple(fields["section_path"]), "qc_flags": tuple(fields["qc_flags"])})
+    stored = STORED_CHUNK.validate_json(chunk)
     return Repair(stored, ChunkVerdict.model_validate_json(verdict), applied, note, tuple(json.loads(result_ids)))
