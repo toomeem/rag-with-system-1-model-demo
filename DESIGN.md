@@ -141,7 +141,8 @@ unanswerable), so the write-up also breaks accuracy down by each question's cate
 
 - Exclude leak, rumor and beta pages so the knowledge base contains confirmed facts only. Patterns match a path token,
   case-insensitively: `/beta` does not match Elizabeta, and `/leaks` and `/leaked` do not match a mission title that
-  only says Leak.
+  only says Leak. The index build and question drafting apply the patterns again when they read the snapshot, so a
+  pattern added later leaves out pages already saved.
 - Wikis change hourly after launch: crawl once, freeze it, and only write questions answerable from the snapshot.
 - 0.2 seconds between requests per host.
 - Capped sources crawl first, so their pages carry their role before the uncapped crawl reaches them. Each manifest

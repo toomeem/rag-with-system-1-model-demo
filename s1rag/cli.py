@@ -110,7 +110,7 @@ def questions(
 ) -> None:
     """Draft questions with gen_large from whole GTA VI snapshot pages into question_drafts.jsonl."""
     settings = load_settings()
-    pages = read_gta_vi_pages()
+    pages = read_gta_vi_pages(settings.crawl.exclude_patterns)
     pages_by_url = {page.url: page for page in pages}
     plans = plan_drafts(pages, count, seed)
     typer.echo(format_plan(plans, category_quotas(count), pages_by_url, settings, len(pages)))

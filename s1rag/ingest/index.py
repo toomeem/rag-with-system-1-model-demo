@@ -83,7 +83,7 @@ def rebuild_index() -> IndexBuild:
     A stored build of the same kind keeps the vectors of chunks whose text is unchanged (see _open_collection).
     """
     settings = load_settings()
-    saved = list(iter_snapshot_pages())
+    saved = list(iter_snapshot_pages(settings.crawl.exclude_patterns))
     if not saved:
         raise RuntimeError("snapshot has no pages to index")
     pages = _read_canonical_pages(saved)

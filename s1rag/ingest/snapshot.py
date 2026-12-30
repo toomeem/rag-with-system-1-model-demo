@@ -71,12 +71,15 @@ def normalize_url(url: str, parent_url: str | None = None) -> str:
     return url
 
 
-def iter_snapshot_pages() -> Iterator[tuple[str, Path]]:
-    """Yield (final_url, html_path) for manifest rows whose HTML file exists."""
+def iter_snapshot_pages(exclude_patterns: Sequence[str]) -> Iterator[tuple[str, Path]]:
+    """Yield (final_url, html_path) for manifest rows whose HTML file exists and that no exclude pattern matches.
+
+    The patterns are checked here as well as in the crawl, so a pattern added after a page was saved leaves it out.
+    """
     seen: set[str] = set()
     for row in read_jsonl(MANIFEST_PATH):
         final_url = normalize_url(row["final_url"])
-        if final_url in seen:
+        if final_url in seen or url_is_excluded(final_url, exclude_patterns):
             continue
         seen.add(final_url)
         html_path = html_path_for_url(final_url)

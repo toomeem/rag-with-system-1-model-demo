@@ -10,6 +10,7 @@ import hashlib
 import json
 import random
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from html import unescape
 from pathlib import Path
@@ -198,14 +199,14 @@ def plan_input_cost_usd(plans: list[DraftPlan], pages_by_url: dict[str, SourcePa
     return sum(input_cost_usd(spec, plan_input_tokens([plan], pages_by_url)) for plan in plans)
 
 
-def read_gta_vi_pages() -> list[SourcePage]:
+def read_gta_vi_pages(exclude_patterns: Sequence[str]) -> list[SourcePage]:
     """Canonical GTA VI pages in the snapshot, leaving out pages filed as leaks, rumors, beta or speculation.
 
-    Reads every saved page, and extracts the GTA VI ones.
+    Reads every saved page the exclude patterns do not match, and extracts the GTA VI ones.
     """
     canonical_of: dict[str, str | None] = {}
     candidates: dict[str, tuple[Path, tuple[str, ...]]] = {}
-    for url, path in iter_snapshot_pages():
+    for url, path in iter_snapshot_pages(exclude_patterns):
         html = path.read_bytes()
         canonical_of[url] = canonical_url(html, url)
         categories = page_categories(html)
