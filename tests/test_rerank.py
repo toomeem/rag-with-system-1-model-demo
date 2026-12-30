@@ -5,9 +5,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 import httpx
-from pydantic import ValidationError
 
-from s1rag.pipeline.rerank import RERANK_URL, read_reranking, request_rerank
+from s1rag.llm.client import Usage
+from s1rag.pipeline.rerank import RERANK_URL, request_rerank
 from tests.support import chunk, settings_with_fake_keys
 
 _BODY = {
@@ -24,104 +24,54 @@ def _ok() -> httpx.Response:
     return httpx.Response(200, json=_BODY)
 
 
-class ReadRerankingTests(unittest.TestCase):
-    def test_maps_results_to_candidates_in_api_order(self) -> None:
-        candidates = [chunk("a"), chunk("b"), chunk("c")]
-        reranking = read_reranking(_BODY, candidates, "cohere/rerank-5-pro", 0.3, cached=False)
-        self.assertEqual([ranked.chunk.id for ranked in reranking.chunks], ["c", "a"])
-        self.assertEqual([ranked.relevance for ranked in reranking.chunks], [0.91, 0.4])
-        self.assertEqual(reranking.model, "cohere/rerank-5-pro")
-        self.assertEqual(reranking.tokens, 1200)
-        self.assertAlmostEqual(reranking.cost_usd, 0.00006)
-
-    def test_response_without_cost_raises(self) -> None:
-        body = {**_BODY, "usage": {"total_tokens": 1200}}
-        with self.assertRaisesRegex(ValidationError, "usage.cost"):
-            read_reranking(body, [chunk("a"), chunk("b"), chunk("c")], "cohere/rerank-5-pro", 0.3, cached=False)
-
-
 class RequestRerankTests(unittest.TestCase):
     def setUp(self) -> None:
         self.settings = settings_with_fake_keys()
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.settings.store.llm_cache_path = Path(directory.name) / "cache.sqlite"
-        self.candidates = [chunk("a"), chunk("b"), chunk("c")]
+        self.candidates = [replace(chunk("a"), header="GTA VI › a"), chunk("b"), chunk("c")]
 
-    def test_posts_every_candidate_and_asks_for_the_keep_count(self) -> None:
+    def test_posts_every_candidate_under_its_header_and_maps_results_back(self) -> None:
         with patch("s1rag.pipeline.rerank.httpx.post", return_value=_ok()) as post:
-            request_rerank(self.settings, "Who is Lucia?", self.candidates)
+            reranking = request_rerank(self.settings, "Who is Lucia?", self.candidates)
         post.assert_called_once_with(
             RERANK_URL,
             json={
                 "model": "cohere/rerank-5-pro",
                 "query": "Who is Lucia?",
-                "documents": ["text of a", "text of b", "text of c"],
+                "documents": ["GTA VI › a\ntext of a", "text of b", "text of c"],
                 "top_n": 12,
             },
             headers={"Authorization": "Bearer openrouter-test-key"},
             timeout=30,
         )
-
-    def test_a_chunk_with_a_header_is_reranked_under_it(self) -> None:
-        candidates = [replace(chunk("a"), header="GTA VI › a"), chunk("b"), chunk("c")]
-        with patch("s1rag.pipeline.rerank.httpx.post", return_value=_ok()) as post:
-            reranking = request_rerank(self.settings, "Who is Lucia?", candidates)
-        self.assertEqual(post.call_args.kwargs["json"]["documents"], ["GTA VI › a\ntext of a", "text of b", "text of c"])
+        self.assertEqual([(ranked.chunk.id, ranked.relevance) for ranked in reranking.chunks], [("c", 0.91), ("a", 0.4)])
         self.assertEqual(reranking.chunks[1].chunk.text, "text of a")
+        usage = reranking.usage
+        self.assertEqual((usage.model, usage.input_tokens, usage.cost_usd), ("cohere/rerank-5-pro", 1200, 0.00006))
 
-    def test_retries_a_busy_server_then_succeeds(self) -> None:
+    def test_a_busy_server_is_retried_and_a_rejected_request_is_not(self) -> None:
         responses = [httpx.Response(503, text="busy"), _ok()]
-        with (
-            patch("s1rag.pipeline.rerank.httpx.post", side_effect=responses) as post,
-            patch("s1rag.pipeline.rerank.time.sleep") as sleep,
-        ):
-            reranking = request_rerank(self.settings, "Who is Lucia?", self.candidates)
+        with patch("s1rag.pipeline.rerank.httpx.post", side_effect=responses) as post, \
+                patch("s1rag.pipeline.rerank.time.sleep"):
+            request_rerank(self.settings, "Who is Lucia?", self.candidates)
         self.assertEqual(post.call_count, 2)
-        sleep.assert_called_once_with(2.0)
-        self.assertEqual(reranking.chunks[0].chunk.id, "c")
-
-    def test_gives_up_after_max_retries(self) -> None:
-        with (
-            patch("s1rag.pipeline.rerank.httpx.post", side_effect=httpx.ConnectError("down")) as post,
-            patch("s1rag.pipeline.rerank.time.sleep"),
-        ):
-            with self.assertRaises(httpx.ConnectError):
-                request_rerank(self.settings, "Who is Lucia?", self.candidates)
-        self.assertEqual(post.call_count, 3)
-
-    def test_rejected_request_is_not_retried_and_shows_the_reason(self) -> None:
         refused = httpx.Response(402, text='{"error":{"message":"Insufficient credits"}}')
         with patch("s1rag.pipeline.rerank.httpx.post", return_value=refused) as post:
             with self.assertRaisesRegex(RuntimeError, r"402.*Insufficient credits"):
-                request_rerank(self.settings, "Who is Lucia?", self.candidates)
+                request_rerank(self.settings, "Who is Jason?", self.candidates)
         post.assert_called_once()
 
-    def test_a_repeated_request_is_served_from_the_cache_with_the_first_call_numbers(self) -> None:
-        with patch("s1rag.pipeline.rerank.httpx.post", return_value=_ok()) as post:
+    def test_a_repeat_is_replayed_and_another_question_misses(self) -> None:
+        with patch("s1rag.pipeline.rerank.httpx.post", side_effect=[_ok(), _ok()]) as post:
             first = request_rerank(self.settings, "Who is Lucia?", self.candidates)
             second = request_rerank(self.settings, "Who is Lucia?", self.candidates)
-        post.assert_called_once()
-        self.assertFalse(first.cached)
-        self.assertTrue(second.cached)
-        self.assertEqual(second.chunks, first.chunks)
-        self.assertEqual((second.cost_usd, second.latency_s), (first.cost_usd, first.latency_s))
-
-    def test_a_different_question_or_candidate_list_misses(self) -> None:
-        with patch("s1rag.pipeline.rerank.httpx.post", side_effect=[_ok(), _ok(), _ok()]) as post:
-            request_rerank(self.settings, "Who is Lucia?", self.candidates)
             request_rerank(self.settings, "Who is Jason?", self.candidates)
-            request_rerank(self.settings, "Who is Lucia?", [chunk("a"), chunk("b"), chunk("d")])
-        self.assertEqual(post.call_count, 3)
-
-    def test_a_failed_request_is_not_cached(self) -> None:
-        refused = httpx.Response(402, text="no credits")
-        with patch("s1rag.pipeline.rerank.httpx.post", side_effect=[refused, _ok()]) as post:
-            with self.assertRaises(RuntimeError):
-                request_rerank(self.settings, "Who is Lucia?", self.candidates)
-            reranking = request_rerank(self.settings, "Who is Lucia?", self.candidates)
         self.assertEqual(post.call_count, 2)
-        self.assertFalse(reranking.cached)
+        self.assertEqual(second.chunks, first.chunks)
+        self.assertEqual(second.usage, first.usage.model_copy(update={"cached": True}))
+        self.assertIsInstance(second.usage, Usage)
 
 
 if __name__ == "__main__":

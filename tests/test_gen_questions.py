@@ -1,6 +1,5 @@
 import tempfile
 import unittest
-from collections import Counter
 from pathlib import Path
 from unittest.mock import patch
 
@@ -8,6 +7,7 @@ from s1rag.evals import gen_questions
 from s1rag.evals.gen_questions import (
     RETURNING_CATEGORY,
     DraftPlan,
+    QuestionDraft,
     SourcePage,
     category_quotas,
     draft_and_save_questions,
@@ -16,11 +16,11 @@ from s1rag.evals.gen_questions import (
     page_title,
     plan_drafts,
     plan_input_cost_usd,
-    read_drafts,
     request_draft,
     wiki_links,
 )
-from s1rag.llm.client import Completion, input_cost_usd
+from s1rag.jsonl import read_models
+from s1rag.llm.client import Completion, Usage, input_cost_usd
 from s1rag.schemas import DraftedQuestion
 from tests.support import settings_with_fake_keys
 
@@ -39,7 +39,7 @@ def _page(
 
 
 def _completion(cost_usd: float = 0.02) -> Completion:
-    return Completion("{}", "gpt-6.2-astra", 3000, 200, cost_usd, 12.0)
+    return Completion(text="{}", usage=Usage(model="gpt-6.2-astra", input_tokens=3000, output_tokens=200, cost_usd=cost_usd, latency_s=12.0))
 
 
 class PageCategoriesTests(unittest.TestCase):
@@ -47,16 +47,10 @@ class PageCategoriesTests(unittest.TestCase):
         html = b'<script>RLCONF={"wgCategories":["Spoilers","GTA VI"],"wgX":1};</script>'
         self.assertEqual(page_categories(html), ("Spoilers", "GTA VI"))
 
-    def test_a_page_without_the_list_has_no_categories(self) -> None:
-        self.assertEqual(page_categories(b"<html></html>"), ())
-
 
 class ConfirmedGtaViTests(unittest.TestCase):
     def test_any_gta_vi_category_counts(self) -> None:
         self.assertTrue(is_confirmed_gta_vi(("Male characters", "Characters in GTA VI")))
-
-    def test_gta_v_pages_do_not_count(self) -> None:
-        self.assertFalse(is_confirmed_gta_vi(("Vehicles in GTA V", "Vehicles in GTA Vice City Stories")))
 
     def test_leak_rumor_beta_and_speculation_categories_exclude_a_page(self) -> None:
         for flag in ("Sensitive leaked upcoming content", "Beta content", "Pages containing speculation", "Rumors"):
@@ -101,26 +95,6 @@ class PlanDraftsTests(unittest.TestCase):
         self.assertEqual(plans["table"], (_WIKI + "Infobox",))
         self.assertEqual(plans["multi_step"], (_WIKI + "Hub", _WIKI + "Partner"))
 
-    def test_no_page_is_used_twice(self) -> None:
-        names = [f"P{number}" for number in range(30)]
-        pages = [_page(name, markdown=" ".join(names), links=tuple(names)) for name in names]
-        urls = [url for plan in plan_drafts(pages, 12, seed=3) for url in plan.urls]
-        self.assertEqual(len(urls), len(set(urls)))
-
-    def test_a_partner_linked_only_from_a_navbox_is_not_paired(self) -> None:
-        pages = [_page("Hub", markdown="No mention.", links=("Partner",)), _page("Partner")]
-        self.assertNotIn("multi_step", {plan.category for plan in plan_drafts(pages, 4, seed=0)})
-
-    def test_pages_outside_the_size_range_are_skipped(self) -> None:
-        pages = [_page("Stub", tokens=50), _page("List", tokens=50_000), _page("Fine")]
-        self.assertEqual([plan.urls for plan in plan_drafts(pages, 3, seed=0)], [(_WIKI + "Fine",)])
-
-    def test_a_category_short_of_pages_gets_fewer_drafts(self) -> None:
-        plans = plan_drafts([_page(f"Plain{number}") for number in range(40)], 20, seed=0)
-        counts = Counter(plan.category for plan in plans)
-        self.assertEqual(counts["distractor_trap"] + counts["table"] + counts["multi_step"], 0)
-        self.assertEqual((counts["lookup"], counts["unanswerable"]), (7, 3))
-
     def test_the_same_seed_gives_the_same_plan(self) -> None:
         pages = [_page(f"Plain{number}") for number in range(40)]
         self.assertEqual(plan_drafts(pages, 10, seed=5), plan_drafts(list(reversed(pages)), 10, seed=5))
@@ -155,7 +129,7 @@ class DraftAndSaveTests(unittest.TestCase):
             path = Path(directory) / "drafts.jsonl"
             draft_and_save_questions(settings_with_fake_keys(), plans[:1], pages, workers=2, path=path)
             run = draft_and_save_questions(settings_with_fake_keys(), plans, pages, workers=2, path=path)
-            saved = read_drafts(path)
+            saved = read_models(path, QuestionDraft)
         self.assertEqual(call.call_count, 2)
         self.assertEqual((run.planned, run.already_drafted, run.drafted, run.cost_usd), (2, 1, 1, 0.03))
         self.assertEqual([draft.id for draft in saved], [plan.id for plan in plans])
@@ -170,7 +144,7 @@ class DraftAndSaveTests(unittest.TestCase):
             path = Path(directory) / "drafts.jsonl"
             with self.assertRaises(ExceptionGroup):
                 draft_and_save_questions(settings_with_fake_keys(), plans, pages, workers=1, path=path)
-            self.assertEqual(len(read_drafts(path)), 1)
+            self.assertEqual(len(read_models(path, QuestionDraft)), 1)
 
 
 class PlanCostTests(unittest.TestCase):

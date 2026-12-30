@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass
 
 from s1rag.config import ModelSpec, Settings
+from s1rag.ingest.chunk import SECTION_SEPARATOR, Chunk
 from s1rag.llm.cache import complete_sampled
 from s1rag.llm.client import Completion, complete
 from s1rag.pipeline.rerank import RerankedChunk
@@ -27,6 +28,18 @@ class Answer:
     not_covered: bool
     citations: tuple[int, ...]
     sources: tuple[RerankedChunk, ...]
+
+
+def build_context(chunks: list[Chunk]) -> str:
+    """Number the chunks from 1 in the order given. The generator cites these numbers."""
+    return "\n\n".join(f"[{number}] {passage(chunk)}" for number, chunk in enumerate(chunks, start=1))
+
+
+def passage(chunk: Chunk) -> str:
+    """The chunk as a model reads it: url, section, then text."""
+    # The url and section name the game and page, which the chunk text alone often does not.
+    lines = [chunk.url, SECTION_SEPARATOR.join(chunk.section_path), chunk.text]
+    return "\n".join(line for line in lines if line)
 
 
 def request_generation(

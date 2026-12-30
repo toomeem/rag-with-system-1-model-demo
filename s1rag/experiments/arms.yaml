@@ -1,6 +1,11 @@
-# Arms beyond the headline ones in config.yaml. Each arm declares the index build it needs,
-# and the runner refuses to run an arm whose ingest_s1 does not match the current build.
+# Every experiment arm. Each declares the index build it needs, and the runner refuses to run an arm whose ingest_s1
+# does not match the current build. An arm without rag reads no index.
 arms:
+  closed_book_small: { rag: false, routing: small }
+  closed_book_large: { rag: false, routing: large }
+  baseline_large: { ingest_s1: false, filter: false, routing: large }
+  small_s1: { ingest_s1: true, filter: true, routing: small }
+  all_s1: { ingest_s1: true, filter: true, routing: s1 }
   rerank_only: { ingest_s1: false, filter: false, routing: small }
   rerank_s1_filter: { ingest_s1: false, filter: true, routing: small }
   always_small: { ingest_s1: false, filter: true, routing: small }
@@ -11,7 +16,7 @@ arms:
   gen_small_no_ingest_s1: { ingest_s1: false, filter: false, routing: small }
   gen_small_with_ingest_s1: { ingest_s1: true, filter: false, routing: small }
 
-# The arms each study compares, by name, from here or from config.yaml.
+# The arms each study compares, by name.
 studies:
   study_0_closed_book: [ closed_book_small, closed_book_large ]
   study_1_filter: [ rerank_only, rerank_s1_filter ]

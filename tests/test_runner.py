@@ -4,28 +4,22 @@ from pathlib import Path
 from unittest.mock import patch
 
 from s1rag.config import ArmSettings
-from s1rag.evals.contamination import known_closed_book_ids, mark_known_closed_book
 from s1rag.evals.judge import Judgment
 from s1rag.experiments import runner
 from s1rag.experiments.runner import (
-    ARMS_PATH,
     RunRecord,
     check_build,
     donor_records,
-    parse_studies,
+    known_closed_book_ids,
+    mark_known_closed_book,
     pending_tasks,
-    pilot_questions,
-    record_generator,
-    read_records,
-    read_studies,
-    routes_for_repeat,
+    assigned_routes,
     run_and_save_arm,
     run_and_save_arms,
     selected_arms,
-    settings_with_arms,
 )
+from s1rag.jsonl import append_jsonl, read_models
 from s1rag.pipeline.generate import Answer
-from s1rag.pipeline.route import AssignedRoute, FixedRoute, S1Route
 from s1rag.pipeline.trace import AssignedRouteStep, GenerateStep, Trace
 from s1rag.schemas import JudgeVerdict, Question
 from tests.support import settings_with_fake_keys
@@ -69,9 +63,9 @@ def _record(
     )
 
 
-def _fake_answer(question, routed, settings, clients, generator, route_steps, sample):
+def _fake_answer(question, arm, settings, clients, generator, route_steps, sample):
     """Stands in for the paid pipeline: the answer names the generator, so a test can see which one ran."""
-    trace = Trace(question=question, arm=routed.name, ingest_s1=False, steps=[*route_steps, _generate(generator)])
+    trace = Trace(question=question, arm=arm.name, ingest_s1=False, steps=[*route_steps, _generate(generator)])
     return Answer(text=generator, not_covered=False, citations=(), sources=()), trace
 
 
@@ -79,32 +73,14 @@ def _fake_judgment(settings, question, answer_text, context):
     return Judgment(model="judge", verdict=JudgeVerdict(score="correct", reason="r"), chunks=[], cost_usd=0.1)
 
 
-def _study_settings():
-    settings = settings_with_fake_keys()
-    return settings_with_arms(settings, read_studies(settings).arms)
-
-
 class StudiesTests(unittest.TestCase):
-    def test_the_checked_in_arms_file_parses_and_names_only_defined_arms(self) -> None:
-        studies = read_studies(settings_with_fake_keys(), ARMS_PATH)
-        self.assertIn("random_routing", studies.arms)
-        self.assertIn("closed_book_large", studies.arms)
-        self.assertEqual(studies.studies["study_4_headline"], ["baseline_large", "small_s1", "all_s1"])
-
-    def test_an_arm_defined_twice_or_a_study_naming_an_unknown_arm_is_rejected(self) -> None:
-        config_arms = {"a": ArmSettings(name="a", routing="small")}
-        with self.assertRaisesRegex(ValueError, "both"):
-            parse_studies(config_arms, {"arms": {"a": {"routing": "large"}}})
-        with self.assertRaisesRegex(ValueError, "not defined: b"):
-            parse_studies(config_arms, {"studies": {"s": ["a", "b"]}})
-
     def test_selected_arms_keep_order_and_drop_repeats(self) -> None:
-        studies = read_studies(settings_with_fake_keys())
-        names = selected_arms(studies, ["study_4_first_headline", "study_2_routing"], ["baseline_large"])
+        settings = settings_with_fake_keys()
+        names = selected_arms(settings, ["study_4_first_headline", "study_2_routing"], ["baseline_large"])
         self.assertEqual(names[:4], ["baseline_large", "always_small", "s1_router", "always_large"])
         self.assertEqual(len(names), len(set(names)))
         with self.assertRaises(ValueError):
-            selected_arms(studies, ["no_such_study"], [])
+            selected_arms(settings, ["no_such_study"], [])
 
 
 class CheckBuildTests(unittest.TestCase):
@@ -121,27 +97,20 @@ class CheckBuildTests(unittest.TestCase):
 
 
 class RoutesTests(unittest.TestCase):
-    def test_fixed_s1_and_oracle_routes(self) -> None:
-        settings = _study_settings()
+    def test_only_oracle_and_random_arms_are_assigned_routes(self) -> None:
+        arms = settings_with_fake_keys().arms
         questions = [_question("a"), _question("b", "hard")]
-        small = routes_for_repeat(settings, settings.arms["always_small"], questions, 0, None)
-        s1 = routes_for_repeat(settings, settings.arms["s1_router"], questions, 0, None)
-        oracle = routes_for_repeat(settings, settings.arms["oracle_routing"], questions, 0, None)
-        self.assertEqual({r.routing for r in small.values()}, {FixedRoute("small")})
-        self.assertEqual({r.routing for r in s1.values()}, {S1Route()})
-        self.assertEqual(oracle["a"].routing, AssignedRoute("small", "oracle"))
-        self.assertEqual(oracle["b"].routing, AssignedRoute("large", "oracle"))
+        self.assertEqual(assigned_routes(arms["s1_router"], questions, 0, None), {})
+        self.assertEqual(assigned_routes(arms["oracle_routing"], questions, 0, None), {"a": "small", "b": "large"})
 
     def test_random_routing_sends_the_s1_count_to_large_and_reruns_the_same_way(self) -> None:
-        settings = _study_settings()
-        arm = settings.arms["random_routing"]
+        arm = settings_with_fake_keys().arms["random_routing"]
         questions = [_question(str(number)) for number in range(10)]
-        routes = routes_for_repeat(settings, arm, questions, 1, large_count=3)
-        generators = [route.routing.generator for route in routes.values()]
-        self.assertEqual(generators.count("large"), 3)
-        self.assertEqual(routes, routes_for_repeat(settings, arm, questions, 1, large_count=3))
+        routes = assigned_routes(arm, questions, 1, large_count=3)
+        self.assertEqual(list(routes.values()).count("large"), 3)
+        self.assertEqual(routes, assigned_routes(arm, questions, 1, large_count=3))
         with self.assertRaises(ValueError):
-            routes_for_repeat(settings, arm, questions, 1, large_count=None)
+            assigned_routes(arm, questions, 1, large_count=None)
 
 
 class PendingTasksTests(unittest.TestCase):
@@ -150,35 +119,23 @@ class PendingTasksTests(unittest.TestCase):
         self.assertEqual([(question.id, repeat) for question, repeat in tasks], [("b", 0), ("a", 1)])
 
 
-class PilotTests(unittest.TestCase):
-    def test_the_pilot_is_the_first_questions_by_id(self) -> None:
-        questions = [_question("c"), _question("a"), _question("b")]
-        self.assertEqual([q.id for q in pilot_questions(questions, 2)], ["a", "b"])
-        self.assertEqual(pilot_questions(questions, None), questions)
-
-
 class DonorTests(unittest.TestCase):
     def test_a_record_is_filed_under_its_build_filter_and_route(self) -> None:
-        settings = _study_settings()
+        settings = settings_with_fake_keys()
         routed = _record("oracle_routing", "a", 0, ingest_s1=False, steps=[
             AssignedRouteStep(routing="oracle", generator="large", latency_s=0.0), _generate(),
         ])
         donors = donor_records(settings.arms, {"oracle_routing": [routed]})
         self.assertEqual(list(donors), [((True, False, True, "large"), "a", 0)])
 
-    def test_a_routed_record_without_a_route_step_is_rejected(self) -> None:
-        settings = _study_settings()
-        with self.assertRaisesRegex(ValueError, "no route step"):
-            record_generator(_record("s1_router", "a", 0), settings.arms["s1_router"])
-
 
 class RunAndSaveTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.settings = _study_settings()
+        self.settings = settings_with_fake_keys()
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.results = Path(directory.name)
-        self.answer = patch.object(runner, "answer_with_route", side_effect=_fake_answer).start()
+        self.answer = patch.object(runner, "request_answer_with_route", side_effect=_fake_answer).start()
         self.judge = patch.object(runner, "request_judgment", side_effect=_fake_judgment).start()
         patch.object(runner, "read_current_build", return_value=False).start()
         self.addCleanup(patch.stopall)
@@ -188,9 +145,9 @@ class RunAndSaveTests(unittest.TestCase):
 
     def test_runs_only_missing_repeats_and_appends_them(self) -> None:
         questions = [_question("a"), _question("b")]
-        runner.append_record(_record("closed_book_small", "a", 0), self.results / "closed_book_small.jsonl")
+        append_jsonl(self.results / "closed_book_small.jsonl", _record("closed_book_small", "a", 0))
         arm_run = self._run("closed_book_small", questions)
-        saved = read_records(self.results / "closed_book_small.jsonl")
+        saved = read_models(self.results / "closed_book_small.jsonl", RunRecord)
         repeats = self.settings.runs.repeats
         self.assertEqual(self.answer.call_count, 2 * repeats - 1)
         self.assertEqual((arm_run.already_run, arm_run.ran, arm_run.reused), (1, 2 * repeats - 1, 0))
@@ -207,7 +164,7 @@ class RunAndSaveTests(unittest.TestCase):
         arm_run = self._run("always_small", questions)
         self.answer.assert_not_called()
         self.assertEqual((arm_run.ran, arm_run.reused, arm_run.pipeline_cost_usd), (0, self.settings.runs.repeats, 0))
-        copied = read_records(self.results / "always_small.jsonl")
+        copied = read_models(self.results / "always_small.jsonl", RunRecord)
         self.assertEqual({(r.arm, r.trace.arm) for r in copied}, {("always_small", "always_small")})
 
     def test_a_routed_arm_copies_the_fixed_arm_on_its_route_and_pays_for_the_rest(self) -> None:
@@ -218,25 +175,26 @@ class RunAndSaveTests(unittest.TestCase):
         repeats = self.settings.runs.repeats
         self.assertEqual((arm_run.ran, arm_run.reused), (repeats, repeats))
         self.assertEqual({call.args[4] for call in self.answer.call_args_list}, {"large"})
-        saved = {r.question_id: r for r in read_records(self.results / "oracle_routing.jsonl") if r.repeat == 0}
+        saved = {r.question_id: r for r in read_models(self.results / "oracle_routing.jsonl", RunRecord) if
+                 r.repeat == 0}
         self.assertEqual([step.name for step in saved["a"].trace.steps], ["route", "generate"])
         self.assertEqual(saved["a"].trace.steps[0].generator, "small")
         self.assertEqual(saved["a"].trace.steps[1].answer, "small")
 
     def test_a_record_from_another_build_is_not_copied(self) -> None:
         stale = _record("rerank_s1_filter", "a", 0, ingest_s1=True)
-        runner.append_record(stale, self.results / "rerank_s1_filter.jsonl")
+        append_jsonl(self.results / "rerank_s1_filter.jsonl", stale)
         arm_run = self._run("always_small", [_question("a")])
         self.assertEqual((arm_run.ran, arm_run.reused), (self.settings.runs.repeats, 0))
 
     def test_a_pilot_runs_only_the_first_questions_by_id(self) -> None:
         arm_run = self._run("closed_book_small", [_question("b"), _question("a")], limit=1)
-        saved = read_records(self.results / "closed_book_small.jsonl")
+        saved = read_models(self.results / "closed_book_small.jsonl", RunRecord)
         self.assertEqual(arm_run.ran, self.settings.runs.repeats)
         self.assertEqual({r.question_id for r in saved}, {"a"})
 
     def test_an_unconfigured_judge_stops_the_run_before_any_paid_call(self) -> None:
-        settings = _study_settings()
+        settings = settings_with_fake_keys()
         settings.models.judge.provider = "<other-provider>"
         with patch.object(runner, "run_and_save_arm") as run_arm, self.assertRaises(RuntimeError):
             run_and_save_arms(settings, ["closed_book_small"], [_question("a")], workers=1)

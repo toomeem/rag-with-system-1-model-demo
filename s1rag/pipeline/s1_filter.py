@@ -6,8 +6,8 @@ from dataclasses import dataclass
 
 from s1rag.config import Settings
 from s1rag.llm.cache import decide_cached
-from s1rag.llm.client import YES_PROBABILITY, Decision
-from s1rag.pipeline.context import build_context
+from s1rag.llm.client import YES_PROBABILITY, Decision, Usage
+from s1rag.pipeline.generate import build_context
 from s1rag.pipeline.rerank import RerankedChunk
 from s1rag.prompts import load_decision_prompt
 from s1rag.schemas import RelevanceVerdict
@@ -33,13 +33,7 @@ class Filtering:
     """S1's verdict on each reranked chunk, in rank order, and what the call cost."""
 
     chunks: tuple[FilteredChunk, ...]
-    model: str
-    input_tokens: int
-    output_tokens: int
-    cost_usd: float
-    latency_s: float
-    # True when the verdicts were replayed from the cache.
-    cached: bool
+    usage: Usage
 
     @property
     def kept(self) -> list[RerankedChunk]:
@@ -53,7 +47,7 @@ class Filtering:
 def request_filter(settings: Settings, question: str, reranked: list[RerankedChunk]) -> Filtering:
     """Ask S1 about every chunk in one call: the numbered passages, and one yes/no question per passage."""
     if not reranked:
-        return Filtering((), settings.models.s1.model, 0, 0, 0.0, 0.0, cached=False)
+        return Filtering((), Usage(model=settings.models.s1.model))
     prompt = load_decision_prompt(PROMPT_VERSION)
     (template,) = prompt.questions
     questions = [template.question(number=str(number)) for number in range(1, len(reranked) + 1)]
@@ -71,12 +65,7 @@ def read_filtering(reranked: list[RerankedChunk], probabilities: list[float], de
             FilteredChunk(ranked, relevance_verdict(probability), keep)
             for ranked, probability, keep in zip(reranked, probabilities, kept, strict=True)
         ),
-        model=decision.model,
-        input_tokens=decision.input_tokens,
-        output_tokens=decision.output_tokens,
-        cost_usd=decision.cost_usd,
-        latency_s=decision.latency_s,
-        cached=decision.cached,
+        usage=decision.usage,
     )
 
 

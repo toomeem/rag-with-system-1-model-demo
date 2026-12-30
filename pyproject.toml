@@ -13,15 +13,11 @@ dependencies = [
     "pydantic",
     "pydantic-settings",
     "qdrant-client",
-    "sqlmodel",
     "httpx",
     "tiktoken",
     "trafilatura",
     "typer",
     "rich",
-    "pandas",
-    "plotly",
-    "jinja2",
     "pyyaml",
 ]
 

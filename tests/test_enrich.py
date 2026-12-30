@@ -11,7 +11,7 @@ from s1rag.ingest.enrich import (
     page_title,
     request_enriched_chunks,
 )
-from s1rag.llm.client import MAX_DECISION_QUESTIONS, Choice, Decision, DecisionAnswers
+from s1rag.llm.client import Choice, Decision, DecisionAnswers, MAX_DECISION_QUESTIONS, Usage
 from tests.support import settings_with_fake_keys
 
 URL = "https://gta.wiki/w/Sultan_RS"
@@ -56,7 +56,7 @@ class RequestTests(unittest.TestCase):
                 "game_2": Choice(choice="none", probabilities={"none": 0.6, "gta_vi": 0.4}),
             }
         )
-        decision = Decision(answers, "nace-ai/drex-max", 300, 0, 0.00002, 0.3)
+        decision = Decision(answers=answers, usage=Usage(model="nace-ai/drex-max", input_tokens=300, output_tokens=0, cost_usd=0.00002, latency_s=0.3))
         with patch.object(enrich, "decide_cached", return_value=decision) as decide:
             enriched, decisions = request_enriched_chunks(settings_with_fake_keys(), chunks)
         _settings, _spec, prompt, fields, questions = decide.call_args.args

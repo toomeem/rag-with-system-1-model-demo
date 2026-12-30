@@ -17,7 +17,6 @@ crawl:
   sources:
     - name: gta_wiki
       seeds: [ "https://gta.wiki/" ]
-      include: [ "Pages linked from the wiki seed" ]
       role: primary
     - name: older_games
       seeds: [ "https://gta.wiki/w/Grand_Theft_Auto:_Vice_City" ]
@@ -26,6 +25,7 @@ crawl:
       url_contains: [ "Vice_City" ]
   exclude_patterns:
     - "/leaks"
+    - "/leaked"
     - "/rumors"
     - "/beta"
     - "?action="
@@ -45,12 +45,5 @@ store:
   qdrant_path: s1rag/store/qdrant-server/storage
   llm_cache_path: s1rag/data/llm_cache.sqlite
   lineage_path: s1rag/data/chunk_lineage.sqlite
-
-arms:
-  closed_book_small: { rag: false, routing: small }
-  closed_book_large: { rag: false, routing: large }
-  baseline_large: { ingest_s1: false, filter: false, routing: large }
-  small_s1: { ingest_s1: true, filter: true, routing: small }
-  all_s1: { ingest_s1: true, filter: true, routing: s1 }
 
 runs: { repeats: 3, questions: s1rag/data/questions.jsonl }

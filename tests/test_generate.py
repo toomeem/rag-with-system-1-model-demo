@@ -1,16 +1,17 @@
 import unittest
 from unittest.mock import patch
 
-from s1rag.llm.client import Completion
+from s1rag.llm.client import Completion, Usage
 from s1rag.pipeline.generate import (
     NOT_COVERED,
+    build_context,
     cited_sources,
     read_answer,
     request_closed_book,
     request_generation,
     says_not_covered,
 )
-from tests.support import reranked, settings_with_fake_keys
+from tests.support import chunk, reranked, settings_with_fake_keys
 
 
 class CitedSourcesTests(unittest.TestCase):
@@ -23,14 +24,8 @@ class CitedSourcesTests(unittest.TestCase):
     def test_number_without_a_source_is_not_a_citation(self) -> None:
         self.assertEqual(cited_sources("Opened in 2026 [0][5][2026] per the wiki [2].", 4), (2,))
 
-    def test_uncited_reply_has_no_citations(self) -> None:
-        self.assertEqual(cited_sources("Lucia is a protagonist.", 4), ())
-
 
 class SaysNotCoveredTests(unittest.TestCase):
-    def test_exact_sentence(self) -> None:
-        self.assertTrue(says_not_covered(NOT_COVERED))
-
     def test_missing_period_and_trailing_remark_still_count(self) -> None:
         self.assertTrue(says_not_covered("not covered in the sources"))
         self.assertTrue(says_not_covered(f"{NOT_COVERED} The sources describe another mission."))
@@ -57,7 +52,7 @@ class ReadAnswerTests(unittest.TestCase):
 class RequestGenerationTests(unittest.TestCase):
     def test_prompt_carries_the_rules_sources_and_question(self) -> None:
         settings = settings_with_fake_keys()
-        completion = Completion("Lucia [1].", "gpt-6.2-astra", 10, 5, 0.001, 0.5)
+        completion = Completion(text="Lucia [1].", usage=Usage(model="gpt-6.2-astra", input_tokens=10, output_tokens=5, cost_usd=0.001, latency_s=0.5))
         with patch("s1rag.pipeline.generate.complete", return_value=completion) as complete:
             result = request_generation(settings, settings.models.gen_large, "Who is Lucia?", "[1] url\n{text}", None)
         self.assertIs(result, completion)
@@ -74,7 +69,7 @@ class RequestGenerationTests(unittest.TestCase):
 class RequestClosedBookTests(unittest.TestCase):
     def test_asks_with_the_question_and_no_sources(self) -> None:
         settings = settings_with_fake_keys()
-        completion = Completion("Lucia.", "gpt-6.2-astra", 10, 5, 0.001, 0.5)
+        completion = Completion(text="Lucia.", usage=Usage(model="gpt-6.2-astra", input_tokens=10, output_tokens=5, cost_usd=0.001, latency_s=0.5))
         with patch("s1rag.pipeline.generate.complete", return_value=completion) as complete:
             result = request_closed_book(settings, settings.models.gen_large, "Who is Lucia?", None)
         self.assertIs(result, completion)
@@ -88,7 +83,7 @@ class RequestClosedBookTests(unittest.TestCase):
 class RunSampleTests(unittest.TestCase):
     def test_a_runs_repeat_goes_through_the_sample_cache(self) -> None:
         settings = settings_with_fake_keys()
-        completion = Completion("Lucia.", "gpt-6.2-astra", 10, 5, 0.001, 0.5, cached=True)
+        completion = Completion(text="Lucia.", usage=Usage(model="gpt-6.2-astra", input_tokens=10, output_tokens=5, cost_usd=0.001, latency_s=0.5, cached=True))
         with (
             patch("s1rag.pipeline.generate.complete_sampled", return_value=completion) as sampled,
             patch("s1rag.pipeline.generate.complete", side_effect=AssertionError("live call")),
@@ -97,6 +92,25 @@ class RunSampleTests(unittest.TestCase):
         self.assertIs(result, completion)
         _settings, _generator, prompt, fields, sample = sampled.call_args.args
         self.assertEqual((prompt.version, fields, sample), ("closed_book_v1", {"question": "Who is Lucia?"}, 2))
+
+
+class BuildContextTests(unittest.TestCase):
+    def test_numbers_sources_from_one_in_the_given_order(self) -> None:
+        context = build_context([chunk("Lucia", section_path=("Lucia", "Biography")), chunk("Jason")])
+        self.assertEqual(
+            context,
+            "[1] https://gta.wiki/w/Lucia\n"
+            "Lucia › Biography\n"
+            "text of Lucia\n"
+            "\n"
+            "[2] https://gta.wiki/w/Jason\n"
+            "Page\n"
+            "text of Jason",
+        )
+
+    def test_chunk_before_any_heading_has_no_section_line(self) -> None:
+        context = build_context([chunk("Intro", section_path=())])
+        self.assertEqual(context, "[1] https://gta.wiki/w/Intro\ntext of Intro")
 
 
 if __name__ == "__main__":

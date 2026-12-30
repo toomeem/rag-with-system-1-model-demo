@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 from urllib.parse import quote
 
 import tiktoken
+from pydantic import TypeAdapter
 
 from s1rag.schemas import QcFlag
 
@@ -41,6 +42,19 @@ class Chunk:
     def indexed_text(self) -> str:
         """What both vectors are made from."""
         return indexed_text(self.header, self.text)
+
+
+# Converts a chunk to and from what the index and chunk_lineage store.
+STORED_CHUNK = TypeAdapter(Chunk)
+
+
+def chunk_payload(chunk: Chunk) -> dict[str, object]:
+    """The chunk's Qdrant payload: every field but the id, which is the point's id."""
+    return STORED_CHUNK.dump_python(chunk, mode="json", exclude={"id"})
+
+
+def chunk_from_payload(point_id: object, payload: dict[str, object] | None) -> Chunk:
+    return STORED_CHUNK.validate_python({**(payload or {}), "id": str(point_id)})
 
 
 def indexed_text(header: str | None, text: str) -> str:

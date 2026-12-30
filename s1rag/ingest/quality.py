@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Mapping, Set
+from collections.abc import Iterable, Mapping, Set
 from dataclasses import replace
 from typing import get_args
 
@@ -61,6 +61,10 @@ _BLANK_RUN = re.compile(r"\n[ \t]*(?:\n[ \t]*)+\n")
 Bands = dict[tuple[int, int], list[int]]
 
 
+def collapse_blank_lines(lines: Iterable[str]) -> str:
+    return _BLANK_RUN.sub("\n\n", "\n".join(lines)).strip()
+
+
 def without_banner_lines(chunks: list[Chunk]) -> list[Chunk]:
     """One page's chunks without their lines of site chrome, relinked. A chunk that was only chrome is left out.
 
@@ -68,9 +72,9 @@ def without_banner_lines(chunks: list[Chunk]) -> list[Chunk]:
     """
     kept: list[Chunk] = []
     for chunk in chunks:
-        text = _BLANK_RUN.sub("\n\n", "\n".join(line for line in chunk.text.splitlines() if not is_banner_line(line)))
-        if text.strip():
-            kept.append(replace(chunk, text=text.strip()))
+        text = collapse_blank_lines(line for line in chunk.text.splitlines() if not is_banner_line(line))
+        if text:
+            kept.append(replace(chunk, text=text))
     return link_neighbors(kept)
 
 

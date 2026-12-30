@@ -1,35 +1,37 @@
-"""answer(question, routed) -> Answer + Trace for one pipeline configuration."""
+"""request_answer(question, arm) -> Answer + Trace for one pipeline configuration."""
 
 from __future__ import annotations
 
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, closing, contextmanager
 from dataclasses import dataclass
 from typing import assert_never
 
+import httpx
 from openai import OpenAI
 from qdrant_client import QdrantClient
 
 from s1rag.config import ArmSettings, ModelSpec, Settings
-from s1rag.ingest.index import read_ingest_s1
+from s1rag.ingest.collection import read_ingest_s1
 from s1rag.ingest.qdrant_server import open_qdrant
+from s1rag.ingest.chunk import Chunk
 from s1rag.llm.cache import embed_query_cached
 from s1rag.llm.client import Completion
 from s1rag.llm.embed import open_embedding_client
 from s1rag.pipeline import route, s1_filter
-from s1rag.pipeline.context import build_context
 from s1rag.pipeline.generate import (
     CLOSED_BOOK_PROMPT_VERSION,
     NOT_COVERED,
     PROMPT_VERSION,
     Answer,
+    build_context,
     read_answer,
     request_closed_book,
     request_generation,
 )
 from s1rag.pipeline.rerank import RerankedChunk, request_rerank
-from s1rag.pipeline.retrieve import RetrievedChunk, retrieve_chunks
-from s1rag.pipeline.route import AssignedRoute, FixedRoute, RoutedArm, Routing, S1Route, generator_for, request_route
+from s1rag.pipeline.retrieve import retrieve_chunks
+from s1rag.pipeline.route import generator_for, request_route
 from s1rag.pipeline.s1_filter import Filtering, request_filter
 from s1rag.pipeline.trace import (
     ContextStep,
@@ -53,60 +55,69 @@ from s1rag.schemas import Generator
 class QueryClients:
     qdrant: QdrantClient
     embedder: OpenAI
+    reranker: httpx.Client | None = None
 
 
 @contextmanager
 def open_query_clients(settings: Settings) -> Iterator[QueryClients]:
-    qdrant = open_qdrant(settings)
-    try:
-        yield QueryClients(qdrant=qdrant, embedder=open_embedding_client(settings))
-    finally:
-        qdrant.close()
+    with ExitStack() as stack:
+        qdrant = stack.enter_context(closing(open_qdrant(settings)))
+        embedder = stack.enter_context(closing(open_embedding_client(settings)))
+        reranker = stack.enter_context(httpx.Client())
+        yield QueryClients(qdrant=qdrant, embedder=embedder, reranker=reranker)
 
 
-def answer(
+def request_answer(
         question: str,
-        routed: RoutedArm,
+        arm: ArmSettings,
         settings: Settings,
         clients: QueryClients | None,
+        assigned: Generator | None = None,
 ) -> tuple[Answer, Trace]:
     """Run one live question through the arm's pipeline. Only the generator is called afresh every time.
 
-    Build routed with config_arm, or with assigned_arm for a random or oracle arm.
+    assigned is the generator the runner picked, for a random or oracle arm only.
     clients may be None only for a closed-book arm, which reads no index.
     """
-    generator, route_steps = request_route_steps(question, settings, routed.routing)
-    return answer_with_route(question, routed, settings, clients, generator, route_steps, sample=None)
+    generator, route_steps = request_route_steps(question, settings, arm, assigned)
+    return request_answer_with_route(question, arm, settings, clients, generator, route_steps, sample=None)
 
 
-def request_route_steps(question: str, settings: Settings, routing: Routing) -> tuple[Generator, list[TraceStep]]:
+def request_route_steps(
+        question: str,
+        settings: Settings,
+        arm: ArmSettings,
+        assigned: Generator | None,
+) -> tuple[Generator, list[TraceStep]]:
     """The generator, and a route step when the arm does not always use the same one. S1 routing calls S1."""
-    match routing:
-        case FixedRoute(generator):
-            return generator, []
-        case AssignedRoute(generator, by):
-            return generator, [AssignedRouteStep(routing=by, generator=generator, latency_s=0.0)]
-        case S1Route():
+    # Results are filed under the arm's name, so a route its config does not name must never run.
+    if (assigned is not None) != (arm.routing in ("random", "oracle")):
+        raise ValueError(f"arm {arm.name} routes by {arm.routing}, so it cannot run with assigned={assigned}")
+    match arm.routing:
+        case "small" | "large":
+            return arm.routing, []
+        case "s1":
             step = _s1_route_step(question, settings)
             return step.generator, [step]
+        case "random" | "oracle":
+            return assigned, [AssignedRouteStep(routing=arm.routing, generator=assigned, latency_s=0.0)]
         case _:
-            assert_never(routing)
+            assert_never(arm.routing)
 
 
-def answer_with_route(
+def request_answer_with_route(
         question: str,
-        routed: RoutedArm,
+        arm: ArmSettings,
         settings: Settings,
         clients: QueryClients | None,
         generator_name: Generator,
         route_steps: list[TraceStep],
         sample: int | None,
 ) -> tuple[Answer, Trace]:
-    """answer, for a route already taken by request_route_steps. Calls the paid APIs.
+    """request_answer, for a route already taken by request_route_steps. Calls the paid APIs.
 
     sample is the run's repeat number, which caches the generator's reply; None asks the generator afresh.
     """
-    arm = routed.arm
     generator = {"small": settings.models.gen_small, "large": settings.models.gen_large}[generator_name]
     if arm.rag is False:
         result, generate_step = _closed_book_step(question, settings, generator, sample)
@@ -116,19 +127,19 @@ def answer_with_route(
     else:
         result, rag_steps = _answer_from_index(question, arm, settings, clients, generator, sample)
         steps, ingest_s1 = [*route_steps, *rag_steps], read_ingest_s1(clients.qdrant)
-    return result, Trace(question=question, arm=routed.name, ingest_s1=ingest_s1, steps=steps)
+    return result, Trace(question=question, arm=arm.name, ingest_s1=ingest_s1, steps=steps)
 
 
 def _answer_from_index(
-    question: str,
-    arm: ArmSettings,
-    settings: Settings,
-    clients: QueryClients,
-    generator: ModelSpec,
-    sample: int | None,
+        question: str,
+        arm: ArmSettings,
+        settings: Settings,
+        clients: QueryClients,
+        generator: ModelSpec,
+        sample: int | None,
 ) -> tuple[Answer, list[TraceStep]]:
     candidates, retrieve_step = _retrieve_step(question, settings, clients)
-    sources, rerank_step = _rerank_step(question, settings, candidates)
+    sources, rerank_step = _rerank_step(question, settings, candidates, clients.reranker)
     steps: list[TraceStep] = [retrieve_step, rerank_step]
     if arm.filter:
         filtering, filter_step = _filter_step(question, settings, sources)
@@ -148,53 +159,40 @@ def _s1_route_step(question: str, settings: Settings) -> S1RouteStep:
         generator=generator_for(route_decision),
         decision=route_decision,
         prompt_version=route.PROMPT_VERSION,
-        cached=call.cached,
-        model=call.model,
-        input_tokens=call.input_tokens,
-        output_tokens=call.output_tokens,
-        cost_usd=call.cost_usd,
-        latency_s=call.latency_s,
+        **call.usage.model_dump(),
     )
 
 
 def _retrieve_step(
-    question: str,
-    settings: Settings,
-    clients: QueryClients,
-) -> tuple[list[RetrievedChunk], RetrieveStep]:
+        question: str,
+        settings: Settings,
+        clients: QueryClients,
+) -> tuple[list[Chunk], RetrieveStep]:
     embedding = embed_query_cached(settings, clients.embedder, question)
-    candidates, search_s = timed(lambda: retrieve_chunks(clients.qdrant, settings, question, embedding.vector))
-    usage = embedding.usage
+    scored, search_s = timed(lambda: retrieve_chunks(clients.qdrant, settings, question, embedding.vector))
     step = RetrieveStep(
-        model=usage.model,
         dense_k=settings.retrieval.dense_k,
         sparse_k=settings.retrieval.sparse_k,
-        chunks=[RetrievedRecord(id=chunk.id, url=chunk.url, score=chunk.score) for chunk in candidates],
-        cached=embedding.cached,
-        input_tokens=usage.tokens,
-        cost_usd=usage.cost_usd,
+        chunks=[RetrievedRecord(id=chunk.id, url=chunk.url, score=score) for chunk, score in scored],
         # The embedding's latency is the first call's, so a cached embedding does not make the step look faster.
-        latency_s=embedding.latency_s + search_s,
+        **{**embedding.usage.model_dump(), "latency_s": embedding.usage.latency_s + search_s},
     )
-    return candidates, step
+    return [chunk for chunk, _score in scored], step
 
 
 def _rerank_step(
-    question: str,
-    settings: Settings,
-    candidates: list[RetrievedChunk],
+        question: str,
+        settings: Settings,
+        candidates: list[Chunk],
+        reranker: httpx.Client | None,
 ) -> tuple[list[RerankedChunk], RerankStep]:
-    reranking = request_rerank(settings, question, candidates)
+    reranking = request_rerank(settings, question, candidates, client=reranker)
     step = RerankStep(
-        model=reranking.model,
         candidate_ids=[chunk.id for chunk in candidates],
         keep=settings.reranker.keep,
         chunks=[_source_record(ranked) for ranked in reranking.chunks],
-        cached=reranking.cached,
-        input_tokens=reranking.tokens,
-        cost_usd=reranking.cost_usd,
         # From the call, not a wall clock, so a cached reranking reports the latency it first took.
-        latency_s=reranking.latency_s,
+        **reranking.usage.model_dump(),
     )
     return reranking.chunks, step
 
@@ -211,13 +209,12 @@ def _source_record(ranked: RerankedChunk) -> SourceRecord:
 
 
 def _filter_step(
-    question: str,
-    settings: Settings,
-    reranked: list[RerankedChunk],
+        question: str,
+        settings: Settings,
+        reranked: list[RerankedChunk],
 ) -> tuple[Filtering, FilterStep]:
     filtering = request_filter(settings, question, reranked)
     step = FilterStep(
-        model=filtering.model,
         prompt_version=s1_filter.PROMPT_VERSION,
         covered=filtering.covered,
         chunks=[
@@ -229,12 +226,8 @@ def _filter_step(
             )
             for chunk in filtering.chunks
         ],
-        cached=filtering.cached,
-        input_tokens=filtering.input_tokens,
-        output_tokens=filtering.output_tokens,
-        cost_usd=filtering.cost_usd,
         # From the call, not a wall clock, so cached verdicts report the latency they first took.
-        latency_s=filtering.latency_s,
+        **filtering.usage.model_dump(),
     )
     return filtering, step
 
@@ -247,12 +240,12 @@ def _context_step(sources: list[RerankedChunk]) -> tuple[str, ContextStep]:
 
 
 def _generate_step(
-    question: str,
-    settings: Settings,
-    generator: ModelSpec,
-    context: str,
-    sources: list[RerankedChunk],
-    sample: int | None,
+        question: str,
+        settings: Settings,
+        generator: ModelSpec,
+        context: str,
+        sources: list[RerankedChunk],
+        sample: int | None,
 ) -> tuple[Answer, GenerateStep]:
     completion = request_generation(settings, generator, question, context, sample)
     result = read_answer(completion.text, sources)
@@ -273,14 +266,9 @@ def _closed_book_step(
 
 def _generation_record(prompt_version: str, result: Answer, completion: Completion) -> GenerateStep:
     return GenerateStep(
-        model=completion.model,
         prompt_version=prompt_version,
         answer=result.text,
         citations=list(result.citations),
         not_covered=result.not_covered,
-        cached=completion.cached,
-        input_tokens=completion.input_tokens,
-        output_tokens=completion.output_tokens,
-        cost_usd=completion.cost_usd,
-        latency_s=completion.latency_s,
+        **completion.usage.model_dump(),
     )

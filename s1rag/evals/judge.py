@@ -7,10 +7,10 @@ from concurrent.futures import ThreadPoolExecutor
 from pydantic import BaseModel
 
 from s1rag.config import Settings
+from s1rag.ingest.chunk import Chunk
 from s1rag.llm.cache import complete_structured_cached
 from s1rag.llm.client import Completion
-from s1rag.pipeline.context import passage
-from s1rag.pipeline.retrieve import RetrievedChunk
+from s1rag.pipeline.generate import passage
 from s1rag.prompts import load_prompt
 from s1rag.schemas import JudgeChunkVerdict, JudgeVerdict, Question
 
@@ -45,40 +45,38 @@ def request_judgment(
         settings: Settings,
         question: Question,
         answer_text: str,
-        context_chunks: list[RetrievedChunk],
+        context_chunks: list[Chunk],
 ) -> Judgment:
     """Grade the answer and every context chunk. Calls are cached, so a repeated chunk or answer is free."""
     # The verdicts do not depend on each other, so a run waits for the slowest call rather than the answer's plus it.
+    fields = {"question": question.question, "reference_answer": question.reference_answer, "answer": answer_text}
     with ThreadPoolExecutor(max_workers=1) as pool:
-        answer_call = pool.submit(request_answer_verdict, settings, question, answer_text)
+        answer_call = pool.submit(
+            complete_structured_cached, settings, settings.models.judge, load_prompt(ANSWER_PROMPT_VERSION), fields,
+            JudgeVerdict,
+        )
         chunk_replies = request_chunk_verdicts(settings, question.question, context_chunks)
         verdict, completion = answer_call.result()
     return Judgment(
-        model=completion.model,
+        model=completion.usage.model,
         verdict=verdict,
         chunks=[
             ChunkJudgment(id=chunk.id, relevant=reply.relevant, reason=reply.reason)
             for chunk, (reply, _completion) in zip(context_chunks, chunk_replies, strict=True)
         ],
-        cost_usd=completion.cost_usd + sum(chunk_completion.cost_usd for _reply, chunk_completion in chunk_replies),
+        cost_usd=completion.usage.cost_usd + sum(chunk.usage.cost_usd for _reply, chunk in chunk_replies),
     )
-
-
-def request_answer_verdict(settings: Settings, question: Question, answer_text: str) -> tuple[JudgeVerdict, Completion]:
-    fields = {"question": question.question, "reference_answer": question.reference_answer, "answer": answer_text}
-    prompt = load_prompt(ANSWER_PROMPT_VERSION)
-    return complete_structured_cached(settings, settings.models.judge, prompt, fields, JudgeVerdict)
 
 
 def request_chunk_verdicts(
         settings: Settings,
         question_text: str,
-        chunks: list[RetrievedChunk],
+        chunks: list[Chunk],
 ) -> list[tuple[JudgeChunkVerdict, Completion]]:
     """One judge call per chunk, so a chunk two arms both retrieved is judged once and cached."""
     prompt = load_prompt(CHUNK_PROMPT_VERSION)
 
-    def request_verdict(chunk: RetrievedChunk) -> tuple[JudgeChunkVerdict, Completion]:
+    def request_verdict(chunk: Chunk) -> tuple[JudgeChunkVerdict, Completion]:
         fields = {"question": question_text, "passage": passage(chunk)}
         return complete_structured_cached(settings, settings.models.judge, prompt, fields, JudgeChunkVerdict)
 

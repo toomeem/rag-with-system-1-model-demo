@@ -11,10 +11,9 @@ from rich.text import Text
 
 from s1rag.config import Settings
 from s1rag.pipeline.generate import Answer
-from s1rag.pipeline.route import config_arm
-from s1rag.pipeline.run import QueryClients, answer
+from s1rag.pipeline.run import QueryClients, request_answer
 from s1rag.pipeline.s1_filter import MIN_KEPT
-from s1rag.pipeline.trace import AssignedRouteStep, FilterStep, GenerateStep, S1RouteStep, Trace, VerdictRecord
+from s1rag.pipeline.trace import AssignedRouteStep, FilterStep, GenerateStep, S1RouteStep, Trace
 
 # Title and arm of each panel, left to right.
 PANELS = (("Closed book", "closed_book_large"), ("Baseline", "baseline_large"), ("All S1", "all_s1"))
@@ -33,7 +32,7 @@ def request_comparison(question: str, settings: Settings, clients: QueryClients)
 
     def request_panel(panel: tuple[str, str]) -> Panel:
         title, arm = panel
-        result, trace = answer(question, config_arm(settings, arm), settings, clients)
+        result, trace = request_answer(question, settings.arms[arm], settings, clients)
         return Panel(title, arm, result, trace)
 
     # The audience waits for the slowest arm, not for all three in turn.
@@ -42,8 +41,10 @@ def request_comparison(question: str, settings: Settings, clients: QueryClients)
 
 
 def comparison_table(question: str, panels: list[Panel]) -> Table:
+    builds = {panel.trace.ingest_s1 for panel in panels} - {None}
+    note = "Index build ingest_s1=" + ", ".join(str(build) for build in sorted(builds))
     # Text, not str: rich would read an answer's [2] as markup.
-    table = Table(title=Text(question), caption=Text(_build_note(panels)), expand=True)
+    table = Table(title=Text(question), caption=Text(note), expand=True)
     for panel in panels:
         table.add_column(Text(f"{panel.title} ({panel.arm})"), ratio=1, overflow="fold")
     table.add_row(*(Text(panel_text(panel)) for panel in panels))
@@ -60,11 +61,6 @@ def panel_text(panel: Panel) -> str:
         _cost_line(trace),
     ]
     return "\n\n".join(part for part in parts if part)
-
-
-def _build_note(panels: list[Panel]) -> str:
-    builds = {panel.trace.ingest_s1 for panel in panels} - {None}
-    return "Index build ingest_s1=" + ", ".join(str(build) for build in sorted(builds))
 
 
 def _route_line(trace: Trace) -> str:
@@ -88,36 +84,31 @@ def _chunk_lines(result: Answer, filter_step: FilterStep | None) -> str:
         lines = [_source_line(number, ranked.chunk.url, result) for number, ranked in enumerate(result.sources, 1)]
         return "\n".join(["Sources (* cited):", *lines])
     if not filter_step.covered:
-        return _not_covered_lines(filter_step.chunks)
+        verdicts = filter_step.chunks
+        relevant = sum(verdict.relevant for verdict in verdicts)
+        lines = [f"S1 found {relevant} of {len(verdicts)} chunks relevant:"]
+        for verdict in verdicts:
+            label = "relevant" if verdict.relevant else "not relevant"
+            lines.append(f"       {_short_url(verdict.url)}: {label}, p={verdict.probability:.2f}")
+        return "\n".join(lines)
     kept = [verdict for verdict in filter_step.chunks if verdict.kept]
     dropped = [verdict for verdict in filter_step.chunks if not verdict.kept]
     lines = [f"S1 kept {len(kept)} of {len(filter_step.chunks)} chunks (* cited):"]
     for number, verdict in enumerate(kept, 1):
-        lines.append(f"{_source_line(number, verdict.url, result)}: {_kept_label(verdict)}")
+        suffix = (
+            f"p={verdict.probability:.2f}"
+            if verdict.relevant
+            else f"p={verdict.probability:.2f}, not relevant, kept so the generator has {MIN_KEPT} chunks"
+        )
+        lines.append(f"{_source_line(number, verdict.url, result)}: {suffix}")
     if dropped:
         lines.append(f"S1 dropped {len(dropped)}:")
     lines += [f"       {_short_url(verdict.url)}: p={verdict.probability:.2f}" for verdict in dropped]
     return "\n".join(lines)
 
 
-def _not_covered_lines(verdicts: list[VerdictRecord]) -> str:
-    """No generator ran, so nothing was kept for it. Show what S1 thought of each chunk."""
-    relevant = sum(verdict.relevant for verdict in verdicts)
-    lines = [f"S1 found {relevant} of {len(verdicts)} chunks relevant:"]
-    for verdict in verdicts:
-        label = "relevant" if verdict.relevant else "not relevant"
-        lines.append(f"       {_short_url(verdict.url)}: {label}, p={verdict.probability:.2f}")
-    return "\n".join(lines)
-
-
 def _source_line(number: int, url: str, result: Answer) -> str:
     return f"{'*' if number in result.citations else ' '} {f'[{number}]':>4} {_short_url(url)}"
-
-
-def _kept_label(verdict: VerdictRecord) -> str:
-    if verdict.relevant:
-        return f"p={verdict.probability:.2f}"
-    return f"p={verdict.probability:.2f}, not relevant, kept so the generator has {MIN_KEPT} chunks"
 
 
 def _short_url(url: str) -> str:
@@ -129,7 +120,9 @@ def _short_url(url: str) -> str:
 
 def _cost_line(trace: Trace) -> str:
     total = f"${trace.cost_usd:.4f} in {trace.latency_s:.1f}s"
-    replayed = _cached_s1_calls(trace)
+    replayed = sum(
+        1 for step in (trace.step(S1RouteStep), trace.step(FilterStep)) if step is not None and step.cached
+    )
     if replayed:
         # The audience should know the numbers are the first run's, not what this run just spent.
         total += f" (includes {replayed} cached S1 calls at their first-run cost and latency)"
@@ -137,10 +130,3 @@ def _cost_line(trace: Trace) -> str:
     if generate_step is None:
         return f"{total}. No generator call: S1 found too little to answer from."
     return f"{total}. {generate_step.model} read {generate_step.input_tokens} tokens."
-
-
-def _cached_s1_calls(trace: Trace) -> int:
-    route_step, filter_step = trace.step(S1RouteStep), trace.step(FilterStep)
-    routed = int(route_step is not None and route_step.cached)
-    filtered = int(filter_step is not None and filter_step.cached)
-    return routed + filtered

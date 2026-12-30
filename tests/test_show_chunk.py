@@ -1,7 +1,7 @@
 import unittest
-from types import SimpleNamespace
+from dataclasses import replace
 
-from s1rag.demo.show_chunk import StoredChunk, chunk_view, helped_questions, page_listing, read_stored_chunks
+from s1rag.demo.show_chunk import chunk_view, helped_questions, page_listing
 from s1rag.evals.judge import ChunkJudgment, Judgment
 from s1rag.experiments.runner import RunRecord
 from s1rag.ingest.chunk import Chunk
@@ -42,8 +42,9 @@ def _record(question_id: str, ingest_s1: bool, chunks: dict[str, bool]) -> RunRe
 
 class ChunkViewTests(unittest.TestCase):
     def test_shows_s1s_answers_the_numbered_text_before_and_the_stored_text_after(self) -> None:
-        after = [StoredChunk("c-1", "GTA VI › Sultan RS › Design", "## Design\n\nThe Sultan RS is a sports car.")]
-        view = chunk_view(_repair(), after, [_question("q-1")])
+        repair = _repair()
+        after = replace(repair.chunk, header="GTA VI › Sultan RS › Design", text="## Design\n\nThe Sultan RS is a sports car.")
+        view = chunk_view(repair, {"c-1": after}, [_question("q-1")])
         self.assertEqual(
             view.split("\n\n"),
             [
@@ -60,7 +61,7 @@ class ChunkViewTests(unittest.TestCase):
         )
 
     def test_a_refused_verdict_says_why_and_a_dropped_chunk_has_no_after(self) -> None:
-        refused = chunk_view(_repair("ok", "clean would keep 70% of the tokens, under 85%"), [], [])
+        refused = chunk_view(_repair("ok", "clean would keep 70% of the tokens, under 85%"), {}, [])
         self.assertIn("Done: ok. Not clean: clean would keep 70% of the tokens, under 85%.", refused)
         self.assertIn("After: not in the index.", refused)
         self.assertTrue(refused.endswith("No saved run on a repaired index used this chunk to answer a golden question."))
@@ -85,18 +86,6 @@ class HelpedQuestionsTests(unittest.TestCase):
         ]
         questions = [_question(record.question_id) for record in records[1:]]
         self.assertEqual([question.id for question in helped_questions(("c-1", "c-2"), records, questions)], ["relevant"])
-
-
-class ReadStoredChunksTests(unittest.TestCase):
-    def test_reads_header_and_text_in_the_order_asked_and_skips_a_missing_id(self) -> None:
-        payloads = {"b": {"text": "text b", "header": "GTA VI › b"}, "a": {"text": "text a"}}
-
-        class _Qdrant:
-            def retrieve(self, collection_name, ids, with_payload, with_vectors):
-                return [SimpleNamespace(id=point_id, payload=payloads[point_id]) for point_id in ids if point_id in payloads]
-
-        chunks = read_stored_chunks(_Qdrant(), ("a", "gone", "b"))
-        self.assertEqual(chunks, [StoredChunk("a", None, "text a"), StoredChunk("b", "GTA VI › b", "text b")])
 
 
 if __name__ == "__main__":

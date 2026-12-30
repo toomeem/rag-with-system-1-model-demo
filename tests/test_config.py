@@ -31,6 +31,10 @@ class ArmNameTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "arm closed_book_small is named closed_book_large"):
             Settings(openai_api_key="openai-test-key", arms=misnamed)
 
+    def test_a_study_naming_an_unknown_arm_is_rejected(self) -> None:
+        with self.assertRaisesRegex(ValueError, "not defined: no_such_arm"):
+            Settings(openai_api_key="openai-test-key", studies={"s": ["all_s1", "no_such_arm"]})
+
 
 if __name__ == "__main__":
     unittest.main()

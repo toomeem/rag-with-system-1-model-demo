@@ -11,7 +11,7 @@ from urllib.parse import unquote, urlsplit
 from s1rag.config import Settings
 from s1rag.ingest.chunk import SECTION_SEPARATOR, Chunk, token_count
 from s1rag.llm.cache import decide_cached
-from s1rag.llm.client import MAX_DECISION_QUESTIONS, Decision, DecisionAnswers
+from s1rag.llm.client import MAX_DECISION_QUESTIONS, Decision
 from s1rag.prompts import load_decision_prompt
 from s1rag.schemas import Game, GameLabel
 
@@ -57,7 +57,10 @@ def request_game_labels(settings: Settings, chunks: list[Chunk]) -> tuple[list[G
         questions = [template.question(number=str(number)) for number in range(1, len(batch) + 1)]
         fields = {"url": page_url(batch[0].url), "passages": numbered_passages(batch)}
         decision = decide_cached(settings, settings.models.s1, prompt, fields, questions)
-        labels += read_game_labels(decision.answers, len(batch))
+        picks = (decision.answers.choices[f"game_{number}"] for number in range(1, len(batch) + 1))
+        labels.extend(
+            GameLabel.model_validate({"game": pick.choice, "probabilities": pick.probabilities}) for pick in picks
+        )
         decisions.append(decision)
     return labels, decisions
 
@@ -71,19 +74,14 @@ def numbered_passages(chunks: list[Chunk]) -> str:
     return "\n\n".join(f"[{number}] {passage}" for number, passage in enumerate(passages, start=1))
 
 
-def read_game_labels(answers: DecisionAnswers, count: int) -> list[GameLabel]:
-    """S1's pick for each chunk, in order. A pick outside the games fails validation."""
-    picks = (answers.choices[f"game_{number}"] for number in range(1, count + 1))
-    return [GameLabel.model_validate({"game": pick.choice, "probabilities": pick.probabilities}) for pick in picks]
-
-
 def page_url(chunk_url: str) -> str:
     return chunk_url.split("#", 1)[0]
 
 
-def page_title(chunk_url: str) -> str:
-    """The wiki's title for the page, which is the last part of its address."""
-    name = urlsplit(chunk_url).path.rsplit("/", 1)[-1]
+def page_title(chunk_url: str, *, keep_subpath: bool = False) -> str:
+    """The wiki's title for the page."""
+    path = urlsplit(chunk_url).path
+    name = path.removeprefix("/w/") if keep_subpath and path.startswith("/w/") else path.rsplit("/", 1)[-1]
     return unquote(name).replace("_", " ")
 
 
@@ -94,13 +92,10 @@ def chunk_header(game: Game, chunk: Chunk) -> str:
     return SECTION_SEPARATOR.join(part for part in (GAME_NAMES[game], *path) if part)
 
 
-def enrich_chunks(chunks: list[Chunk], labels: list[GameLabel]) -> list[Chunk]:
-    return [
-        replace(chunk, header=chunk_header(label.game, chunk)) for chunk, label in zip(chunks, labels, strict=True)
-    ]
-
-
 def request_enriched_chunks(settings: Settings, chunks: list[Chunk]) -> tuple[list[Chunk], list[Decision]]:
     """One page's chunks with their headers. Calls S1 (cached)."""
     labels, decisions = request_game_labels(settings, chunks)
-    return enrich_chunks(chunks, labels), decisions
+    enriched = [
+        replace(chunk, header=chunk_header(label.game, chunk)) for chunk, label in zip(chunks, labels, strict=True)
+    ]
+    return enriched, decisions

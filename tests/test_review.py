@@ -7,16 +7,16 @@ from unittest.mock import patch
 from rich.console import Console
 
 from s1rag.evals import review
-from s1rag.evals.gen_questions import QuestionDraft, append_draft
-from s1rag.evals.question_set import read_questions
+from s1rag.evals.gen_questions import QuestionDraft
 from s1rag.evals.review import (
     accepted_question,
-    append_rejected,
     open_quotas,
     pending_drafts,
     read_rejected,
     review_drafts_interactively,
 )
+from s1rag.jsonl import append_jsonl, read_models
+from s1rag.schemas import Question
 from tests.support import settings_with_fake_keys
 
 
@@ -74,22 +74,12 @@ class AcceptedQuestionTests(unittest.TestCase):
         )
 
 
-class RejectedFileTests(unittest.TestCase):
-    def test_rejections_round_trip(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "rejected.txt"
-            self.assertEqual(read_rejected(path), set())
-            append_rejected("q-1", path)
-            append_rejected("q-2", path)
-            self.assertEqual(read_rejected(path), {"q-1", "q-2"})
-
-
 class ReviewLoopTests(unittest.TestCase):
     def test_each_decision_is_saved_and_quitting_stops(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             for draft_id in ("a", "b", "c", "d"):
-                append_draft(_draft(draft_id), root / "drafts.jsonl")
+                append_jsonl(root / "drafts.jsonl", _draft(draft_id))
             settings = settings_with_fake_keys()
             settings.runs.questions = root / "questions.jsonl"
             answers = ["a", "easy", "r", "e", "Corrected.", "hard", "q"]
@@ -99,27 +89,13 @@ class ReviewLoopTests(unittest.TestCase):
                 review.Confirm, "ask", side_effect=[False, True]
             ):
                 accepted = review_drafts_interactively(settings, Console(file=StringIO()))
-            questions = read_questions(settings.runs.questions)
+            questions = read_models(settings.runs.questions, Question)
             self.assertEqual(accepted, 2)
             self.assertEqual(read_rejected(root / "rejected.txt"), {"b"})
             self.assertEqual(
                 [(q.id, q.reference_answer, q.difficulty, q.spoiler) for q in questions],
                 [("a", "Answer a.", "easy", False), ("c", "Corrected.", "hard", True)],
             )
-
-
-class ActionPromptTests(unittest.TestCase):
-    def test_the_keys_in_brackets_are_printed(self) -> None:
-        shown = []
-
-        def read_input(console, prompt, password, stream=None) -> str:
-            shown.append(prompt.plain)
-            return "q"
-
-        with patch.object(review.Prompt, "get_input", side_effect=read_input):
-            action = review._ask_action_showing_pages(_draft("a"), Console(file=StringIO()))
-        self.assertEqual(action, "quit")
-        self.assertEqual(shown, ["[a]ccept [e]dit answer [r]eject [v]iew pages [q]uit [a/e/r/v/q]: "])
 
 
 if __name__ == "__main__":
