@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING
 
 import openai
 
-from s1rag.llm.retry import retry_with_backoff
 
 if TYPE_CHECKING:
     from openai import OpenAI
@@ -19,7 +18,7 @@ DENSE_DIMENSIONS = 3072
 USD_PER_MILLION_TOKENS = 0.13
 # Index builds ran into the tokens-per-minute limit for minutes at a time. Waits that grow from 5 s to a minute, twelve
 # times over, rode out every one of them.
-_RETRIES = 12
+_RATE_LIMIT_RETRIES = 12
 _FIRST_WAIT_S = 5.0
 _LONGEST_WAIT_S = 60.0
 _REQUEST_TIMEOUT_S = 60.0
@@ -35,25 +34,47 @@ def open_embedding_client(settings: Settings) -> OpenAI:
     return openai.OpenAI(api_key=settings.api_key("openai"), max_retries=0, timeout=_REQUEST_TIMEOUT_S)
 
 
-def embed_texts(client: OpenAI, texts: list[str], *, model: str) -> tuple[list[list[float]], int]:
-    """Embed texts in one request, in order, and the tokens they took. Embeddings are not cached here."""
-    return retry_with_backoff(
-        lambda: _request_embeddings(client, texts, model),
-        max_retries=_RETRIES,
-        base_delay_s=_FIRST_WAIT_S,
-        max_delay_s=_LONGEST_WAIT_S,
-        should_retry=_is_retryable,
-        sleep=_announce_and_sleep,
-    )
+def embed_texts(
+        client: OpenAI, texts: list[str], *, model: str, max_retries: int
+) -> tuple[list[list[float]], int]:
+    """Embed texts in one request, in order, and the tokens they took. Embeddings are not cached here.
+
+    A rate limit is waited out up to twelve times. A dropped connection or a server error is retried max_retries times.
+    """
+    # Counted apart, as main did, so an outage does not hold a live question for the long waits a build's rate limits
+    # need, and a server error does not use up a rate limit's waits.
+    rate_limits = failures = 0
+    while True:
+        try:
+            return _request_embeddings(client, texts, model)
+        except Exception as exc:
+            if _is_rate_limited(exc) and rate_limits < _RATE_LIMIT_RETRIES:
+                _announce_and_sleep(_backoff_s(rate_limits))
+                rate_limits += 1
+            elif _is_transient(exc) and failures < max_retries:
+                _announce_and_sleep(_backoff_s(failures))
+                failures += 1
+            else:
+                raise
 
 
-def _is_retryable(exc: Exception) -> bool:
-    if isinstance(exc, openai.APIConnectionError):
-        return True
-    if not isinstance(exc, openai.APIStatusError):
-        return False
-    # An empty balance also answers 429, and no wait refills it.
-    return exc.status_code >= 500 or (exc.status_code == 429 and exc.code != "insufficient_quota")
+def _backoff_s(retries_so_far: int) -> float:
+    return min(_LONGEST_WAIT_S, _FIRST_WAIT_S * 2 ** retries_so_far)
+
+
+def _is_rate_limited(exc: Exception) -> bool:
+    return isinstance(exc, openai.APIStatusError) and exc.status_code == 429 and not _is_out_of_credits(exc)
+
+
+def _is_out_of_credits(exc: openai.APIStatusError) -> bool:
+    # An empty balance also answers 429, and no wait refills it. OpenAI names it in the code, the type or the message.
+    return "insufficient_quota" in (exc.code, exc.type) or "exceeded your current quota" in str(exc).lower()
+
+
+def _is_transient(exc: Exception) -> bool:
+    if isinstance(exc, openai.APIStatusError):
+        return exc.status_code >= 500
+    return isinstance(exc, openai.APIConnectionError)
 
 
 def _announce_and_sleep(delay_s: float) -> None:
