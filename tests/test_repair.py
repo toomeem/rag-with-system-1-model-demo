@@ -73,6 +73,8 @@ class TextRepairTests(unittest.TestCase):
         text = f"## History\n\n{EDIT}\n\nThe pier opened."
         self.assertEqual(clean_text(text, [2]), "## History\n\nThe pier opened.")
         self.assertEqual(clean_text(PASSAGE, [1, 2]).splitlines()[0], "The pier opened in 1984. It burned down twice.")
+        # Lines of only spaces stay, as they did when the index was built.
+        self.assertEqual(clean_text(f"a\n \n{EDIT}\n\nb", [2]), "a\n \n\nb")
 
     def test_split_cuts_at_the_numbered_marks(self) -> None:
         self.assertEqual(

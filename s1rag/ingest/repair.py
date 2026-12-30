@@ -18,7 +18,7 @@ from s1rag.ingest.chunk import (
     split_chunk_id,
     token_count,
 )
-from s1rag.ingest.quality import SHORT_TOKENS, collapse_blank_lines, is_prose
+from s1rag.ingest.quality import SHORT_TOKENS, is_prose
 from s1rag.llm.cache import decide_cached
 from s1rag.llm.client import MAX_DECISION_QUESTIONS, YES_PROBABILITY, Choice, Decision
 from s1rag.prompts import load_decision_prompt
@@ -40,6 +40,8 @@ _MAX_OVERLAP_CHARS = 600
 
 _SENTENCE_BREAK = re.compile(r"(?<=[.!?])[ \t]+(?=[A-Z\"“])")
 _PARAGRAPH_BREAK = re.compile(r"\n[ \t]*\n\s*")
+# Unlike quality's, this keeps lines of only spaces, so repaired chunks keep the text and vectors they were built with.
+_BLANK_RUN = re.compile(r"\n{3,}")
 _FLAG_MEANINGS: dict[QcFlag, str] = {
     "short": "it is very short",
     "mid_sentence": "it starts or stops partway through a sentence",
@@ -219,7 +221,7 @@ def clean_text(text: str, chrome_lines: list[int]) -> str:
         line_number += bool(line.strip())
         if not line.strip() or line_number not in chrome_lines:
             kept.append(line)
-    return collapse_blank_lines(kept)
+    return _BLANK_RUN.sub("\n\n", "\n".join(kept)).strip()
 
 
 def split_text(text: str, split_after_sentence: list[int]) -> list[str]:
