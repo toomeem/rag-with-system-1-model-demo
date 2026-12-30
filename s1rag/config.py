@@ -158,7 +158,15 @@ class Settings(BaseSettings):
     def name_each_arm(cls, arms: object) -> object:
         if not isinstance(arms, dict):
             return arms
-        return {key: {**arm, "name": key} if isinstance(arm, dict) else arm for key, arm in arms.items()}
+        return {key: {"name": key, **arm} if isinstance(arm, dict) else arm for key, arm in arms.items()}
+
+    @field_validator("arms", mode="after")
+    @classmethod
+    def reject_misnamed_arms(cls, arms: dict[str, ArmSettings]) -> dict[str, ArmSettings]:
+        for key, arm in arms.items():
+            if arm.name != key:
+                raise ValueError(f"arm {key} is named {arm.name}")
+        return arms
 
     @model_validator(mode="after")
     def reject_unknown_study_arms(self) -> Settings:
