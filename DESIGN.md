@@ -78,7 +78,8 @@ Each study changes one S1 step and holds the rest fixed. An "arm" is one pipelin
 | Cost / question | All API calls, S1 calls included |
 | Latency | p50 and p95, end to end |
 
-Every metric is reported overall and broken down by question category, since S1's effects concentrate in specific categories (tables, distractor traps, unanswerable).
+The code reports every metric overall. S1's effects concentrate in specific categories (tables, distractor traps,
+unanswerable), so the write-up also breaks accuracy down by each question's category in `questions.jsonl`.
 
 ### Run rules
 - Every arm reads the same frozen snapshot and question set; the snapshot date is `crawl.snapshot_date`, also saved in
@@ -245,7 +246,7 @@ Query-time S1 comes first; questions, evals and ingestion S1 come later, each wi
 | 1. Rough snapshot + index | Crawl gta.wiki with no page cap, plus up to 150 Vice City distractor pages, and freeze them. trafilatura defaults, heading + token chunking, OpenAI embeddings. No heuristic QC, no tuning              | An index that returns plausible chunks. The crawl is final; extraction and chunking can improve later                 |
 | 2. Query baseline         | Hybrid retrieval, hosted rerank, context build, generate with citations, traces, `ask` CLI                                                                                                              | Cited answers to ~10 hand-written questions                                                                           |
 | 3. Query-time S1          | S1 filter, S1 router, random and oracle routing hooks, `compare` CLI (closed book, baseline, all S1)                                                                                                    | Checkpoint: a working live demo                                                                                       |
-| 4. Questions + evals      | Question drafting + review, contamination check, judge, metrics (overall + per category), runner; studies 0, 1, 2 and a first headline using query-time S1 only                                         | Checkpoint: measured results for filter and routing. If `baseline_large` is above ~90% accuracy, add harder questions |
+| 4. Questions + evals      | Question drafting + review, contamination check, judge, metrics, runner; studies 0, 1, 2 and a first headline using query-time S1 only                                                                  | Checkpoint: measured results for filter and routing. If `baseline_large` is above ~90% accuracy, add harder questions |
 | 5. Ingestion S1           | Add heuristic QC, rebuild with `ingest.s1` off and re-run the no-S1 arms. Add S1 repair and enrich, chunk lineage and `show-chunk`; rebuild with `ingest.s1` on; run study 3 and the headline's S1 arms | Chunk-repair results and final headline numbers                                                                       |
 | 6. Results + rehearsal    | Results write-up, spoiler-free showcase questions, run through the presentation flow                                                                                                                    | Rehearsed end to end                                                                                                  |
 
@@ -263,7 +264,7 @@ Query-time S1 comes first; questions, evals and ingestion S1 come later, each wi
 
 ### Results
 `s1rag run --study <name>` prints each study's table of arms and metrics with confidence intervals. The code draws no
-charts; the write-up shows:
+charts and breaks nothing down by category; the write-up shows:
 - Opening: closed-book accuracy of each model on GTA VI questions.
 - Headline: accuracy and cost per question for `baseline_large`, `small_s1` and `all_s1`.
 - Cost-vs-accuracy chart with one point per arm.
@@ -391,7 +392,7 @@ s1rag/
     gen_questions.py      # draft questions from whole pages
     review.py             # CLI: accept / edit / reject; tag spoilers
     judge.py              # LLM judge against the reference answer
-    metrics.py            # overall + per-category metrics, bootstrap CIs, and the table `run` prints
+    metrics.py            # overall metrics, bootstrap CIs, and the table `run` prints
   experiments/
     arms.yaml             # every arm, and the arms each study compares
     runner.py             # runs arms; random and oracle routing; contamination marks

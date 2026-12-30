@@ -1,4 +1,4 @@
-"""Per-arm metrics, overall and per question category, with 95% bootstrap confidence intervals.
+"""Per-arm metrics over all questions, with 95% bootstrap confidence intervals.
 
 Each metric is first averaged over a question's repeats, and the bootstrap resamples questions,
 so a question run three times counts once.
