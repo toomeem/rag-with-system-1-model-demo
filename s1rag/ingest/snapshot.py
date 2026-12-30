@@ -1,7 +1,8 @@
 """The frozen HTML snapshot under data/snapshot/: crawl it once, then read it.
 
-The crawl saves each page's HTML under a hash of its URL and appends a manifest row with the role of the source
-that saved it. A crawl that stops partway resumes from each seed's saved queue.
+The crawl appends a manifest row with the role of the source that saves a page, then saves its HTML under a hash of
+its URL. A page's last row with a role names its role, and a page found saved without a row is recorded by the source
+that reaches it. A crawl that stops partway resumes from each seed's saved queue.
 """
 
 from __future__ import annotations
@@ -14,7 +15,6 @@ import urllib.error
 import urllib.request
 from collections import Counter, deque
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
@@ -49,7 +49,7 @@ _SKIPPED_EXTENSIONS = (
     ".mp4", ".webm",
 )
 
-Outcome = Literal["saved", "already_saved", "skipped", "forbidden", "not_found", "error", "elsewhere"]
+Outcome = Literal["saved", "claimed", "already_saved", "skipped", "forbidden", "not_found", "error", "elsewhere"]
 
 
 def url_to_storage_key(url: str) -> str:
@@ -88,11 +88,16 @@ def iter_snapshot_pages(exclude_patterns: Sequence[str]) -> Iterator[tuple[str, 
 
 
 def roles_by_url() -> dict[str, str | None]:
+    """Each saved URL's role, from its last manifest row that has one.
+
+    A later row is a later save of the page: its HTML had gone missing, or no source held it. So the role read back is
+    the one the crawl counted the page under.
+    """
     roles: dict[str, str | None] = {}
     for row in read_jsonl(MANIFEST_PATH):
         final_url = normalize_url(row["final_url"])
         role = row.get("source_role") or None
-        if final_url not in roles or roles[final_url] is None:
+        if role is not None or final_url not in roles:
             roles[final_url] = role
     return roles
 
@@ -155,6 +160,14 @@ def in_source(url: str, source: CrawlSourceSettings) -> bool:
     return not source.url_contains or any(part in url for part in source.url_contains)
 
 
+def read_page_count(roles: dict[str, str | None], role: str, exclude_patterns: Sequence[str]) -> int:
+    """Pages saved with the role that the index build reads: on disk, and not excluded by the current patterns."""
+    return sum(
+        saved_role == role and html_path_for_url(url).is_file() and not url_is_excluded(url, exclude_patterns)
+        for url, saved_role in roles.items()
+    )
+
+
 def backoff_s(retry_after: str | None, attempt: int) -> float:
     """The server's Retry-After when it gives one, else an exponential wait."""
     try:
@@ -185,7 +198,7 @@ def _crawl_seed_and_save(
 ) -> Counter[Outcome]:
     """Breadth first from the seed until the queue is empty or the source has max_pages pages."""
     queue, seen = _read_queue(seed)
-    owned = sum(role == source.role for role in roles.values())
+    owned = read_page_count(roles, source.role, crawl.exclude_patterns)
     outcomes: Counter[Outcome] = Counter()
     try:
         while queue and (source.max_pages is None or owned < source.max_pages):
@@ -193,12 +206,12 @@ def _crawl_seed_and_save(
             started = time.monotonic()
             outcome, links = _visit_and_save(url, source, crawl, roles, forbidden)
             outcomes[outcome] += 1
-            owned += outcome == "saved"
+            owned += outcome in ("saved", "claimed")
             for link in links:
                 if link not in seen and link not in forbidden and in_source(link, source):
                     seen.add(link)
                     queue.append(link)
-            if outcome not in ("already_saved", "skipped"):
+            if outcome not in ("claimed", "already_saved", "skipped"):
                 time.sleep(max(0.0, 1 / crawl.rate_per_host_rps - (time.monotonic() - started)))
             if sum(outcomes.values()) % _SAVE_QUEUE_EVERY == 0:
                 _write_queue(seed, queue, seen)
@@ -216,15 +229,22 @@ def _visit_and_save(
 ) -> tuple[Outcome, list[str]]:
     """Fetch and save one page, and return the links to follow from it.
 
-    A page already saved is read from disk, and its links are followed only when this source saved it.
+    A page already saved is read from disk, and its links are followed only when this source saved it. A saved page
+    no source holds, as after a partial unpack of the snapshot, becomes this source's.
+    A queued URL is checked against the source again, since url_contains may have changed since it was queued.
     """
     path = html_path_for_url(url)
-    if url in forbidden or is_skipped(url, crawl.exclude_patterns):
+    if url in forbidden or is_skipped(url, crawl.exclude_patterns) or not in_source(url, source):
         return "skipped", []
     if path.is_file():
-        if roles.get(url) != source.role:
+        claimed = roles.get(url) is None
+        if claimed:
+            fetched_at = datetime.fromtimestamp(path.stat().st_mtime, UTC)
+            _append_manifest_row_and_role(url, url, source.role, fetched_at, roles)
+        if roles[url] != source.role:
             return "already_saved", []
-        return "already_saved", page_links(BeautifulSoup(path.read_bytes(), "html.parser"), url, crawl.exclude_patterns)
+        links = page_links(BeautifulSoup(path.read_bytes(), "html.parser"), url, crawl.exclude_patterns)
+        return ("claimed" if claimed else "already_saved"), links
     status, final_url, html = request_page(url)
     if status != "ok":
         if status == "forbidden":
@@ -271,12 +291,20 @@ def request_page(url: str) -> tuple[Literal["ok", "forbidden", "error"], str, by
 
 def _save_page(url: str, final_url: str, html: bytes, role: str, roles: dict[str, str | None]) -> None:
     path = html_path_for_url(final_url)
+    # The row goes first. A crawl stopped between the two writes then leaves a row without HTML, which no cap counts
+    # and the next crawl fetches again, and never HTML that reads back under an older row's role.
+    _append_manifest_row_and_role(url, final_url, role, datetime.now(UTC), roles)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(html)
-    fetched_at = datetime.now(UTC).isoformat()
-    append_jsonl(MANIFEST_PATH, {"url": url, "final_url": final_url, "source_role": role, "fetched_at": fetched_at})
-    roles[final_url] = role
     print(f"{final_url} -> {path.name} ({len(html)} bytes)")
+
+
+def _append_manifest_row_and_role(
+        url: str, final_url: str, role: str, fetched_at: datetime, roles: dict[str, str | None]
+) -> None:
+    row = {"url": url, "final_url": final_url, "source_role": role, "fetched_at": fetched_at.isoformat()}
+    append_jsonl(MANIFEST_PATH, row)
+    roles[final_url] = role
 
 
 def _read_forbidden() -> set[str]:

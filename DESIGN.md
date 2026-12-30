@@ -146,8 +146,9 @@ unanswerable), so the write-up also breaks accuracy down by each question's cate
 - Wikis change hourly after launch: crawl once, freeze it, and only write questions answerable from the snapshot.
 - 0.2 seconds between requests per host.
 - Capped sources crawl first, so their pages carry their role before the uncapped crawl reaches them. Each manifest
-  row records the role of the source that saved the page, which the distractor rate is measured from. A crawl does not
-  follow links from another source's pages.
+  row records the role of the source that saved the page, or that reached a page found saved without a row, which
+  the distractor rate is measured from; a page's last row with a role names its role. A crawl does not follow links
+  from another source's pages.
 - The wiki serves a redirect under the redirect's own URL, so 3,583 saved URLs are a second copy of another saved page.
   The snapshot keeps them. The index build uses one URL per page: the one the page's `<link rel="canonical">` names
   when that URL was saved, otherwise the first saved URL that names it. The page takes the role recorded for that URL.
@@ -158,7 +159,9 @@ The snapshot (3.5 GB of HTML) is not in the repository. To rerun on the pages th
 download the frozen snapshot of 2026-12-06 and unpack it so that `s1rag/data/snapshot/` holds `manifest.jsonl` and
 `html/`. Download link: to be added. `s1rag snapshot` crawls afresh instead. A new crawl gets the wiki as it is now,
 so some reference answers may no longer match it. A crawl that stops partway resumes from each seed's queue under
-`data/snapshot/queues/`.
+`data/snapshot/queues/`. A page whose HTML came without its manifest row, as from a partial unpack, is recorded by
+the source that next reaches it. A capped source counts only its pages whose HTML is on disk and that no exclude
+pattern matches.
 
 ### Question set (150 reviewed)
 
